@@ -155,3 +155,183 @@ jobs:
 4. **Révocation d'appareil** : le poste révoqué reçoit `401/403` et efface son cache SQLite local.
 5. **Migration SYSCOHADA révisé** : vérifier sur Hostinger que `443` (TVA collectée), `445` (TVA déductible), `444` (TVA nette), `511` (effets), `121/129`, `131/139` sont bien présents dans la table `accounts` de chaque société.
 6. **Sécurité secrets** : renouveler le mot de passe MariaDB et supprimer l'accès distant `%` avant mise en production.
+
+---
+
+## 6. Spécifications exactes pour l'agent de codage Windows (Tauri 2)
+
+### 6.1 Contrat des endpoints API déjà implémentés (Lot 1)
+
+| Endpoint | Méthode | Entrée JSON / Query | Réponse & codes importants |
+|---|---|---|---|
+| `/api/auth/token` | `POST` | `{ email, password, code?, deviceName, platform, fingerprint, agencyId? }` | `200`: `{ ok, accessToken, refreshToken, expiresIn, device, user, company, agencies }` · `202`: `{ twoFactorRequired: true }` · `429`: rate limit |
+| `/api/auth/refresh` | `POST` | `{ refreshToken }` | `200`: `{ ok, accessToken, refreshToken, expiresIn, deviceId }` · `403 DEVICE_REVOKED` / `TOKEN_REUSE_REVOKED` ⇒ **purger SQLite local** |
+| `/api/devices` | `GET` / `POST` | `GET` admin · `POST`: `{ name, platform, fingerprint, agencyId? }` | Liste des postes ou enregistrement du poste |
+| `/api/devices/[id]/revoke` | `POST` | `{ reactivate?: boolean }` | Révoque ou réactive un poste (admin `administration:edit`) |
+| `/api/sync/pull` | `GET` | `?since=<ISO-8601>&limit=200` (`Authorization: Bearer <accessToken>`) | `{ ok, serverTime, hasMore, agencies, items, stockLevels, customers, suppliers, taxRates, recentDocuments }` |
+| `/api/sync/push` | `POST` | `{ operations: [{ idempotencyKey, entity, opType, agencyId?, clientCreatedAt?, payload }] }` | `{ ok, results: [{ idempotencyKey, status: "APPLIED"\|"REJECTED"\|"CONFLICT", deduplicated?, serverId?, serverRef?, warnings?, error? }] }` |
+| `/api/sync/ranges` | `POST` | `{ docType, agencyId?, fiscalYear?, blockSize? }` | `{ ok, range: { id, prefix, startNum, endNum, nextNum, sampleFirst, sampleLast } }` |
+
+### 6.2 Modèle `src-tauri/tauri.conf.json` (Tauri 2)
+
+```json
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "AZsellpro+",
+  "version": "1.0.0",
+  "identifier": "com.azsellpro.erp",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "node scripts/build-tauri-ui.mjs",
+    "devUrl": "http://localhost:3000",
+    "frontendDist": "../out"
+  },
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' https://*; img-src 'self' data: blob: https://*; style-src 'self' 'unsafe-inline'; script-src 'self'"
+    },
+    "windows": [
+      {
+        "label": "main",
+        "title": "AZsellpro+ — ERP Multi-Agences",
+        "width": 1366,
+        "height": 840,
+        "minWidth": 1024,
+        "minHeight": 700,
+        "center": true,
+        "visible": false
+      },
+      {
+        "label": "splash",
+        "url": "/dev/splash",
+        "width": 960,
+        "height": 540,
+        "center": true,
+        "decorations": false,
+        "transparent": true,
+        "resizable": false,
+        "alwaysOnTop": true
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/icon.ico"
+    ],
+    "windows": {
+      "webviewInstallMode": { "type": "embedBootstrapper" },
+      "nsis": {
+        "installMode": "perMachine",
+        "languages": ["French", "English"]
+      }
+    }
+  }
+}
+```
+
+### 6.3 Dépendances Rust recommandées (`src-tauri/Cargo.toml`)
+
+```toml
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-process = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled-sqlcipher"] }
+keyring = "3"
+uuid = { version = "1", features = ["v4"] }
+sha2 = "0.10"
+hex = "0.4"
+```
+
+### 6.4 Schéma SQLite local minimal (cache hors ligne & file de synchro)
+
+```sql
+CREATE TABLE IF NOT EXISTS sync_state (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS local_items (
+  id TEXT PRIMARY KEY,
+  sku TEXT NOT NULL,
+  barcode TEXT,
+  name TEXT NOT NULL,
+  sale_price REAL NOT NULL,
+  purchase_price REAL NOT NULL,
+  min_stock REAL NOT NULL DEFAULT 0,
+  category_name TEXT,
+  is_active INTEGER NOT NULL DEFAULT 1,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS local_stock_levels (
+  agency_id TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  quantity REAL NOT NULL DEFAULT 0,
+  PRIMARY KEY (agency_id, item_id)
+);
+
+CREATE TABLE IF NOT EXISTS local_customers (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL,
+  name TEXT NOT NULL,
+  phone TEXT,
+  credit_limit REAL NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS local_tax_rates (
+  id TEXT PRIMARY KEY,
+  code TEXT NOT NULL,
+  label TEXT NOT NULL,
+  rate REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS local_number_ranges (
+  id TEXT PRIMARY KEY,
+  agency_id TEXT NOT NULL,
+  doc_type TEXT NOT NULL,
+  fiscal_year INTEGER NOT NULL,
+  prefix TEXT NOT NULL,
+  start_num INTEGER NOT NULL,
+  end_num INTEGER NOT NULL,
+  next_num INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sync_queue (
+  idempotency_key TEXT PRIMARY KEY,
+  entity TEXT NOT NULL,
+  op_type TEXT NOT NULL DEFAULT 'CREATE',
+  agency_id TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'PENDING', -- PENDING | APPLIED | CONFLICT | REJECTED
+  server_ref TEXT,
+  warnings_json TEXT,
+  error TEXT,
+  client_created_at TEXT NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0
+);
+```
+
+### 6.5 Contrat événementiel splash Rust (`app://boot-step`)
+
+Émettre vers la fenêtre `splash` via `app.emit("app://boot-step", payload)` dans cet ordre exact (voir `src/lib/platform.ts`) :
+1. `kernel` (`status: "running"` → `"ok"`, `detail: "kernel-ok"`)
+2. `sqlite` (ouverture + `PRAGMA key` depuis `keyring`, `detail: "sqlite-ok:<ms>"`)
+3. `migrations` (création tables SQLite ci-dessus, `detail: "migrations-ok:7"`)
+4. `session` (lecture `refreshToken` dans `keyring`, `detail: "session-ok:..."`)
+5. `api` (`POST /api/auth/refresh` vers le serveur Hostinger ; si réseau absent → `status: "warning"`, `detail: "api-unreachable"` ; si `403 DEVICE_REVOKED` → `wipe_local_sqlite()` + redirection écran connexion)
+6. `sync` (`POST /api/sync/push` + `GET /api/sync/pull` ; si hors ligne → `status: "warning"`, `detail: "offline-queue"`)
+7. `plan` (chargement cache plan/référentiels locaux)
+8. `ready` (`status: "ok"`, puis fermer `splash` et afficher `main`)
+
