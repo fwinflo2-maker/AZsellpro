@@ -233,6 +233,9 @@ export async function deleteCompanyAction(id: string): Promise<SuperadminResult>
         await tx.account.deleteMany({ where: { companyId: id } });
 
         // 8. Utilisateurs, rôles, agences, journaux d'audit & société
+        await tx.syncOperation.deleteMany({ where: { companyId: id } });
+        await tx.numberRange.deleteMany({ where: { companyId: id } });
+        await tx.device.deleteMany({ where: { companyId: id } });
         await tx.userAgency.deleteMany({ where: { user: { companyId: id } } });
         await tx.userPermissionOverride.deleteMany({ where: { user: { companyId: id } } });
         await tx.specialRightOverride.deleteMany({ where: { user: { companyId: id } } });

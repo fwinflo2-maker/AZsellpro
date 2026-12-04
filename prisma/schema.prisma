@@ -52,6 +52,9 @@ model Company {
   entryValidationBatches EntryValidationBatch[]
   budgetLines BudgetLine[]
   periodCloses PeriodClose[]
+  devices      Device[]
+  syncOperations SyncOperation[]
+  numberRanges NumberRange[]
 
   @@map("companies")
 }
@@ -92,6 +95,8 @@ model Agency {
   stockTransfersTo   StockTransfer[] @relation("TransferTarget")
   inventories        StockInventory[]
   budgetLines        BudgetLine[]
+  devices            Device[]
+  numberRanges       NumberRange[]
 
   @@unique([companyId, code])
   @@map("agencies")
@@ -1531,4 +1536,83 @@ model PlatformSetting {
   updatedAt DateTime @updatedAt @map("updated_at")
 
   @@map("platform_settings")
+}
+
+// ─── Synchronisation Desktop Tauri 2 (Lot 1) ─────────────────────────────────
+
+/** Poste client Windows / Tauri enregistré auprès de la société. */
+model Device {
+  id               String    @id @default(cuid())
+  companyId        String    @map("company_id")
+  agencyId         String?   @map("agency_id")
+  userId           String    @map("user_id")
+  name             String
+  platform         String    @default("windows")
+  fingerprintHash  String    @map("fingerprint_hash")
+  refreshTokenHash String?   @map("refresh_token_hash")
+  refreshExpiresAt DateTime? @map("refresh_expires_at")
+  lastSyncAt       DateTime? @map("last_sync_at")
+  lastSeenAt       DateTime  @default(now()) @map("last_seen_at")
+  revokedAt        DateTime? @map("revoked_at")
+  revokedById      String?   @map("revoked_by_id")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  agency         Agency?         @relation(fields: [agencyId], references: [id], onDelete: SetNull)
+  syncOperations SyncOperation[]
+  numberRanges   NumberRange[]
+
+  @@unique([companyId, fingerprintHash])
+  @@index([companyId, userId, revokedAt])
+  @@map("devices")
+}
+
+/** Journal idempotent des opérations poussées depuis un poste hors ligne. */
+model SyncOperation {
+  id              String    @id @default(cuid())
+  companyId       String    @map("company_id")
+  deviceId        String    @map("device_id")
+  agencyId        String?   @map("agency_id")
+  userId          String?   @map("user_id")
+  idempotencyKey  String    @map("idempotency_key")
+  entity          String // pos_sale | customer_payment | cash_movement | stock_adjustment
+  opType          String    @default("CREATE") @map("op_type")
+  payload         Json
+  status          String // APPLIED | REJECTED | CONFLICT
+  serverId        String?   @map("server_id")
+  serverRef       String?   @map("server_ref")
+  warnings        Json?
+  error           String?   @db.Text
+  clientCreatedAt DateTime? @map("client_created_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, deviceId, createdAt])
+  @@map("sync_operations")
+}
+
+/** Plage de numérotation exclusive allouée à un poste hors ligne (anti-collision). */
+model NumberRange {
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  agencyId    String   @map("agency_id")
+  deviceId    String   @map("device_id")
+  docType     String   @map("doc_type") // FAC | DEV | BC | BL | AV | POS
+  fiscalYear  Int      @map("fiscal_year")
+  prefix      String
+  startNum    Int      @map("start_num")
+  endNum      Int      @map("end_num")
+  nextNum     Int      @map("next_num")
+  allocatedAt DateTime @default(now()) @map("allocated_at")
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  agency  Agency  @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  device  Device  @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, agencyId, docType, fiscalYear, startNum])
+  @@index([companyId, deviceId, docType, fiscalYear])
+  @@map("number_ranges")
 }

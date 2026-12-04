@@ -6,6 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { setSetting } from "@/lib/settings";
 import { notifySecurity } from "@/lib/security";
+import { reactivateDevice, revokeDevice } from "@/lib/sync-server";
 
 interface SecResult { ok: boolean; error?: string }
 
@@ -66,4 +67,28 @@ export async function toggleRoleTwoFactorAction(roleId: string, required: boolea
   }
   revalidatePath("/administration/securite");
   return { ok: true };
+}
+
+export async function revokeDeviceAction(deviceId: string): Promise<SecResult> {
+  const { ctx, error } = await requireSecAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    await revokeDevice(ctx.companyId!, deviceId, ctx.dbUser?.id ?? null);
+    revalidatePath("/administration/securite");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function reactivateDeviceAction(deviceId: string): Promise<SecResult> {
+  const { ctx, error } = await requireSecAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    await reactivateDevice(ctx.companyId!, deviceId, ctx.dbUser?.id ?? null);
+    revalidatePath("/administration/securite");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
 }

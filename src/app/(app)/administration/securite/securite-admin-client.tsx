@@ -2,8 +2,8 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Users } from "lucide-react";
-import { saveSecurityPolicyAction, toggleRoleTwoFactorAction } from "./actions";
+import { MonitorSmartphone, Users } from "lucide-react";
+import { reactivateDeviceAction, revokeDeviceAction, saveSecurityPolicyAction, toggleRoleTwoFactorAction } from "./actions";
 import { adminRevokeUserSessionsAction } from "../../securite/actions";
 import { Spinner } from "@/components/spinner";
 
@@ -16,6 +16,17 @@ interface Policy {
 }
 interface RoleRow { id: string; name: string; scope: string; isSystem: boolean; requiresTwoFactor: boolean; users: number }
 interface SessionRow { id: string; userId: string; user: string; ip: string; userAgent: string; lastSeenAt: string }
+interface DeviceRow {
+  id: string;
+  name: string;
+  platform: string;
+  fingerprintPrefix: string;
+  user: string;
+  agencyLabel: string;
+  lastSeenAt: string;
+  lastSyncAt: string;
+  revoked: boolean;
+}
 
 const input = { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 13, color: "var(--ink)" } as const;
 const COMPLEXITY = [
@@ -23,8 +34,8 @@ const COMPLEXITY = [
   { v: "digit", l: "Chiffre" }, { v: "special", l: "Caractère spécial" },
 ] as const;
 
-export function SecuriteAdminClient({ canEdit, policy, roles, sessions }: {
-  canEdit: boolean; policy: Policy; roles: RoleRow[]; sessions: SessionRow[];
+export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices }: {
+  canEdit: boolean; policy: Policy; roles: RoleRow[]; sessions: SessionRow[]; devices: DeviceRow[];
 }) {
   const router = useRouter();
   const [form, setForm] = useState<Policy>(policy);
@@ -61,6 +72,19 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions }: {
       const res = await adminRevokeUserSessionsAction(userId);
       if (!res.ok) setError(res.error ?? "Erreur.");
       else { setNotice("Sessions révoquées."); router.refresh(); }
+    });
+  }
+
+  function toggleDeviceRevoke(d: DeviceRow) {
+    const msg = d.revoked
+      ? `Réactiver le poste « ${d.name} » ?`
+      : `Révoquer le poste « ${d.name} » ? La prochaine requête desktop bloquera l'accès et effacera le cache local.`;
+    if (!window.confirm(msg)) return;
+    setError(null);
+    startTransition(async () => {
+      const res = d.revoked ? await reactivateDeviceAction(d.id) : await revokeDeviceAction(d.id);
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { setNotice(d.revoked ? "Poste réactivé." : "Poste révoqué."); router.refresh(); }
     });
   }
 
@@ -184,6 +208,69 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions }: {
               ))}
               {sessions.length === 0 && (
                 <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune session active.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Appareils Desktop / Tauri enregistrés */}
+      <section className="card">
+        <header className="card-head">
+          <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+            <MonitorSmartphone size={17} style={{ color: "var(--muted)" }} />
+            <div>
+              <h2>Postes Desktop (Tauri 2)</h2>
+              <p>{devices.length} appareil(s) enregistré(s) pour la synchronisation hors ligne et l&apos;accès API JWT.</p>
+            </div>
+          </div>
+        </header>
+        <div className="table-wrap" style={{ maxHeight: 420, overflow: "auto" }}>
+          <table className="tbl">
+            <thead>
+              <tr>
+                <th>Poste</th>
+                <th>Utilisateur</th>
+                <th>Agence</th>
+                <th>Dernière synchro</th>
+                <th>Statut</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {devices.map((d) => (
+                <tr key={d.id}>
+                  <td>
+                    <div className="cell-strong" style={{ fontSize: 12.5 }}>{d.name}</div>
+                    <div className="cell-muted mono" style={{ fontSize: 11 }}>{d.platform} · {d.fingerprintPrefix}…</div>
+                  </td>
+                  <td className="cell-muted" style={{ fontSize: 12.5 }}>{d.user}</td>
+                  <td className="cell-muted" style={{ fontSize: 12 }}>{d.agencyLabel}</td>
+                  <td className="cell-muted" style={{ fontSize: 12 }}>{d.lastSyncAt}</td>
+                  <td>
+                    <span className={`badge ${d.revoked ? "badge-danger" : "badge-success"}`}>
+                      {d.revoked ? "Révoqué" : "Actif"}
+                    </span>
+                  </td>
+                  <td style={{ textAlign: "right" }}>
+                    {canEdit && (
+                      <button
+                        className="btn btn-secondary btn-sm"
+                        disabled={pending}
+                        onClick={() => toggleDeviceRevoke(d)}
+                      >
+                        {pending ? <Spinner size={13} /> : d.revoked ? "Réactiver" : "Révoquer"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {devices.length === 0 && (
+                <tr>
+                  <td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>
+                    Aucun poste desktop connecté pour le moment.
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

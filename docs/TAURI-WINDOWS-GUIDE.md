@@ -57,24 +57,20 @@ Sur la machine Windows de compilation (ou runner GitHub Actions `windows-latest`
 
 ## 4. Plan d'implémentation par étapes dans le dépôt
 
-### Lot 1 — API Centrale & Modèles Prisma de synchronisation (côté serveur Hostinger)
+### Lot 1 — API Centrale & Modèles Prisma de synchronisation (**IMPLÉMENTÉ dans le dépôt**)
 
-1. **Ajouter au `prisma/schema.prisma`** les 3 modèles suivants :
-   - `Device` : `id`, `companyId`, `agencyId`, `userId`, `name`, `fingerprintHash`, `revokedAt`, `lastSyncAt`, `createdAt`.
-   - `SyncOperation` : `id`, `companyId`, `deviceId`, `idempotencyKey` (`@unique([companyId, idempotencyKey])`), `entity`, `opType`, `payload` (`Json`), `status` (`APPLIED | REJECTED | CONFLICT`), `error`, `createdAt`.
-   - `NumberRange` : `id`, `companyId`, `agencyId`, `docType`, `fiscalYear`, `prefix`, `startNum`, `endNum`, `nextNum`, `deviceId`, `allocatedAt` (`@@unique([companyId, agencyId, docType, fiscalYear, startNum])`).
-2. **Authentification API mobile/desktop** :
-   - `POST /api/auth/token` (login → `accessToken` JWT court 15 min + `refreshToken` rotatif lié au `Device`).
-   - `POST /api/auth/refresh` (rotation + refus si `device.revokedAt != null`).
-   - `POST /api/devices/register` et `POST /api/devices/[id]/revoke` (admin).
-3. **Endpoints de synchronisation** (contrôle strict `companyId` + `agencyIds` côté serveur) :
-   - `GET /api/sync/pull?since=<cursor>&limit=200` : retourne articles, niveaux de stock agence, clients, tarifs, TVA société et documents mis à jour depuis `since`, borné aux agences autorisées de l'utilisateur.
-   - `POST /api/sync/push` : traite un lot d'opérations avec `idempotencyKey` (rejeu idempotent garanti en transaction), règle des conflits :
-     - encaissements / mouvements de stock = ajout seul (`append-only`), jamais écrasés ;
-     - fiches & prix serveur prioritaires (retourne un avertissement si une vente hors ligne a utilisé un ancien prix) ;
-     - document déjà `VALIDATED` côté serveur → `CONFLICT` ;
-     - stock négatif → accepté en caisse avec notification d'alerte au responsable d'agence.
-   - `POST /api/sync/ranges` : alloue une plage exclusive `[startNum..endNum]` pour un `(deviceId, agencyId, docType, fiscalYear)` afin d'éviter toute collision hors ligne.
+Les éléments suivants sont désormais présents et vérifiés sur `arena/15501bb3-azsellpro` :
+- **Modèles Prisma** ajoutés dans `prisma/schema.prisma` : `Device`, `SyncOperation`, `NumberRange` (nettoyés lors d'une suppression d'entreprise dans `superadmin/actions.ts` et inclus dans `backups.ts` sans fuite de `refreshTokenHash`).
+- **Authentification JWT & CORS strict** :
+  - `src/lib/jwt.ts` (HS256 sans dépendance externe : `accessToken` 15 min + `refreshToken` 30 jours avec rotation et détection de rejeu révoquant automatiquement l'appareil) ;
+  - `src/lib/cors.ts` (origines contrôlées via `CORS_ORIGINS`, aucun wildcard `*`) ;
+  - `src/lib/api-auth.ts` (`getApiContext(req)` unifié Bearer JWT + cookie web, rejet `DEVICE_REVOKED` HTTP `403`).
+- **Endpoints exposés** :
+  - `POST /api/auth/token`, `POST /api/auth/refresh`
+  - `GET|POST /api/devices`, `POST /api/devices/[id]/revoke`
+  - `GET /api/sync/pull`, `POST /api/sync/push`, `POST /api/sync/ranges`
+- **Interface Admin** : `/administration/securite` affiche la liste des postes Desktop/Tauri enregistrés et permet leur révocation/réactivation immédiate (`revokeDeviceAction` / `reactivateDeviceAction`).
+- **Avant déploiement Hostinger** : appliquer le schéma sur MariaDB/MySQL via `npx prisma db push` (ou migration Prisma) avec `DATABASE_URL` pointant sur `127.0.0.1:3306`.
 
 ### Lot 2 — Découplage pour `output: 'export'` (Frontend complet)
 

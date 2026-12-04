@@ -66,6 +66,9 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
     dataImport,
     companySetting,
     stockMovement,
+    device,
+    syncOperation,
+    numberRange,
   ] = await Promise.all([
     prisma.company.findMany({ where: { id: companyId } }),
     prisma.agency.findMany({ where: { companyId } }),
@@ -137,6 +140,24 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
     prisma.dataImport.findMany({ where: { companyId } }),
     prisma.companySetting.findMany({ where: { companyId } }),
     prisma.stockMovement.findMany({ where: { companyId } }),
+    prisma.device.findMany({
+      where: { companyId },
+      select: {
+        id: true,
+        companyId: true,
+        agencyId: true,
+        userId: true,
+        name: true,
+        platform: true,
+        fingerprintHash: true,
+        lastSyncAt: true,
+        lastSeenAt: true,
+        revokedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.syncOperation.findMany({ where: { companyId } }),
+    prisma.numberRange.findMany({ where: { companyId } }),
   ]);
 
   return {
@@ -195,6 +216,9 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
     dataImport,
     companySetting,
     stockMovement,
+    device,
+    syncOperation,
+    numberRange,
   };
 }
 
