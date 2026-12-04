@@ -33,8 +33,8 @@ export default async function DocumentPrintPage({ params }: { params: Promise<{ 
         <Link href="/ventes" className="btn btn-secondary btn-sm" style={{ textDecoration: "none" }}>
           <ArrowLeft size={14} /> Retour aux ventes
         </Link>
-        <span className="pt-title">{data.doc.typeLabel} {data.doc.reference} — aperçu avant impression / PDF</span>
-        <PrintButton />
+        <span className="pt-title">{data.doc.typeLabel} {data.doc.reference} — aperçu A4 &amp; PDF</span>
+        <PrintButton pdfUrl={`/api/documents/${data.doc.id}/pdf`} />
       </div>
       <PrintDocument data={data} />
     </div>

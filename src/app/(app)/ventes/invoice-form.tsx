@@ -19,8 +19,6 @@ interface Line {
   discount: number;
 }
 
-const VAT = 18;
-
 const DOC_LABEL: Record<string, string> = {
   QUOTE: "devis",
   ORDER: "commande",
@@ -35,6 +33,7 @@ export function InvoiceForm({
   agencies,
   defaultAgencyId,
   canChooseAgency,
+  vatRate = 18,
   onClose,
 }: {
   docType: string;
@@ -43,6 +42,7 @@ export function InvoiceForm({
   agencies: AgencyOption[];
   defaultAgencyId: string;
   canChooseAgency: boolean;
+  vatRate?: number;
   onClose: () => void;
 }) {
   const [customerId, setCustomerId] = useState(customers[0]?.id ?? "");
@@ -58,10 +58,10 @@ export function InvoiceForm({
     for (const l of lines) {
       const base = l.quantity * l.unitPrice * (1 - (l.discount || 0) / 100);
       ht += base;
-      tax += (base * VAT) / 100;
+      tax += (base * vatRate) / 100;
     }
     return { ht, tax, total: ht + tax };
-  }, [lines]);
+  }, [lines, vatRate]);
 
   function updateLine(key: number, patch: Partial<Line>) {
     setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
@@ -164,7 +164,7 @@ export function InvoiceForm({
                         onChange={(e) => updateLine(l.key, { unitPrice: Number(e.target.value) })} /></td>
                       <td><input style={inputStyle} type="number" min={0} max={100} step="any" value={l.discount}
                         onChange={(e) => updateLine(l.key, { discount: Number(e.target.value) })} /></td>
-                      <td className="num cell-strong">{amount(lineHt * (1 + VAT / 100))}</td>
+                      <td className="num cell-strong">{amount(lineHt * (1 + vatRate / 100))}</td>
                       <td>
                         <button className="icon-btn" disabled={lines.length === 1}
                           onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} aria-label="Supprimer la ligne">
@@ -184,7 +184,7 @@ export function InvoiceForm({
 
           <div className="totals-box">
             <div><span>Total HT</span><b className="num">{amount(totals.ht)} FCFA</b></div>
-            <div><span>TVA 18 %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
+            <div><span>TVA {vatRate} %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
             <div className="grand"><span>Total TTC</span><b className="num">{amount(totals.total)} FCFA</b></div>
           </div>
 

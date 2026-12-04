@@ -22,9 +22,12 @@ export interface ActionResult {
 }
 
 function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, agencyId?: string) {
-  const resolvedAgency = agencyId ?? ctx.agency?.id;
+  const resolvedAgency = agencyId ?? ctx.agency?.id ?? (ctx.profile.scope === "all" ? ctx.agencyIds[0] : undefined);
   if (!resolvedAgency) return { error: "Aucune agence sélectionnée." as const };
   if (!ctx.agencyIds.includes(resolvedAgency)) return { error: "Agence hors de votre périmètre." as const };
+  if (ctx.profile.scope === "agency" && ctx.agency && ctx.agency.id !== resolvedAgency) {
+    return { error: "Document hors de votre agence." as const };
+  }
   return {
     companyId: ctx.companyId!,
     agencyId: resolvedAgency,
@@ -143,15 +146,17 @@ export async function validateSalesDocAction(documentId: string): Promise<Action
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "validate")) return { ok: false, error: "Permission « valider » refusée sur les ventes." };
-  const scope = ctxFromSession(ctx);
+
+  const doc = await prisma.salesDocument.findFirst({
+    where: { id: documentId, companyId: ctx.companyId! },
+    select: { total: true, agencyId: true },
+  });
+  if (!doc) return { ok: false, error: "Document introuvable." };
+  const scope = ctxFromSession(ctx, doc.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
-    const doc = await prisma.salesDocument.findFirst({
-      where: { id: documentId, companyId: ctx.companyId! },
-      select: { total: true },
-    });
-    if (doc && !ctx.withinApprovalLimit(Number(doc.total))) {
+    if (!ctx.withinApprovalLimit(Number(doc.total))) {
       return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
     await validateSalesDocument(scope, documentId);
@@ -171,7 +176,13 @@ export async function convertSalesDocAction(documentId: string): Promise<ActionR
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
-  const scope = ctxFromSession(ctx);
+
+  const existing = await prisma.salesDocument.findFirst({
+    where: { id: documentId, companyId: ctx.companyId! },
+    select: { agencyId: true },
+  });
+  if (!existing) return { ok: false, error: "Document introuvable." };
+  const scope = ctxFromSession(ctx, existing.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
@@ -193,7 +204,17 @@ export async function registerPaymentAction(input: {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
-  const scope = ctxFromSession(ctx);
+
+  let targetAgencyId: string | undefined;
+  if (input.documentId) {
+    const doc = await prisma.salesDocument.findFirst({
+      where: { id: input.documentId, companyId: ctx.companyId! },
+      select: { agencyId: true },
+    });
+    if (!doc) return { ok: false, error: "Document introuvable." };
+    targetAgencyId = doc.agencyId;
+  }
+  const scope = ctxFromSession(ctx, targetAgencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {

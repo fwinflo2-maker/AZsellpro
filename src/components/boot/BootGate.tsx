@@ -24,8 +24,11 @@ export default function BootGate({ children }: { children: ReactNode }) {
   const [complete, setComplete] = useState(false);
 
   useEffect(() => {
-    if (alreadyBooted(pathname)) setComplete(true);
-    setDecided(true);
+    const id = requestAnimationFrame(() => {
+      if (alreadyBooted(pathname)) setComplete(true);
+      setDecided(true);
+    });
+    return () => cancelAnimationFrame(id);
   }, [pathname]);
 
   if (pathname.startsWith("/dev/splash")) return children;

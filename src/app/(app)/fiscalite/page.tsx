@@ -34,13 +34,13 @@ export default async function FiscalitePage({ searchParams }: { searchParams: Pr
       </header>
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
-        <Stat label="TVA collectée (444)" value={fcfa(t.tvaCollectee)} unit="FCFA" sub="Facturée sur les ventes" icon={ReceiptText} />
+        <Stat label="TVA collectée (443)" value={fcfa(t.tvaCollectee)} unit="FCFA" sub="Facturée sur les ventes" icon={ReceiptText} />
         <Stat label="TVA déductible (445)" value={fcfa(t.tvaDeductible)} unit="FCFA" sub="Récupérable sur les achats" icon={Percent} />
         <Stat
-          label="TVA nette à payer"
+          label="TVA nette à payer (444)"
           value={fcfa(t.netTva)}
           unit="FCFA"
-          sub={t.netTva >= 0 ? "Collectée − déductible" : "Crédit de TVA reportable"}
+          sub={t.netTva >= 0 ? "Collectée − déductible" : "Crédit de TVA reportable (4449)"}
           icon={Scale}
         />
         <Stat label="Retenues à la source (447)" value={fcfa(t.retenues)} unit="FCFA" sub="Reverse charge / retenues" icon={Landmark} />

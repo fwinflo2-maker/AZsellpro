@@ -6,6 +6,8 @@ import {
   Banknote,
   CheckCircle2,
   Clock,
+  Eye,
+  FileDown,
   FileText,
   Lock,
   Minus,
@@ -59,9 +61,16 @@ interface ParkedTicket {
 }
 
 interface TicketResult {
+  documentId?: string;
   reference: string;
+  lines: { name: string; qty: number; unitPrice: number; total: number }[];
+  subtotal: number;
+  discount: number;
+  taxTotal: number;
   total: number;
   change: number;
+  methodLabel: string;
+  paidAt: string;
 }
 
 function tileColor(seed: string): string {
@@ -82,6 +91,7 @@ function initials(name: string): string {
 
 export function PosScreen(props: {
   catalog: CatalogItem[];
+  company: { name: string; address: string | null; phone: string | null; taxId: string | null };
   agencyLabel: string;
   registerLabel: string;
   cashierName: string;
@@ -233,6 +243,19 @@ export function PosScreen(props: {
     if (!canCheckout) return;
     setError(null);
     setPending("checkout");
+    const snapshotLines = cart.map((l) => ({
+      name: l.item.name,
+      qty: l.qty,
+      unitPrice: l.item.price,
+      total: l.item.price * l.qty,
+    }));
+    const snapshotTotals = { ...totals };
+    const snapshotMethodLabel = splitMode
+      ? splits
+          .map((s) => `${METHODS.find((m) => m.key === s.method)?.label ?? s.method} (${amount(Number(s.amount) || 0)})`)
+          .join(" + ")
+      : (METHODS.find((m) => m.key === method)?.label ?? method);
+
     startTransition(async () => {
       const res = await posCheckoutAction({
         lines: cart.map((l) => ({
@@ -254,7 +277,18 @@ export function PosScreen(props: {
       });
       setPending(null);
       if (res.ok) {
-        setTicket({ reference: res.reference!, total: res.total!, change: res.change! });
+        setTicket({
+          documentId: res.documentId,
+          reference: res.reference!,
+          lines: snapshotLines,
+          subtotal: Math.round(snapshotTotals.netHt),
+          discount: Math.round(snapshotTotals.remiseAmt),
+          taxTotal: Math.round(snapshotTotals.tva),
+          total: res.total!,
+          change: res.change!,
+          methodLabel: snapshotMethodLabel,
+          paidAt: new Date().toLocaleString("fr-FR"),
+        });
         setCart([]);
         setRemisePct("0");
         setReceived("");
@@ -312,7 +346,8 @@ export function PosScreen(props: {
     : "—";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, minHeight: "calc(100vh - 140px)" }}>
+    <>
+    <div className="no-print" style={{ display: "flex", flexDirection: "column", gap: 14, minHeight: "calc(100vh - 140px)" }}>
       {/* ─── En-tête POS ─────────────────────────────────────── */}
       <header
         className="card"
@@ -939,11 +974,32 @@ export function PosScreen(props: {
                 Monnaie à rendre : <b className="num" style={{ color: "var(--green, #12b886)" }}>{fcfa(ticket.change)}</b>
               </p>
             )}
-            <div style={{ display: "flex", gap: 8, marginTop: 20 }}>
-              <button className="btn btn-secondary" style={{ flex: 1 }} onClick={() => window.print()}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 20 }}>
+              <button className="btn btn-secondary" style={{ flex: "1 1 150px" }} onClick={() => window.print()}>
                 <Printer size={15} /> Imprimer le ticket
               </button>
-              <button className="btn btn-primary" style={{ flex: 1 }} onClick={() => setTicket(null)}>
+              {ticket.documentId && (
+                <>
+                  <a
+                    className="btn btn-secondary"
+                    style={{ flex: "1 1 150px" }}
+                    href={`/api/documents/${ticket.documentId}/pdf`}
+                    download
+                  >
+                    <FileDown size={15} /> Facture PDF
+                  </a>
+                  <a
+                    className="btn btn-secondary"
+                    style={{ flex: "1 1 150px" }}
+                    href={`/documents/${ticket.documentId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Eye size={15} /> Aperçu A4
+                  </a>
+                </>
+              )}
+              <button className="btn btn-primary" style={{ flex: "1 1 150px" }} onClick={() => setTicket(null)}>
                 Nouvelle vente
               </button>
             </div>
@@ -951,5 +1007,78 @@ export function PosScreen(props: {
         </div>
       )}
     </div>
+
+    {/* ─── Ticket thermique 80 mm pour impression ─────────────── */}
+    {ticket && (
+      <div className="print-only pos-receipt-sheet">
+        <div style={{ textAlign: "center", borderBottom: "1px dashed #222", paddingBottom: 8, marginBottom: 8 }}>
+          <div style={{ fontWeight: 800, fontSize: 15, textTransform: "uppercase" }}>{props.company.name}</div>
+          {props.company.address && <div style={{ fontSize: 11 }}>{props.company.address}</div>}
+          {(props.company.phone || props.company.taxId) && (
+            <div style={{ fontSize: 10.5 }}>
+              {[props.company.phone && `Tél : ${props.company.phone}`, props.company.taxId && `NIU : ${props.company.taxId}`]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          )}
+        </div>
+        <div style={{ fontSize: 11, marginBottom: 8 }}>
+          <div><strong>Ticket :</strong> {ticket.reference}</div>
+          <div><strong>Date :</strong> {ticket.paidAt}</div>
+          <div><strong>Agence :</strong> {props.agencyLabel}</div>
+          <div><strong>Caisse :</strong> {props.registerLabel} · {props.cashierName}</div>
+        </div>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11, borderTop: "1px dashed #222", borderBottom: "1px dashed #222" }}>
+          <thead>
+            <tr>
+              <th style={{ textAlign: "left", padding: "4px 0" }}>Article</th>
+              <th style={{ textAlign: "right", padding: "4px 4px" }}>Qté</th>
+              <th style={{ textAlign: "right", padding: "4px 0" }}>Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {ticket.lines.map((l, idx) => (
+              <tr key={idx}>
+                <td style={{ padding: "3px 0" }}>
+                  <div>{l.name}</div>
+                  <small style={{ color: "#555" }}>{amount(l.unitPrice)} FCFA</small>
+                </td>
+                <td style={{ textAlign: "right", verticalAlign: "top", padding: "3px 4px" }}>{l.qty}</td>
+                <td style={{ textAlign: "right", verticalAlign: "top", padding: "3px 0" }}>{amount(l.total)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <div style={{ fontSize: 11.5, marginTop: 8, display: "flex", flexDirection: "column", gap: 3 }}>
+          {ticket.discount > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Remise</span><span>−{fcfa(ticket.discount)}</span>
+            </div>
+          )}
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>Sous-total HT</span><span>{fcfa(ticket.subtotal)}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between" }}>
+            <span>TVA ({VAT}%)</span><span>{fcfa(ticket.taxTotal)}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 14, borderTop: "1px solid #222", paddingTop: 4, marginTop: 2 }}>
+            <span>TOTAL TTC</span><span>{fcfa(ticket.total)}</span>
+          </div>
+          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 4 }}>
+            <span>Règlement</span><span>{ticket.methodLabel}</span>
+          </div>
+          {ticket.change > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11 }}>
+              <span>Monnaie rendue</span><span>{fcfa(ticket.change)}</span>
+            </div>
+          )}
+        </div>
+        <div style={{ textAlign: "center", fontSize: 10.5, marginTop: 12, paddingTop: 8, borderTop: "1px dashed #222" }}>
+          <div>Merci pour votre confiance !</div>
+          <div style={{ marginTop: 2 }}>AZsellpro+ — Ticket de caisse</div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

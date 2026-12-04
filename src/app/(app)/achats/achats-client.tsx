@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type CSSProperties } from "react";
-import { CheckCircle2, PackageCheck, Plus, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, FileDown, PackageCheck, Plus, Send, Trash2, X } from "lucide-react";
 import { ModulePage } from "@/components/module-page";
 import { amount } from "@/lib/format";
 import {
@@ -240,6 +240,16 @@ export function AchatsClient(props: {
                     <td><span className={`pill ${ORDER_PILL[o.status] ?? "gray"}`}><i />{ORDER_LABEL[o.status] ?? o.status}</span></td>
                     <td className="cell-muted">{agencyName.get(o.agencyId) ?? "—"}</td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <a
+                        className="icon-btn"
+                        href={`/api/achats/${o.id}/pdf?kind=order`}
+                        download
+                        title={`Télécharger ${o.reference}.pdf`}
+                        aria-label={`Télécharger le PDF ${o.reference}`}
+                        style={{ display: "inline-grid", marginRight: 6, verticalAlign: "middle", color: "var(--accent-strong)" }}
+                      >
+                        <FileDown size={14} />
+                      </a>
                       {o.status === "DRAFT" && props.canValidate && (
                         <button className="btn btn-secondary btn-sm" disabled={pendingId === o.id}
                           onClick={() => run(o.id, orderPurchaseOrderAction)}>
@@ -287,7 +297,17 @@ export function AchatsClient(props: {
                     <td className="num cell-strong">{amount(i.total)}</td>
                     <td className="num">{amount(i.paid)}</td>
                     <td><span className={`pill ${INV_PILL[i.status] ?? "gray"}`}><i />{INV_LABEL[i.status] ?? i.status}</span></td>
-                    <td style={{ textAlign: "right" }}>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <a
+                        className="icon-btn"
+                        href={`/api/achats/${i.id}/pdf?kind=invoice`}
+                        download
+                        title={`Télécharger ${i.reference}.pdf`}
+                        aria-label={`Télécharger le PDF ${i.reference}`}
+                        style={{ display: "inline-grid", marginRight: 6, verticalAlign: "middle", color: "var(--accent-strong)" }}
+                      >
+                        <FileDown size={14} />
+                      </a>
                       {i.status !== "PAID" && props.canCreate && (
                         <button className="btn btn-secondary btn-sm" onClick={() => { setPayFor(i); setPayAmount(i.total - i.paid); }}>
                           Payer

@@ -1,8 +1,8 @@
 import { prisma } from "@/lib/prisma";
 
 /**
- * Fiscalité — TVA collectée (444), déductible (445), retenues (447)
- * calculées depuis les écritures comptables postées, plus les taux configurés.
+ * Fiscalité SYSCOHADA révisé — TVA collectée / facturée (443), déductible / récupérable (445),
+ * retenues (447) calculées depuis les écritures comptables postées, plus les taux configurés.
  */
 
 const num = (v: unknown) => Number(v ?? 0);
@@ -33,19 +33,19 @@ export async function getTaxSummary(companyId: string, period?: string | null) {
   const inPeriod = { gte: p.from, lt: p.to };
 
   const [collected, deductible, withholding, rates] = await Promise.all([
-    // TVA facturée : crédit sur 444
+    // TVA facturée (SYSCOHADA révisé : 443 / 4431…)
     prisma.journalEntryLine.aggregate({
-      where: { entry: { companyId, entryDate: inPeriod }, account: { code: "444" } },
+      where: { entry: { companyId, entryDate: inPeriod }, account: { code: { startsWith: "443" } } },
       _sum: { credit: true, debit: true },
     }),
-    // TVA récupérable : débit sur 445
+    // TVA récupérable (SYSCOHADA révisé : 445 / 4452…)
     prisma.journalEntryLine.aggregate({
-      where: { entry: { companyId, entryDate: inPeriod }, account: { code: "445" } },
+      where: { entry: { companyId, entryDate: inPeriod }, account: { code: { startsWith: "445" } } },
       _sum: { debit: true, credit: true },
     }),
-    // Retenues à la source : 447
+    // Retenues à la source / impôts et taxes (447…)
     prisma.journalEntryLine.aggregate({
-      where: { entry: { companyId, entryDate: inPeriod }, account: { code: "447" } },
+      where: { entry: { companyId, entryDate: inPeriod }, account: { code: { startsWith: "447" } } },
       _sum: { credit: true, debit: true },
     }),
     prisma.taxRate.findMany({ where: { companyId, isActive: true }, orderBy: { code: "asc" } }),

@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import Link from "next/link";
-import { Download, Printer } from "lucide-react";
+import { Download, FileDown, Printer } from "lucide-react";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { checkStatementIntegrity } from "@/lib/dsf/store";
@@ -72,8 +72,11 @@ export default async function DsfPage({
           <YearPicker years={years} currentId={year.id} basePath="/comptabilite/dsf" />
           {ctx.can("accounting", "export") && (
             <>
+              <a className="btn btn-primary" href={`/api/dsf/pdf?ex=${year.id}`} download>
+                <FileDown size={14} /> Télécharger PDF
+              </a>
               <Link className="btn btn-secondary" href={`/comptabilite/dsf/impression?ex=${year.id}`} target="_blank">
-                <Printer size={14} /> PDF / Imprimer
+                <Printer size={14} /> Aperçu / Imprimer
               </Link>
               {exports.map((e) => (
                 <a

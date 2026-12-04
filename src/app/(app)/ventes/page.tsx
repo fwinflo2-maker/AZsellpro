@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { listSalesDocuments, listCustomers, listItems } from "@/lib/sales";
+import { listSalesDocuments, listCustomers, listItems, getDefaultVatRate } from "@/lib/sales";
 import { DocType, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { VentesClient } from "./ventes-client";
@@ -24,7 +24,16 @@ const TYPE_LABEL: Record<DocType, string> = {
   CREDIT_NOTE: "Avoir",
 };
 
-function serialize(doc: Prisma.SalesDocumentGetPayload<{ include: { customer: true; agency: true; _count: { select: { lines: true } } } }>) {
+function serialize(
+  doc: Prisma.SalesDocumentGetPayload<{
+    include: {
+      customer: true;
+      agency: true;
+      lines: { select: { itemId: true; description: true; quantity: true; unitPrice: true; discount: true; taxRate: true } };
+      _count: { select: { lines: true } };
+    };
+  }>,
+) {
   return {
     id: doc.id,
     reference: doc.reference,
@@ -39,8 +48,17 @@ function serialize(doc: Prisma.SalesDocumentGetPayload<{ include: { customer: tr
     status: STATUS_LABEL[doc.status] ?? doc.status,
     statusKey: doc.status,
     agency: doc.agency.name,
+    agencyId: doc.agencyId,
     agencyCode: doc.agency.code,
     lines: doc._count.lines,
+    lineItems: doc.lines.map((l) => ({
+      itemId: l.itemId,
+      description: l.description,
+      quantity: Number(l.quantity),
+      unitPrice: Number(l.unitPrice),
+      discount: Number(l.discount),
+      taxRate: Number(l.taxRate),
+    })),
     parentId: doc.parentId,
     createdBy: doc.createdById,
   };
@@ -53,10 +71,11 @@ export default async function VentesPage() {
   if (!ctx.can("sales", "view")) redirect("/dashboard");
 
   const agencyIds = scopeAgencyIds(ctx);
-  const [docs, customers, items] = await Promise.all([
+  const [docs, customers, items, vatRate] = await Promise.all([
     listSalesDocuments(ctx.companyId!, { agencyIds, take: 200 }),
     listCustomers(ctx.companyId!),
     listItems(ctx.companyId!),
+    getDefaultVatRate(ctx.companyId!),
   ]);
 
   const agencies = ctx.agencyIds.length
@@ -75,6 +94,7 @@ export default async function VentesPage() {
       canValidate={ctx.can("sales", "validate")}
       agencyFilter={ctx.agency?.code ?? null}
       currentUserId={ctx.dbUser?.id ?? null}
+      vatRate={vatRate}
     />
   );
 }

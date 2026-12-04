@@ -248,6 +248,26 @@ export async function receivePurchaseOrder(
 
 // ─── Facture fournisseur depuis une commande réceptionnée ───────────────────
 
+async function resolvePurchaseAccounts(tx: Prisma.TransactionClient, companyId: string) {
+  const settings = await tx.companySetting.findMany({
+    where: { companyId, key: { in: ["account.purchases.expense", "account.purchases.vat", "account.purchases.supplier"] } },
+    select: { key: true, value: true },
+  });
+  const byKey = new Map(settings.map((s) => [s.key, typeof s.value === "string" ? s.value.trim() : ""]));
+  const expenseCode = byKey.get("account.purchases.expense") || "601";
+  const supplierCode = byKey.get("account.purchases.supplier") || "401";
+  const configuredVat = byKey.get("account.purchases.vat");
+  if (configuredVat) return { expenseCode, supplierCode, vatCode: configuredVat };
+
+  const vatCandidates = await tx.account.findMany({
+    where: { companyId, code: { in: ["445", "4452"] }, isActive: true },
+    select: { code: true },
+  });
+  const codes = new Set(vatCandidates.map((a) => a.code));
+  const vatCode = codes.has("445") ? "445" : codes.has("4452") ? "4452" : "445";
+  return { expenseCode, supplierCode, vatCode };
+}
+
 export async function createSupplierInvoice(
   ctx: PurchaseContext,
   input: { supplierId: string; orderId?: string; invoiceDate?: Date; dueDate?: Date },
@@ -303,7 +323,8 @@ export async function createSupplierInvoice(
       await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: PurchaseStatus.INVOICED } });
     }
 
-    // Écriture AC : 601 Achats (débit HT) / 445 TVA (débit) / 401 Fournisseurs (crédit TTC)
+    // Écriture AC : 601 Achats (débit HT) / 445 TVA récupérable (débit) / 401 Fournisseurs (crédit TTC)
+    const { expenseCode, supplierCode, vatCode } = await resolvePurchaseAccounts(tx, ctx.companyId);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: "AC",
@@ -315,9 +336,9 @@ export async function createSupplierInvoice(
       agencyId: ctx.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: "601", debit: ht, agencyId: ctx.agencyId },
-        ...(tax > 0 ? [{ accountCode: "445", debit: tax, agencyId: ctx.agencyId }] : []),
-        { accountCode: "401", credit: total, agencyId: ctx.agencyId },
+        { accountCode: expenseCode, debit: ht, agencyId: ctx.agencyId },
+        ...(tax > 0 ? [{ accountCode: vatCode, debit: tax, agencyId: ctx.agencyId }] : []),
+        { accountCode: supplierCode, credit: total, agencyId: ctx.agencyId },
       ],
     });
 

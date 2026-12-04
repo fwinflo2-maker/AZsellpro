@@ -8,6 +8,7 @@ import type { SalesLineInput } from "@/lib/sales";
 export interface PosResult {
   ok: boolean;
   error?: string;
+  documentId?: string;
   reference?: string;
   total?: number;
   change?: number;
@@ -36,7 +37,7 @@ export async function posCheckoutAction(input: {
     revalidatePath("/pos");
     revalidatePath("/ventes");
     revalidatePath("/caisses");
-    return { ok: true, reference: res.reference, total: res.total, change: res.change };
+    return { ok: true, documentId: res.documentId, reference: res.reference, total: res.total, change: res.change };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };
   }

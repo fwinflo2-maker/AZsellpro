@@ -52,6 +52,27 @@ const PAYMENT_ACCOUNT: Record<string, string> = {
   check: "511",
 };
 
+/** Résout le compte de TVA facturée selon le paramétrage ou le plan SYSCOHADA révisé (443 / 4431). */
+async function resolveSalesAccounts(tx: Prisma.TransactionClient, companyId: string) {
+  const settings = await tx.companySetting.findMany({
+    where: { companyId, key: { in: ["account.sales.customer", "account.sales.revenue", "account.sales.vat"] } },
+    select: { key: true, value: true },
+  });
+  const byKey = new Map(settings.map((s) => [s.key, typeof s.value === "string" ? s.value.trim() : ""]));
+  const customerCode = byKey.get("account.sales.customer") || "411";
+  const revenueCode = byKey.get("account.sales.revenue") || "701";
+  const configuredVat = byKey.get("account.sales.vat");
+  if (configuredVat) return { customerCode, revenueCode, vatCode: configuredVat };
+
+  const vatCandidates = await tx.account.findMany({
+    where: { companyId, code: { in: ["4431", "443", "444"] }, isActive: true },
+    select: { code: true },
+  });
+  const codes = new Set(vatCandidates.map((a) => a.code));
+  const vatCode = codes.has("443") ? "443" : codes.has("4431") ? "4431" : codes.has("444") ? "444" : "443";
+  return { customerCode, revenueCode, vatCode };
+}
+
 // ─── Calcul des totaux (serveur — jamais faire confiance au client) ─────────
 
 interface ComputedLine {
@@ -303,6 +324,7 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
     const subtotal = Number(doc.subtotal);
     const taxTotal = Number(doc.taxTotal);
     const total = Number(doc.total);
+    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, ctx.companyId);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: "VE",
@@ -314,9 +336,9 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
       agencyId: doc.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: "411", debit: total, agencyId: doc.agencyId },
-        { accountCode: "701", credit: subtotal, agencyId: doc.agencyId },
-        ...(taxTotal > 0 ? [{ accountCode: "444", credit: taxTotal, agencyId: doc.agencyId }] : []),
+        { accountCode: customerCode, debit: total, agencyId: doc.agencyId },
+        { accountCode: revenueCode, credit: subtotal, agencyId: doc.agencyId },
+        ...(taxTotal > 0 ? [{ accountCode: vatCode, credit: taxTotal, agencyId: doc.agencyId }] : []),
       ],
     });
 
@@ -520,6 +542,7 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
     const subtotal = Number(doc.subtotal);
     const taxTotal = Number(doc.taxTotal);
     const total = Number(doc.total);
+    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, ctx.companyId);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: "VE",
@@ -531,9 +554,9 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
       agencyId: doc.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: "411", credit: total, agencyId: doc.agencyId },
-        { accountCode: "701", debit: subtotal, agencyId: doc.agencyId },
-        ...(taxTotal > 0 ? [{ accountCode: "444", debit: taxTotal, agencyId: doc.agencyId }] : []),
+        { accountCode: customerCode, credit: total, agencyId: doc.agencyId },
+        { accountCode: revenueCode, debit: subtotal, agencyId: doc.agencyId },
+        ...(taxTotal > 0 ? [{ accountCode: vatCode, debit: taxTotal, agencyId: doc.agencyId }] : []),
       ],
     });
 
@@ -780,7 +803,15 @@ export async function listSalesDocuments(
       ...(opts.type ? { type: opts.type } : {}),
       ...(opts.agencyIds?.length ? { agencyId: { in: opts.agencyIds } } : {}),
     },
-    include: { customer: true, agency: true, _count: { select: { lines: true } } },
+    include: {
+      customer: true,
+      agency: true,
+      lines: {
+        orderBy: { id: "asc" },
+        select: { itemId: true, description: true, quantity: true, unitPrice: true, discount: true, taxRate: true },
+      },
+      _count: { select: { lines: true } },
+    },
     orderBy: { createdAt: "desc" },
     take: opts.take ?? 100,
   });
