@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DocStatus, DocType } from "@prisma/client";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { listCustomers, listItems } from "@/lib/sales";
+import { listCustomers, listItems, getDefaultVatRate } from "@/lib/sales";
 import { peekReference } from "@/lib/refs";
 import { prisma } from "@/lib/prisma";
 import { NewInvoiceForm } from "./new-invoice-form";
@@ -34,7 +34,7 @@ export default async function NouvelleFacturePage() {
   const companyId = ctx.companyId!;
   const agencyIds = scopeAgencyIds(ctx);
 
-  const [customers, items, docs, stockLevels, openBalances, agencies] = await Promise.all([
+  const [customers, items, docs, stockLevels, openBalances, agencies, vatRate, company] = await Promise.all([
     listCustomers(companyId),
     listItems(companyId),
     prisma.salesDocument.findMany({
@@ -59,6 +59,14 @@ export default async function NouvelleFacturePage() {
     ctx.agencyIds.length
       ? prisma.agency.findMany({ where: { id: { in: ctx.agencyIds } }, select: { id: true, name: true, code: true }, orderBy: { code: "asc" } })
       : Promise.resolve([]),
+    getDefaultVatRate(companyId),
+    prisma.company.findUnique({
+      where: { id: companyId },
+      select: {
+        name: true, legalForm: true, taxId: true, rccm: true, shareCapital: true,
+        address: true, phone: true, email: true, logoUrl: true, currency: true, country: true,
+      },
+    }),
   ]);
 
   // Références des factures déjà émises → pour marquer les livraisons « facturées ».
@@ -89,6 +97,7 @@ export default async function NouvelleFacturePage() {
         name: c.name,
         phone: c.phone,
         email: c.email,
+        address: c.address,
         creditLimit: Number(c.creditLimit),
         paymentTermsDays: c.paymentTermsDays,
       }))}
@@ -106,6 +115,15 @@ export default async function NouvelleFacturePage() {
       canValidate={ctx.can("sales", "validate")}
       nextReference={nextRef}
       today={new Date().toISOString().slice(0, 10)}
+      vatRate={vatRate}
+      company={
+        company
+          ? { ...company, shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null }
+          : {
+              name: "Entreprise", legalForm: null, taxId: null, rccm: null, shareCapital: null,
+              address: null, phone: null, email: null, logoUrl: null, currency: "XAF", country: "CG",
+            }
+      }
       creditUsed={creditUsed}
       stock={stock}
       documents={docs.map((d) => ({

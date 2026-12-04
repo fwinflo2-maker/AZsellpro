@@ -144,7 +144,7 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
         <div className="modal-backdrop" onClick={() => setEditing(null)}>
           <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
             <header className="modal-head">
-              <div><h3>Modifier l'entreprise</h3><p>{editing.name}</p></div>
+              <div><h3>Modifier l&apos;entreprise</h3><p>{editing.name}</p></div>
               <button className="icon-btn" onClick={() => setEditing(null)} aria-label="Fermer"><X size={16} /></button>
             </header>
             <div className="modal-body">

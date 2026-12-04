@@ -279,7 +279,7 @@ export async function importOhadaAction(): Promise<ParamResult> {
   if (!ctx) return { ok: false, error };
   const res = await importOhadaStandard({ companyId: ctx.companyId!, dbUser: ctx.dbUser });
   revalidateParam();
-  return { ok: true, message: `Import OHADA : ${res.created} comptes créés, ${res.skipped} déjà présents${res.errors.length ? `, ${res.errors.length} erreur(s)` : ""}.` };
+  return { ok: true, message: `Import SYSCOHADA révisé : ${res.created} comptes créés, ${res.skipped} déjà présents${res.errors.length ? `, ${res.errors.length} erreur(s)` : ""}.` };
 }
 
 export async function saveAccountAction(input: {
@@ -315,7 +315,7 @@ export async function saveDefaultAccountAction(settingKey: string, accountCode: 
   const code = accountCode.trim();
   if (code) {
     const acc = await prisma.account.findFirst({ where: { companyId: ctx.companyId!, code, isActive: true } });
-    if (!acc) return { ok: false, error: `Compte OHADA « ${code} » introuvable.` };
+    if (!acc) return { ok: false, error: `Compte SYSCOHADA révisé « ${code} » introuvable.` };
   }
   const settingsCtx = { companyId: ctx.companyId!, dbUser: ctx.dbUser };
   if (code) await setSetting(settingsCtx, `account.${settingKey}`, code, { sensitive: true });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Fragment } from "react";
-import { AlertTriangle, CheckCircle2, FileWarning, Lock } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileDown, FileWarning, Lock } from "lucide-react";
 import { amount } from "@/lib/format";
 import { ComptaNav } from "../compta-nav";
 import type { Anomaly, ControlsResult, SheetResult } from "@/lib/dsf/store";
@@ -23,21 +23,28 @@ export function DsfTabs({ current, fy }: { current: string; fy?: string | null }
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
       <ComptaNav current="dsf" />
-      <nav className="seg" aria-label="États financiers">
-        {DSF_TABS.map((t) => {
-          const active = current === t.href;
-          return (
-            <Link
-              key={t.href}
-              href={`${t.href}${qs}`}
-              className={active ? "is-active" : undefined}
-              aria-current={active ? "page" : undefined}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+        <nav className="seg" aria-label="États financiers">
+          {DSF_TABS.map((t) => {
+            const active = current === t.href;
+            return (
+              <Link
+                key={t.href}
+                href={`${t.href}${qs}`}
+                className={active ? "is-active" : undefined}
+                aria-current={active ? "page" : undefined}
+              >
+                {t.label}
+              </Link>
+            );
+          })}
+        </nav>
+        {fy && current !== "/comptabilite/dsf" && (
+          <a className="btn btn-secondary btn-sm" href={`/api/dsf/pdf?ex=${fy}`} download>
+            <FileDown size={13} /> Liasse DSF PDF
+          </a>
+        )}
+      </div>
     </div>
   );
 }

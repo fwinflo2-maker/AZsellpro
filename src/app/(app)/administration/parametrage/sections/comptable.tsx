@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Pencil, Plus, X } from "lucide-react";
+import { Download, FileDown, Pencil, Plus, X } from "lucide-react";
 import { importOhadaAction, saveAccountAction, saveDefaultAccountAction } from "../actions";
 import { Spinner } from "@/components/spinner";
 
@@ -43,13 +43,45 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
   }
 
   function runOhada() {
-    if (!window.confirm("Importer la nomenclature OHADA standard ? Les comptes existants ne sont pas écrasés.")) return;
+    if (!window.confirm("Importer la nomenclature SYSCOHADA révisé ? Les comptes existants ne sont pas écrasés.")) return;
     setError(null); setNotice(null);
     startTransition(async () => {
       const res = await importOhadaAction();
       if (!res.ok) setError(res.error ?? "Erreur.");
       else { setNotice(res.message ?? "OK."); router.refresh(); }
     });
+  }
+
+  async function downloadPlanPdf() {
+    setError(null);
+    try {
+      const res = await fetch("/api/rapports/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          key: "plan-comptable-syscohada",
+          title: "Plan comptable SYSCOHADA révisé",
+          period: `${accounts.length} comptes`,
+          headers: ["Code", "Libellé", "Classe", "Parent"],
+          rows: filtered.map((a) => [
+            a.code,
+            a.label,
+            `${a.class} — ${CLASSES[a.class] ?? ""}`,
+            parentLabel(a.parentId) || "—",
+          ]),
+        }),
+      });
+      if (!res.ok) throw new Error("Impossible de générer le PDF.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `plan-comptable-syscohada-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erreur PDF.");
+    }
   }
 
   function saveDefault(key: string) {
@@ -111,16 +143,46 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
         </div>
       </section>
 
-      {/* Plan comptable */}
+      {/* Plan comptable SYSCOHADA révisé */}
       <section className="card">
         <header className="card-head">
-          <div><h2>Plan comptable OHADA</h2><p>{accounts.length} compte(s) actif(s).</p></div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div>
+            <h2>Plan comptable SYSCOHADA révisé</h2>
+            <p>{accounts.length} compte(s) actif(s) · référentiel UEMOA / CEMAC.</p>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <input style={{ ...input, width: 220 }} placeholder="Rechercher (code ou libellé)…" value={search} onChange={(e) => setSearch(e.target.value)} />
-            {canEdit && <button className="btn btn-secondary btn-sm" onClick={runOhada} disabled={pending}>{pending ? <Spinner size={13} /> : <Download size={13} />} Import OHADA</button>}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={downloadPlanPdf} disabled={accounts.length === 0}>
+              <FileDown size={13} /> PDF
+            </button>
+            {canEdit && <button className="btn btn-secondary btn-sm" onClick={runOhada} disabled={pending}>{pending ? <Spinner size={13} /> : <Download size={13} />} Import SYSCOHADA révisé</button>}
             {canEdit && <button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setForm({ code: "", label: "", class: "6", parentId: "" }); setShowForm(true); }}><Plus size={13} /> Compte</button>}
           </div>
         </header>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "0 16px 12px" }}>
+          {[
+            { code: "443", label: "443 TVA facturée" },
+            { code: "444", label: "444 TVA due / crédit" },
+            { code: "445", label: "445 TVA récupérable" },
+            { code: "511", label: "511 Effets à encaisser (cl. 5)" },
+            { code: "121", label: "121/129 Report à nouveau" },
+            { code: "131", label: "131/139 Résultat net" },
+          ].map((k) => {
+            const exists = accounts.some((a) => a.code === k.code);
+            return (
+              <button
+                key={k.code}
+                type="button"
+                onClick={() => setSearch(search === k.code ? "" : k.code)}
+                className={`pill ${exists ? "green" : "orange"}`}
+                style={{ cursor: "pointer", border: "none" }}
+                title="Cliquer pour filtrer ce compte"
+              >
+                <i />{k.label}
+              </button>
+            );
+          })}
+        </div>
         <div className="table-wrap" style={{ maxHeight: 480, overflow: "auto" }}>
           <table className="tbl">
             <thead><tr><th>Code</th><th>Libellé</th><th>Classe</th><th>Parent</th><th /></tr></thead>
@@ -137,7 +199,7 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
                 </tr>
               ))}
               {filtered.length === 0 && (
-                <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun compte — lancez l&apos;import OHADA.</td></tr>
+                <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun compte — lancez l&apos;import SYSCOHADA révisé.</td></tr>
               )}
             </tbody>
           </table>

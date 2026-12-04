@@ -7,15 +7,15 @@ import { logAudit } from "@/lib/audit";
 
 type Tx = Prisma.TransactionClient;
 
-/** Comptes OHADA utilisés par les écritures automatiques. */
+/** Comptes SYSCOHADA révisé utilisés par les écritures automatiques. */
 export const DEFAULT_ACCOUNT_KEYS = [
   { key: "sales.revenue", label: "Compte de produit des ventes (ex. 701)", example: "701" },
-  { key: "sales.vat", label: "TVA collectée (ex. 4431)", example: "4431" },
+  { key: "sales.vat", label: "TVA facturée — SYSCOHADA révisé (ex. 443 / 4431)", example: "443" },
   { key: "sales.customer", label: "Clients — factures à payer (ex. 411)", example: "411" },
   { key: "sales.cash", label: "Caisse (ex. 571)", example: "571" },
   { key: "sales.bank", label: "Banque (ex. 521)", example: "521" },
   { key: "purchases.expense", label: "Achats de marchandises (ex. 601)", example: "601" },
-  { key: "purchases.vat", label: "TVA déductible (ex. 4452)", example: "4452" },
+  { key: "purchases.vat", label: "TVA récupérable — SYSCOHADA révisé (ex. 445 / 4452)", example: "445" },
   { key: "purchases.supplier", label: "Fournisseurs (ex. 401)", example: "401" },
   { key: "stock.inventory", label: "Stock de marchandises (ex. 311)", example: "311" },
   { key: "cash.variance", label: "Écarts de caisse (ex. 658)", example: "658" },

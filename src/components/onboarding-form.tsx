@@ -162,7 +162,7 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
             </button>
           </div>
           <p className="onboard-auto-note">
-            Plan comptable OHADA, exercice courant, journaux et taxes sont préparés automatiquement.
+            Plan comptable SYSCOHADA révisé, exercice courant, journaux et taxes sont préparés automatiquement.
           </p>
         </>
       )}

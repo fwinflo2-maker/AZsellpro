@@ -62,7 +62,9 @@ export function RouteProgress() {
 
   // Arrivée : le pathname change → la page cible est rendue.
   useEffect(() => {
-    if (visible) finish();
+    if (!visible) return;
+    const id = requestAnimationFrame(() => finish());
+    return () => cancelAnimationFrame(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 

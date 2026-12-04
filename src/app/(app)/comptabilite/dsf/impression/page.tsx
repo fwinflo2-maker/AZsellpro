@@ -65,10 +65,12 @@ export default async function DsfImpressionPage({
 
   return (
     <div className="print-sheet" style={{ padding: "20px 8px" }}>
-      <div className="no-print" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center" }}>
+      <div className="no-print" style={{ marginBottom: 14, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+        <a className="btn btn-primary btn-sm" href={`/api/dsf/pdf?ex=${year.id}`} download>
+          Télécharger PDF
+        </a>
         <PrintButton />
         <a className="btn btn-secondary btn-sm" href={`/comptabilite/dsf?ex=${year.id}`}>← Retour</a>
-        <span style={{ fontSize: 12, color: "var(--muted)" }}>Astuce : dans la boîte de dialogue d’impression, choisir « Enregistrer au format PDF ».</span>
       </div>
 
       {/* ─── Page de garde ─────────────────────────────────────────── */}

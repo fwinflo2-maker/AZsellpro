@@ -22,9 +22,12 @@ export interface ActionResult {
 }
 
 function scope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, agencyId?: string) {
-  const resolved = agencyId ?? ctx.agency?.id;
+  const resolved = agencyId ?? ctx.agency?.id ?? (ctx.profile.scope === "all" ? ctx.agencyIds[0] : undefined);
   if (!resolved) return { error: "Aucune agence sélectionnée." as const };
   if (!ctx.agencyIds.includes(resolved)) return { error: "Agence hors de votre périmètre." as const };
+  if (ctx.profile.scope === "agency" && ctx.agency && ctx.agency.id !== resolved) {
+    return { error: "Document hors de votre agence." as const };
+  }
   return { companyId: ctx.companyId!, agencyId: resolved, userId: ctx.dbUser?.id ?? null };
 }
 
@@ -66,14 +69,15 @@ export async function orderPurchaseOrderAction(orderId: string): Promise<ActionR
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!perm(ctx, "validate")) return { ok: false, error: "Permission « valider » refusée sur les achats." };
-  const s = scope(ctx);
+  const order = await prisma.purchaseOrder.findFirst({
+    where: { id: orderId, companyId: ctx.companyId! },
+    select: { total: true, agencyId: true },
+  });
+  if (!order) return { ok: false, error: "Commande introuvable." };
+  const s = scope(ctx, order.agencyId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    const order = await prisma.purchaseOrder.findFirst({
-      where: { id: orderId, companyId: ctx.companyId! },
-      select: { total: true },
-    });
-    if (order && !ctx.withinApprovalLimit(Number(order.total))) {
+    if (!ctx.withinApprovalLimit(Number(order.total))) {
       return { ok: false, error: `Montant ${Number(order.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
     await assertNoPendingApproval(ctx.companyId!, "COMMANDE_ACHAT", orderId);
@@ -89,7 +93,12 @@ export async function receivePurchaseOrderAction(orderId: string): Promise<Actio
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!perm(ctx, "validate")) return { ok: false, error: "Permission « valider » refusée sur les achats." };
-  const s = scope(ctx);
+  const order = await prisma.purchaseOrder.findFirst({
+    where: { id: orderId, companyId: ctx.companyId! },
+    select: { agencyId: true },
+  });
+  if (!order) return { ok: false, error: "Commande introuvable." };
+  const s = scope(ctx, order.agencyId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await receivePurchaseOrder(s, orderId);
@@ -108,7 +117,12 @@ export async function createSupplierInvoiceAction(input: {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
-  const s = scope(ctx);
+  const order = await prisma.purchaseOrder.findFirst({
+    where: { id: input.orderId, companyId: ctx.companyId! },
+    select: { agencyId: true },
+  });
+  if (!order) return { ok: false, error: "Commande introuvable." };
+  const s = scope(ctx, order.agencyId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
     const inv = await createSupplierInvoice(s, input);
@@ -128,7 +142,12 @@ export async function paySupplierInvoiceAction(input: {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
-  const s = scope(ctx);
+  const inv = await prisma.supplierInvoice.findFirst({
+    where: { id: input.invoiceId, companyId: ctx.companyId! },
+    select: { agencyId: true },
+  });
+  if (!inv) return { ok: false, error: "Facture introuvable." };
+  const s = scope(ctx, inv.agencyId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
     // PROMPT B : circuit PAIEMENT éventuel — le règlement n'est appliqué

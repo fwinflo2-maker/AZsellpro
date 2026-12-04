@@ -8,17 +8,19 @@ import {
   ChevronDown,
   FileText,
   Landmark,
+  Printer,
   Save,
   Search,
   Trash2,
   Truck,
+  X,
 } from "lucide-react";
 import { createSalesDocAction, createValidatedInvoiceAction, type SalesDocPayload } from "../../actions";
 import { Spinner } from "@/components/spinner";
+import { PrintDocument } from "@/components/print-document";
+import type { PrintDocumentData } from "@/lib/documents";
 import type { SalesLineInput } from "@/lib/sales";
 import { amount, dateFr } from "@/lib/format";
-
-const VAT = 18;
 
 const PAYMENT_METHODS = [
   { value: "cash", label: "Espèces" },
@@ -41,6 +43,7 @@ interface CustomerInfo {
   name: string;
   phone: string | null;
   email: string | null;
+  address: string | null;
   creditLimit: number;
   paymentTermsDays: number;
 }
@@ -117,6 +120,8 @@ export function NewInvoiceForm(props: {
   canValidate: boolean;
   nextReference: string;
   today: string;
+  vatRate: number;
+  company: PrintDocumentData["company"];
   creditUsed: Record<string, number>;
   stock: Record<string, Record<string, number>>;
   documents: SalesDocInfo[];
@@ -125,6 +130,7 @@ export function NewInvoiceForm(props: {
   const [pendingAction, setPendingAction] = useState<"save" | "validate" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [showPreview, setShowPreview] = useState(false);
 
   const [customerId, setCustomerId] = useState(props.customers[0]?.id ?? "");
   const [customerQuery, setCustomerQuery] = useState("");
@@ -173,10 +179,10 @@ export function NewInvoiceForm(props: {
       brut += base;
       remise += lineRemise;
       ht += lineHt;
-      tax += (lineHt * VAT) / 100;
+      tax += (lineHt * props.vatRate) / 100;
     }
     return { brut, remise, ht, tax, total: ht + tax };
-  }, [lines]);
+  }, [lines, props.vatRate]);
 
   const creditLimit = customer?.creditLimit ?? 0;
   const creditUsedAmt = props.creditUsed[customerId] ?? 0;
@@ -320,9 +326,62 @@ export function NewInvoiceForm(props: {
   }, [props.customers, customerQuery]);
 
   const pending = pendingAction !== null;
+  const activeAgency = props.agencies.find((a) => a.id === agencyId) ?? null;
+
+  const previewData: PrintDocumentData = {
+    doc: {
+      id: "draft-preview",
+      reference: props.nextReference,
+      type: "INVOICE",
+      typeLabel: "FACTURE",
+      status: "DRAFT",
+      statusLabel: "Brouillon (aperçu)",
+      issueDate,
+      dueDate: dueDate || null,
+      currency: props.company.currency,
+      subtotal: totals.ht,
+      discount: 0,
+      taxTotal: totals.tax,
+      total: totals.total,
+      paidAmount: 0,
+      paymentMethod,
+      partyRoleLabel: "Facturé à",
+    },
+    lines: lines
+      .filter((l) => l.description.trim() || l.unitPrice > 0)
+      .map((l) => {
+        const lineHt = l.quantity * l.unitPrice * (1 - (l.discount || 0) / 100);
+        const lineTtc = lineHt * (1 + props.vatRate / 100);
+        const item = props.items.find((i) => i.id === l.itemId);
+        return {
+          id: String(l.key),
+          sku: item?.sku ?? null,
+          unit: null,
+          description: l.description.trim() || item?.name || "Article",
+          quantity: l.quantity,
+          unitPrice: l.unitPrice,
+          discount: l.discount || 0,
+          taxRate: props.vatRate,
+          total: lineTtc,
+        };
+      }),
+    customer: customer
+      ? {
+          name: customer.name,
+          code: customer.code,
+          address: customer.address,
+          phone: customer.phone,
+          email: customer.email,
+        }
+      : null,
+    agency: activeAgency ? { name: activeAgency.name, code: activeAgency.code, address: null } : null,
+    company: props.company,
+    template: null,
+  };
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <>
+    <div className="page-stack no-print" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* ─── En-tête ─────────────────────────────────────────── */}
       <header className="page-head">
         <div>
@@ -343,6 +402,9 @@ export function NewInvoiceForm(props: {
           </p>
         </div>
         <div className="head-actions">
+          <button className="btn btn-secondary" onClick={() => setShowPreview(true)}>
+            <Printer size={14} /> Aperçu PDF
+          </button>
           <button
             className="btn btn-secondary"
             disabled={pending}
@@ -670,7 +732,7 @@ export function NewInvoiceForm(props: {
             <header className="card-head">
               <div>
                 <h2>Total</h2>
-                <p>Calculé en direct — TVA {VAT} %.</p>
+                <p>Calculé en direct — TVA {props.vatRate} %.</p>
               </div>
             </header>
             <div className="card-body">
@@ -678,7 +740,7 @@ export function NewInvoiceForm(props: {
                 <div><span>Total brut HT</span><b className="num">{amount(totals.brut)} FCFA</b></div>
                 <div><span>Remises</span><b className="num">− {amount(totals.remise)} FCFA</b></div>
                 <div><span>Sous-total HT</span><b className="num">{amount(totals.ht)} FCFA</b></div>
-                <div><span>TVA {VAT} %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
+                <div><span>TVA {props.vatRate} %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
                 <div className="grand"><span>Total TTC</span><b className="num">{amount(totals.total)} FCFA</b></div>
               </div>
             </div>
@@ -712,7 +774,7 @@ export function NewInvoiceForm(props: {
                   </tr>
                   {totals.tax > 0 && (
                     <tr>
-                      <td className="cell-strong num">444</td>
+                      <td className="cell-strong num">443</td>
                       <td>TVA facturée</td>
                       <td className="num">—</td>
                       <td className="num">{amount(totals.tax)}</td>
@@ -810,5 +872,32 @@ export function NewInvoiceForm(props: {
         </aside>
       </div>
     </div>
+
+    {showPreview && (
+      <div className="modal-backdrop no-print" onClick={() => setShowPreview(false)}>
+        <div className="modal-card" style={{ maxWidth: 880, width: "95vw", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+          <header className="modal-head">
+            <div>
+              <h3>Aperçu A4 — {props.nextReference}</h3>
+              <p>Rendu professionnel prêt pour impression ou enregistrement PDF.</p>
+            </div>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button className="btn btn-primary btn-sm" onClick={() => window.print()}>
+                <Printer size={14} /> Imprimer / Enregistrer PDF
+              </button>
+              <button className="icon-btn" onClick={() => setShowPreview(false)} aria-label="Fermer"><X size={16} /></button>
+            </div>
+          </header>
+          <div className="modal-body" style={{ background: "#eef2f6", padding: 18 }}>
+            <PrintDocument data={previewData} />
+          </div>
+        </div>
+      </div>
+    )}
+
+    <div className="print-only">
+      <PrintDocument data={previewData} />
+    </div>
+    </>
   );
 }

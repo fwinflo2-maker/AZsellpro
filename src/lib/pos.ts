@@ -88,7 +88,7 @@ export async function posCheckout(
       ? Math.max(0, Math.round((input.receivedAmount - cashDue) * 100) / 100)
       : 0;
 
-  return { reference: doc.reference, total, change, status: "PAID" as const };
+  return { documentId: doc.id, reference: doc.reference, total, change, status: "PAID" as const };
 }
 
 /** Catalogue POS : articles actifs avec stock disponible dans l'agence. */

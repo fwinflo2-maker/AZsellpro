@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Spinner } from "@/components/spinner";
 import {
   Download,
+  FileDown,
   Landmark,
   Lock,
   Scale,
@@ -97,6 +98,7 @@ export function ComptabiliteClient(props: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showClose, setShowClose] = useState(false);
+  const [pdfLoading, setPdfLoading] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const totalD = props.balance.reduce((s, a) => s + a.debit, 0);
@@ -165,6 +167,129 @@ export function ComptabiliteClient(props: {
     URL.revokeObjectURL(url);
   }
 
+  async function exportPdf() {
+    setPdfLoading(true);
+    setError(null);
+    try {
+      const fyLabel = props.fiscalYear?.label ?? "Exercice courant";
+      const scopeLabel = props.agencyFilter === "ALL" ? "Toutes agences" : props.agencyFilter;
+      let payload: Record<string, unknown>;
+      if (tab === "journaux") {
+        payload = {
+          key: `journaux-${fyLabel}`,
+          title: `Journal des écritures — ${fyLabel}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
+          period: fyLabel,
+          orientation: "landscape",
+          headers: ["Date", "Journal", "Pièce", "Libellé", "Débit", "Crédit"],
+          rows: props.entries.map((e) => [e.date, e.journal, e.reference ?? "—", e.label, amount(e.debit), amount(e.credit)]),
+        };
+      } else if (tab === "livre" && props.livre?.account) {
+        payload = {
+          key: `grand-livre-${props.livre.account.code}-${fyLabel}`,
+          title: `Grand livre ${props.livre.account.code} — ${props.livre.account.label}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel} · ${fyLabel}`,
+          period: fyLabel,
+          orientation: "landscape",
+          headers: ["Date", "Journal", "Pièce", "Libellé", "Débit", "Crédit"],
+          rows: props.livre.rows.map((l) => [l.date, l.journal, l.reference ?? "—", l.label, amount(l.debit), amount(l.credit)]),
+        };
+      } else if (tab === "bilan") {
+        payload = {
+          key: `bilan-synthetique-${fyLabel}`,
+          title: `Bilan synthétique — ${fyLabel}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
+          period: fyLabel,
+          kpis: [
+            { label: "Total Actif", value: fcfa(Math.round(aggregates.bilanActif)) },
+            { label: "Total Passif", value: fcfa(Math.round(aggregates.bilanPassif)) },
+            { label: "Résultat net", value: fcfa(Math.round(aggregates.resultat)) },
+          ],
+          headers: ["Classe", "Intitulé", "Actif (FCFA)", "Passif (FCFA)"],
+          rows: [1, 2, 3, 4, 5].map((c) => {
+            const val = aggregates.byClass.get(c) ?? { actif: 0, passif: 0 };
+            return [`Classe ${c}`, CLASS_NAMES[c] ?? "", amount(Math.round(val.actif)), amount(Math.round(val.passif))];
+          }),
+        };
+      } else if (tab === "cr") {
+        payload = {
+          key: `compte-resultat-${fyLabel}`,
+          title: `Compte de résultat synthétique — ${fyLabel}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
+          period: fyLabel,
+          kpis: [
+            { label: "Produits (cl. 7)", value: fcfa(Math.round(aggregates.produits)) },
+            { label: "Charges (cl. 6)", value: fcfa(Math.round(aggregates.charges)) },
+            { label: "Résultat net", value: fcfa(Math.round(aggregates.resultat)) },
+          ],
+          headers: ["Rubrique", "Montant (FCFA)"],
+          rows: [
+            ["Total Produits (Classe 7)", amount(Math.round(aggregates.produits))],
+            ["Total Charges (Classe 6)", amount(Math.round(aggregates.charges))],
+            ["Résultat net de l'exercice (131/139)", amount(Math.round(aggregates.resultat))],
+          ],
+        };
+      } else if (tab === "flux") {
+        payload = {
+          key: `flux-tresorerie-${fyLabel}`,
+          title: `Flux de trésorerie — ${fyLabel}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
+          period: fyLabel,
+          kpis: [
+            { label: "Encaissements", value: fcfa(Math.round(fluxTotals.encaissements)) },
+            { label: "Décaissements", value: fcfa(Math.round(fluxTotals.decaissements)) },
+            { label: "Variation nette", value: fcfa(Math.round(fluxTotals.net)) },
+          ],
+          headers: ["Compte", "Libellé", "Encaissements", "Décaissements", "Variation"],
+          rows: props.flux.map((f) => [f.code, f.label, amount(f.debit), amount(f.credit), amount(f.debit - f.credit)]),
+        };
+      } else {
+        payload = {
+          key: `balance-generale-${fyLabel}`,
+          title: `Balance générale — ${fyLabel}`,
+          subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
+          period: fyLabel,
+          orientation: "landscape",
+          kpis: [
+            { label: "Total Débit", value: fcfa(Math.round(totalD)) },
+            { label: "Total Crédit", value: fcfa(Math.round(totalC)) },
+            { label: "Équilibre", value: balanced ? "Équilibrée" : "Déséquilibrée" },
+          ],
+          headers: ["Compte", "Libellé", "Classe", "Débit", "Crédit", "Solde"],
+          rows: [
+            ...props.balance.map((r) => [
+              r.code,
+              r.label,
+              CLASS_NAMES[r.class] ?? `Cl. ${r.class}`,
+              amount(r.debit),
+              amount(r.credit),
+              amount(r.balance),
+            ]),
+            ["", "TOTAUX", "", amount(Math.round(totalD * 100) / 100), amount(Math.round(totalC * 100) / 100), amount(Math.round((totalD - totalC) * 100) / 100)],
+          ],
+        };
+      }
+
+      const res = await fetch("/api/rapports/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error("Impossible de générer le PDF.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${String(payload.key)}-${new Date().toISOString().slice(0, 10)}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Erreur PDF.");
+    } finally {
+      setPdfLoading(false);
+    }
+  }
+
   function closeYear() {
     if (!props.fiscalYear) return;
     setError(null);
@@ -211,9 +336,14 @@ export function ComptabiliteClient(props: {
             ))}
           </select>
           {props.canExport && (
-            <button className="btn btn-secondary" onClick={exportCsv}>
-              <Download size={14} /> Exporter
-            </button>
+            <>
+              <button className="btn btn-primary" onClick={exportPdf} disabled={pdfLoading}>
+                {pdfLoading ? <Spinner size={14} /> : <FileDown size={14} />} Télécharger PDF
+              </button>
+              <button className="btn btn-secondary" onClick={exportCsv}>
+                <Download size={14} /> CSV
+              </button>
+            </>
           )}
           {yearOpen && props.canClose && (
             <button className="btn btn-danger" onClick={() => setShowClose(true)}>

@@ -6,6 +6,7 @@ import { fcfa } from "@/lib/format";
 import { SalesChart } from "@/components/charts";
 import { Stat } from "@/components/ui";
 import { Package, ReceiptText, ShoppingCart, TrendingUp } from "lucide-react";
+import { RapportsPdfButton } from "./rapports-pdf-button";
 
 export const instant = false;
 
@@ -31,11 +32,44 @@ export default async function RapportsPage({ searchParams }: { searchParams: Pro
           <h1>Rapports</h1>
           <p>Indicateurs commerciaux, stock et créances sur votre périmètre.</p>
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {[["month", "Mois"], ["quarter", "Trimestre"], ["year", "Année"], ["all", "Tout"]].map(([k, l]) => (
             <a key={k} className={`btn btn-sm ${str(params.periode) === k || (!str(params.periode) && k === "month") ? "btn-primary" : "btn-secondary"}`}
               href={`/rapports?periode=${k}`}>{l}</a>
           ))}
+          {ctx.can("reports", "export") && (
+            <RapportsPdfButton
+              period={data.period}
+              kpis={[
+                { label: "Chiffre d'affaires", value: fcfa(data.ca.value, true) },
+                { label: "Achats fournisseurs", value: fcfa(data.achats, true) },
+                { label: "Valeur du stock", value: fcfa(data.stockValue, true) },
+                { label: "Créances clients", value: fcfa(data.receivable, true) },
+              ]}
+              tables={[
+                {
+                  title: "CA par agence",
+                  headers: ["Agence", "Factures", "CA"],
+                  rows: data.caByAgency.map((a) => [`${a.code} — ${a.name}`, a.count, fcfa(a.value, true)]),
+                },
+                {
+                  title: "Top articles vendus",
+                  headers: ["Article", "Quantité", "CA"],
+                  rows: data.topItems.map((t) => [t.name, t.quantity, fcfa(t.total, true)]),
+                },
+                {
+                  title: "Ancienneté des créances",
+                  headers: ["Tranche", "Montant"],
+                  rows: [
+                    ["Non échues", fcfa(data.aging.current, true)],
+                    ["1–30 jours de retard", fcfa(data.aging.d30, true)],
+                    ["31–60 jours", fcfa(data.aging.d60, true)],
+                    ["Plus de 60 jours", fcfa(data.aging.d90, true)],
+                  ],
+                },
+              ]}
+            />
+          )}
         </div>
       </header>
 

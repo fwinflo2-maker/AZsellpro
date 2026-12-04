@@ -18,9 +18,10 @@ export default async function PointDeVentePage() {
   const agencyId = ctx.agency?.id ?? ctx.agencyIds[0];
   if (!agencyId) redirect("/espace");
 
-  const [catalog, agency, vatRate, session] = await Promise.all([
+  const [catalog, agency, company, vatRate, session] = await Promise.all([
     posCatalog(ctx.companyId!, agencyId),
     prisma.agency.findUnique({ where: { id: agencyId }, select: { code: true, name: true } }),
+    prisma.company.findUnique({ where: { id: ctx.companyId! }, select: { name: true, address: true, phone: true, taxId: true } }),
     getDefaultVatRate(ctx.companyId!),
     prisma.cashSession.findFirst({
       where: { status: SessionStatus.OPEN, register: { agencyId } },
@@ -36,6 +37,7 @@ export default async function PointDeVentePage() {
   return (
     <PosScreen
       catalog={catalog}
+      company={company ?? { name: "AZsellpro+", address: null, phone: null, taxId: null }}
       agencyLabel={agency ? `${agency.code} — ${agency.name}` : ""}
       registerLabel={session ? `${session.register.code} — ${session.register.name}` : "Aucune caisse ouverte"}
       cashierName={cashier?.name ?? ctx.profile.name ?? "—"}

@@ -108,7 +108,7 @@ export function ModelesSection({ templates, companyName, canEdit, canDelete }: {
         <div className="modal-backdrop" onClick={() => { setEditing(null); setCreating(false); }}>
           <div className="modal-card" style={{ maxWidth: 640 }} onClick={(e) => e.stopPropagation()}>
             <header className="modal-head">
-              <div><h3>{editing ? "Modifier le modèle" : "Nouveau modèle"}</h3><p>Texte libre — les variables {"{client}"}, {"{reference}"}, {"{date}"}, {"{total}"} sont remplacées à l&apos;impression.</p></div>
+              <div><h3>{editing ? "Modifier le modèle" : "Nouveau modèle"}</h3><p>Variables supportées : {"{societe}"}, {"{client}"}, {"{reference}"}, {"{date}"}, {"{echeance}"}, {"{total}"}, {"{agence}"} — appliquées aux aperçus A4 et PDF.</p></div>
               <button className="icon-btn" onClick={() => { setEditing(null); setCreating(false); }} aria-label="Fermer"><X size={16} /></button>
             </header>
             <form onSubmit={submit} className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
