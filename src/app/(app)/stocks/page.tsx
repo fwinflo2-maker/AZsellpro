@@ -20,9 +20,12 @@ const INV_STATUS_LABEL: Record<string, string> = {
 const MOVEMENT_REASON_LABEL: Record<string, string> = {
   sale: "Vente",
   purchase: "Achat",
+  purchase_return: "Retour fournisseur",
+  credit_note: "Avoir client",
   transfer: "Transfert",
   inventory: "Inventaire",
   adjustment: "Ajustement",
+  initial: "Stock initial",
 };
 
 export default async function StocksPage() {
@@ -115,8 +118,14 @@ export default async function StocksPage() {
       items={items.map((i) => ({
         id: i.id,
         name: `${i.sku} · ${i.name}`,
+        rawName: i.name,
         sku: i.sku,
+        barcode: i.barcode,
+        categoryName: i.category?.name ?? "",
+        type: i.type === "SERVICE" ? "SERVICE" : "PRODUCT",
+        purchasePrice: canSeeCost ? Number(i.purchasePrice) : 0,
         salePrice: Number(i.salePrice),
+        minStock: Number(i.minStock),
       }))}
       agencies={allAgencies}
       stockAgencies={myAgencies}

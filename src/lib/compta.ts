@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/prisma";
+import { nextLettrageCode, matchAutoLettrageGroups, type LettrageCandidate } from "@/lib/compta-lettrage";
+
+export { nextLettrageCode, matchAutoLettrageGroups, type LettrageCandidate };
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 
@@ -226,5 +229,174 @@ export async function getGrandLivre(companyId: string, accountId: string, agency
     },
     orderBy: [{ entry: { entryDate: "asc" } }, { id: "asc" }],
     take: 500,
+  });
+}
+
+// ─── Lettrage comptable (AN-08) ─────────────────────────────────────────────
+
+export async function listLettrageLines(
+  companyId: string,
+  opts: { accountId?: string; agencyIds?: string[]; onlyUnlettered?: boolean } = {},
+) {
+  return prisma.journalEntryLine.findMany({
+    where: {
+      entry: { companyId, isPosted: true },
+      ...(opts.accountId
+        ? { accountId: opts.accountId }
+        : {
+            account: {
+              OR: [
+                { code: { startsWith: "40" } },
+                { code: { startsWith: "41" } },
+                { code: { startsWith: "42" } },
+              ],
+            },
+          }),
+      ...(opts.onlyUnlettered ? { lettrage: null } : {}),
+      ...(opts.agencyIds ? { OR: [{ agencyId: null }, { agencyId: { in: opts.agencyIds } }] } : {}),
+    },
+    include: {
+      account: { select: { id: true, code: true, label: true } },
+      entry: { select: { id: true, entryDate: true, reference: true, label: true, journal: { select: { code: true } } } },
+    },
+    orderBy: [{ entry: { entryDate: "asc" } }, { id: "asc" }],
+    take: 400,
+  });
+}
+
+export async function letterEntryLines(
+  companyId: string,
+  lineIds: string[],
+  userId?: string | null,
+) {
+  const uniqueIds = [...new Set(lineIds)].filter(Boolean);
+  if (uniqueIds.length < 2) throw new Error("Sélectionnez au moins 2 lignes à lettrer.");
+
+  return prisma.$transaction(async (tx) => {
+    const lines = await tx.journalEntryLine.findMany({
+      where: { id: { in: uniqueIds }, entry: { companyId, isPosted: true } },
+      include: { account: { select: { id: true, code: true } } },
+    });
+    if (lines.length !== uniqueIds.length) throw new Error("Une ou plusieurs lignes sont introuvables.");
+
+    const accountIds = new Set(lines.map((l) => l.accountId));
+    if (accountIds.size !== 1) throw new Error("Toutes les lignes lettrées doivent appartenir au même compte.");
+    if (lines.some((l) => l.lettrage)) throw new Error("Certaines lignes sélectionnées sont déjà lettrées.");
+
+    const sumDebit = lines.reduce((s, l) => s + Number(l.debit), 0);
+    const sumCredit = lines.reduce((s, l) => s + Number(l.credit), 0);
+    if (Math.abs(sumDebit - sumCredit) > 0.01) {
+      throw new Error(
+        `Sélection déséquilibrée : débit ${sumDebit.toFixed(2)} ≠ crédit ${sumCredit.toFixed(2)}.`,
+      );
+    }
+
+    const accountId = lines[0].accountId;
+    const existing = await tx.journalEntryLine.findMany({
+      where: { accountId, lettrage: { not: null }, entry: { companyId } },
+      select: { lettrage: true },
+    });
+    const code = nextLettrageCode(existing.map((e) => e.lettrage!).filter(Boolean));
+
+    await tx.journalEntryLine.updateMany({
+      where: { id: { in: uniqueIds } },
+      data: { lettrage: code },
+    });
+
+    await logAudit({
+      companyId,
+      userId: userId ?? null,
+      action: "letter",
+      entity: "account",
+      entityId: accountId,
+      detail: `Lettrage ${code} sur compte ${lines[0].account.code} (${uniqueIds.length} lignes, ${Math.round(sumDebit)} FCFA)`,
+    }, tx);
+
+    return { code, count: uniqueIds.length };
+  });
+}
+
+export async function unletterEntryLines(
+  companyId: string,
+  accountId: string,
+  code: string,
+  userId?: string | null,
+) {
+  const cleanCode = code.trim().toUpperCase();
+  if (!cleanCode) throw new Error("Code de lettrage requis.");
+  return prisma.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({ where: { id: accountId, companyId } });
+    if (!account) throw new Error("Compte introuvable.");
+    const res = await tx.journalEntryLine.updateMany({
+      where: { accountId, lettrage: cleanCode, entry: { companyId } },
+      data: { lettrage: null },
+    });
+    if (res.count === 0) throw new Error(`Aucune ligne lettrée « ${cleanCode} » sur ${account.code}.`);
+
+    await logAudit({
+      companyId,
+      userId: userId ?? null,
+      action: "unletter",
+      entity: "account",
+      entityId: accountId,
+      detail: `Délettrage ${cleanCode} sur compte ${account.code} (${res.count} lignes)`,
+    }, tx);
+
+    return { count: res.count };
+  });
+}
+
+export async function autoLetterAccount(
+  companyId: string,
+  accountId: string,
+  userId?: string | null,
+) {
+  return prisma.$transaction(async (tx) => {
+    const account = await tx.account.findFirst({ where: { id: accountId, companyId } });
+    if (!account) throw new Error("Compte introuvable.");
+
+    const openLines = await tx.journalEntryLine.findMany({
+      where: { accountId, lettrage: null, entry: { companyId, isPosted: true } },
+      include: { entry: { select: { id: true, reference: true, sourceType: true, sourceId: true } } },
+      orderBy: [{ entry: { entryDate: "asc" } }, { id: "asc" }],
+    });
+
+    const groups = matchAutoLettrageGroups(
+      openLines.map((l) => ({
+        id: l.id,
+        reference: l.entry.reference,
+        sourceType: l.entry.sourceType,
+        sourceId: l.entry.sourceId,
+        entryId: l.entry.id,
+        debit: Number(l.debit),
+        credit: Number(l.credit),
+      })),
+    );
+    if (groups.length === 0) return { groups: 0, lines: 0 };
+
+    const existing = await tx.journalEntryLine.findMany({
+      where: { accountId, lettrage: { not: null }, entry: { companyId } },
+      select: { lettrage: true },
+    });
+    const usedCodes = new Set(existing.map((e) => e.lettrage!).filter(Boolean));
+    let totalLines = 0;
+
+    for (const ids of groups) {
+      const code = nextLettrageCode(usedCodes);
+      usedCodes.add(code);
+      await tx.journalEntryLine.updateMany({ where: { id: { in: ids } }, data: { lettrage: code } });
+      totalLines += ids.length;
+    }
+
+    await logAudit({
+      companyId,
+      userId: userId ?? null,
+      action: "letter",
+      entity: "account",
+      entityId: accountId,
+      detail: `Auto-lettrage compte ${account.code} : ${groups.length} groupe(s), ${totalLines} ligne(s)`,
+    }, tx);
+
+    return { groups: groups.length, lines: totalLines };
   });
 }

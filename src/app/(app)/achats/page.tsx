@@ -70,6 +70,7 @@ export default async function AchatsPage() {
       defaultAgencyId={ctx.agency?.id ?? agencies[0]?.id ?? ""}
       canChooseAgency={ctx.profile.scope === "all"}
       canCreate={ctx.can("purchases", "create")}
+      canEdit={ctx.can("purchases", "edit")}
       canValidate={ctx.can("purchases", "validate")}
     />
   );

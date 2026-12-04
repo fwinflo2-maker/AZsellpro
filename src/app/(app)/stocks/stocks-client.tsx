@@ -8,7 +8,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Package,
   PackageCheck,
+  Pencil,
   Plus,
   Send,
   SlidersHorizontal,
@@ -27,6 +29,7 @@ import {
   receiveTransferAction,
   cancelTransferAction,
   adjustStockAction,
+  upsertItemAction,
 } from "./actions";
 
 interface Level {
@@ -89,8 +92,14 @@ interface AgencyCol {
 interface ItemOption {
   id: string;
   name: string;
+  rawName: string;
   sku: string;
+  barcode: string | null;
+  categoryName: string;
+  type: "PRODUCT" | "SERVICE";
+  purchasePrice: number;
   salePrice: number;
+  minStock: number;
 }
 
 const TRANSFER_PILL: Record<string, string> = {
@@ -161,12 +170,15 @@ export function StocksClient(props: {
   const [page, setPage] = useState(0);
   const [showTransfer, setShowTransfer] = useState(false);
   const [showAdjust, setShowAdjust] = useState(false);
+  const [editItem, setEditItem] = useState<ItemOption | "NEW" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
   // ─── Pivot articles × agences ──────────────────────────────────────────
+  const itemById = useMemo(() => new Map(props.items.map((i) => [i.id, i])), [props.items]);
+
   const rows = useMemo(() => {
     const map = new Map<
       string,
@@ -180,6 +192,17 @@ export function StocksClient(props: {
         total: number;
       }
     >();
+    for (const it of props.items) {
+      map.set(it.id, {
+        itemId: it.id,
+        sku: it.sku,
+        name: it.rawName,
+        minStock: it.minStock,
+        purchasePrice: it.purchasePrice,
+        qty: {},
+        total: 0,
+      });
+    }
     for (const l of props.levels) {
       let r = map.get(l.itemId);
       if (!r) {
@@ -198,7 +221,7 @@ export function StocksClient(props: {
       r.total += l.quantity;
     }
     return [...map.values()];
-  }, [props.levels]);
+  }, [props.levels, props.items]);
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -342,6 +365,11 @@ export function StocksClient(props: {
           </button>
         )}
         {props.canCreate && (
+          <button className="btn btn-secondary btn-sm" onClick={() => setEditItem("NEW")}>
+            <Package size={14} /> Nouvel article
+          </button>
+        )}
+        {props.canCreate && (
           <button className="btn btn-primary btn-sm" onClick={() => setShowTransfer(true)}>
             <Plus size={14} /> Nouveau transfert
           </button>
@@ -422,11 +450,13 @@ export function StocksClient(props: {
                   <th className="num">Seuil</th>
                   {props.canSeeCost && <th className="num">Valeur</th>}
                   <th>Statut</th>
+                  {props.canEdit && <th />}
                 </tr>
               </thead>
               <tbody>
                 {pageRows.map((r) => {
                   const [st, pill] = statusOf(r.total, r.minStock);
+                  const itemObj = itemById.get(r.itemId);
                   return (
                     <tr key={r.itemId}>
                       <td className="cell-muted num">{r.sku}</td>
@@ -443,12 +473,26 @@ export function StocksClient(props: {
                       <td className="num cell-muted">{amount(r.minStock)}</td>
                       {props.canSeeCost && <td className="num">{amount(Math.round(r.total * r.purchasePrice))}</td>}
                       <td><span className={`pill ${pill}`}><i />{st}</span></td>
+                      {props.canEdit && (
+                        <td style={{ textAlign: "right" }}>
+                          {itemObj && (
+                            <button
+                              className="icon-btn"
+                              title={`Modifier ${r.name}`}
+                              aria-label={`Modifier ${r.name}`}
+                              onClick={() => setEditItem(itemObj)}
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
                 {pageRows.length === 0 && (
                   <tr>
-                    <td colSpan={5 + props.stockAgencies.length + (props.canSeeCost ? 1 : 0)} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
+                    <td colSpan={5 + props.stockAgencies.length + (props.canSeeCost ? 1 : 0) + (props.canEdit ? 1 : 0)} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
                       Aucun article — ajustez la recherche ou le filtre.
                     </td>
                   </tr>
@@ -687,6 +731,21 @@ export function StocksClient(props: {
           }}
         />
       )}
+
+      {/* ─── Modale : création / édition article ─────────────── */}
+      {editItem && (
+        <ItemModal
+          item={editItem === "NEW" ? null : editItem}
+          agencies={props.stockAgencies}
+          defaultAgencyId={props.defaultAgencyId}
+          canSeeCost={props.canSeeCost}
+          onClose={() => setEditItem(null)}
+          onDone={(msg) => {
+            setEditItem(null);
+            setNotice(msg);
+          }}
+        />
+      )}
     </ModulePage>
   );
 }
@@ -873,6 +932,134 @@ function AdjustModal({ agencies, defaultAgencyId, items, onClose, onDone }: {
         <footer className="modal-foot">
           <button className="btn btn-secondary" onClick={onClose}>Annuler</button>
           <button className="btn btn-primary" onClick={submit} disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer l'ajustement"}</button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+// ─── Modale : création / édition d'article ───────────────────────────────────
+
+function ItemModal({ item, agencies, defaultAgencyId, canSeeCost, onClose, onDone }: {
+  item: ItemOption | null;
+  agencies: AgencyCol[];
+  defaultAgencyId: string;
+  canSeeCost: boolean;
+  onClose: () => void;
+  onDone: (msg: string) => void;
+}) {
+  const [sku, setSku] = useState(item?.sku ?? "");
+  const [name, setName] = useState(item?.rawName ?? "");
+  const [barcode, setBarcode] = useState(item?.barcode ?? "");
+  const [categoryName, setCategoryName] = useState(item?.categoryName ?? "");
+  const [type, setType] = useState<"PRODUCT" | "SERVICE">(item?.type ?? "PRODUCT");
+  const [purchasePrice, setPurchasePrice] = useState(String(item?.purchasePrice ?? 0));
+  const [salePrice, setSalePrice] = useState(String(item?.salePrice ?? 0));
+  const [minStock, setMinStock] = useState(String(item?.minStock ?? 0));
+  const [agencyId, setAgencyId] = useState(defaultAgencyId || agencies[0]?.id || "");
+  const [initialQty, setInitialQty] = useState("0");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  function submit() {
+    setError(null);
+    if (!name.trim()) return setError("Le nom de l'article est obligatoire.");
+    const sp = Number(salePrice);
+    const pp = Number(purchasePrice);
+    if (!(sp >= 0) || !(pp >= 0)) return setError("Prix invalide.");
+    startTransition(async () => {
+      const res = await upsertItemAction({
+        id: item?.id,
+        sku: sku.trim() || undefined,
+        name: name.trim(),
+        barcode: barcode.trim() || null,
+        categoryName: categoryName.trim() || null,
+        type,
+        purchasePrice: pp,
+        salePrice: sp,
+        minStock: Number(minStock) || 0,
+        agencyId,
+        initialQty: item ? undefined : Number(initialQty) || 0,
+      });
+      if (res.ok) {
+        onDone(item ? `Article ${res.reference ?? sku} mis à jour.` : `Article ${res.reference ?? ""} créé.`);
+      } else {
+        setError(res.error ?? "Erreur.");
+      }
+    });
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal-card" style={{ maxWidth: 560 }} onClick={(e) => e.stopPropagation()}>
+        <header className="modal-head">
+          <div>
+            <h3>{item ? `Modifier ${item.sku}` : "Nouvel article"}</h3>
+            <p>{item ? "Mise à jour du catalogue et des tarifs." : "Référencement au catalogue (SKU généré si laissé vide)."}</p>
+          </div>
+          <button className="icon-btn" onClick={onClose} aria-label="Fermer"><X size={16} /></button>
+        </header>
+        <div className="modal-body">
+          <div className="form-grid-2">
+            <label className="field">
+              <span>Désignation</span>
+              <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex : Ramette A4 80g" />
+            </label>
+            <label className="field">
+              <span>SKU (auto si vide)</span>
+              <input style={inputStyle} value={sku} onChange={(e) => setSku(e.target.value)} placeholder="Ex : ART-00001" />
+            </label>
+            <label className="field">
+              <span>Code-barres (EAN / scan)</span>
+              <input style={inputStyle} value={barcode} onChange={(e) => setBarcode(e.target.value)} placeholder="Optionnel" />
+            </label>
+            <label className="field">
+              <span>Catégorie</span>
+              <input style={inputStyle} value={categoryName} onChange={(e) => setCategoryName(e.target.value)} placeholder="Ex : Bureautique" />
+            </label>
+            <label className="field">
+              <span>Type</span>
+              <select style={inputStyle} value={type} onChange={(e) => setType(e.target.value as "PRODUCT" | "SERVICE")}>
+                <option value="PRODUCT">Produit stocké</option>
+                <option value="SERVICE">Prestation / Service</option>
+              </select>
+            </label>
+            <label className="field">
+              <span>Seuil d&apos;alerte stock</span>
+              <input style={inputStyle} type="number" min={0} step="any" value={minStock} onChange={(e) => setMinStock(e.target.value)} />
+            </label>
+            {(canSeeCost || !item) && (
+              <label className="field">
+                <span>Prix d&apos;achat HT (FCFA)</span>
+                <input style={inputStyle} type="number" min={0} step="any" value={purchasePrice} onChange={(e) => setPurchasePrice(e.target.value)} />
+              </label>
+            )}
+            <label className="field">
+              <span>Prix de vente HT (FCFA)</span>
+              <input style={inputStyle} type="number" min={0} step="any" value={salePrice} onChange={(e) => setSalePrice(e.target.value)} />
+            </label>
+            {!item && agencies.length > 0 && (
+              <>
+                <label className="field">
+                  <span>Agence de stock initial</span>
+                  <select style={inputStyle} value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
+                    {agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                  </select>
+                </label>
+                <label className="field">
+                  <span>Stock initial</span>
+                  <input style={inputStyle} type="number" min={0} step="any" value={initialQty} onChange={(e) => setInitialQty(e.target.value)} />
+                </label>
+              </>
+            )}
+          </div>
+          {error && <p className="form-error">{error}</p>}
+        </div>
+        <footer className="modal-foot">
+          <button className="btn btn-secondary" onClick={onClose}>Annuler</button>
+          <button className="btn btn-primary" onClick={submit} disabled={pending}>
+            {pending ? <><Spinner size={13} /> Enregistrement…</> : item ? "Enregistrer" : "Créer l'article"}
+          </button>
         </footer>
       </div>
     </div>

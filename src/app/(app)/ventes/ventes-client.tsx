@@ -102,6 +102,7 @@ export function VentesClient(props: {
 }) {
   const router = useRouter();
   const [tab, setTab] = useState<string>("ALL");
+  const [search, setSearch] = useState("");
   const [docType, setDocType] = useState<string>("INVOICE");
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,8 +126,18 @@ export function VentesClient(props: {
     let list = props.docs;
     if (props.agencyFilter) list = list.filter((d) => d.agencyCode === props.agencyFilter);
     if (tab !== "ALL") list = list.filter((d) => d.type === tab);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (d) =>
+          d.reference.toLowerCase().includes(q) ||
+          d.customer.toLowerCase().includes(q) ||
+          d.agency.toLowerCase().includes(q) ||
+          d.status.toLowerCase().includes(q),
+      );
+    }
     return list;
-  }, [props.docs, props.agencyFilter, tab]);
+  }, [props.docs, props.agencyFilter, tab, search]);
 
   function run(id: string, action: (id: string) => Promise<{ ok: boolean; error?: string; reference?: string }>) {
     setError(null);
@@ -255,18 +266,27 @@ export function VentesClient(props: {
           )}
         </header>
 
-        <div className="seg" style={{ marginTop: 10 }} role="tablist" aria-label="Type de document">
-          {TYPE_TABS.map((t) => (
-            <button
-              key={t.key}
-              role="tab"
-              aria-selected={tab === t.key}
-              className={tab === t.key ? "is-active" : undefined}
-              onClick={() => setTab(t.key)}
-            >
-              {t.label}
-            </button>
-          ))}
+        <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", marginTop: 10 }}>
+          <div className="seg" role="tablist" aria-label="Type de document">
+            {TYPE_TABS.map((t) => (
+              <button
+                key={t.key}
+                role="tab"
+                aria-selected={tab === t.key}
+                className={tab === t.key ? "is-active" : undefined}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <input
+            aria-label="Rechercher un document"
+            style={{ ...inputStyle, width: 240, padding: "7px 10px", fontSize: 12.5 }}
+            placeholder="Rechercher réf., client, statut…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
         </div>
 
         <div className="table-wrap" style={{ marginTop: 8 }}>

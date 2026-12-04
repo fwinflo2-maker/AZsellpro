@@ -7,6 +7,7 @@ import {
   createPurchaseOrder,
   orderPurchaseOrder,
   receivePurchaseOrder,
+  returnPurchaseOrder,
   createSupplierInvoice,
   paySupplierInvoice,
   type PurchaseLineInput,
@@ -167,5 +168,33 @@ export async function paySupplierInvoiceAction(input: {
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function returnPurchaseOrderAction(input: {
+  orderId: string;
+  lines: { lineId: string; quantity: number }[];
+  reason?: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "edit") && !perm(ctx, "validate")) {
+    return { ok: false, error: "Permission « modifier » ou « valider » refusée sur les achats." };
+  }
+  const order = await prisma.purchaseOrder.findFirst({
+    where: { id: input.orderId, companyId: ctx.companyId! },
+    select: { agencyId: true },
+  });
+  if (!order) return { ok: false, error: "Commande introuvable." };
+  const s = scope(ctx, order.agencyId);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    const res = await returnPurchaseOrder(s, input.orderId, input.lines, input.reason);
+    revalidatePath("/achats");
+    revalidatePath("/stocks");
+    revalidatePath("/comptabilite");
+    return { ok: true, reference: res.reference };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors du retour." };
   }
 }

@@ -4,14 +4,25 @@ import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Spinner } from "@/components/spinner";
 import {
+  CheckSquare,
   Download,
   FileDown,
   Landmark,
+  Link2,
   Lock,
+  RotateCcw,
   Scale,
+  Sparkles,
   TrendingUp,
+  Unlink2,
 } from "lucide-react";
-import { closeFiscalYearAction } from "./actions";
+import {
+  autoLetterAction,
+  closeFiscalYearAction,
+  letterLinesAction,
+  reverseEntryAction,
+  unletterCodeAction,
+} from "./actions";
 import { ComptaNav } from "./compta-nav";
 import { amount, fcfa } from "@/lib/format";
 
@@ -35,8 +46,23 @@ interface EntryRow {
   reference: string | null;
   label: string;
   posted: boolean;
+  isReversed: boolean;
   debit: number;
   credit: number;
+}
+
+interface LettrageRow {
+  id: string;
+  accountId: string;
+  accountCode: string;
+  accountLabel: string;
+  date: string;
+  journal: string;
+  reference: string | null;
+  label: string;
+  debit: number;
+  credit: number;
+  lettrage: string | null;
 }
 
 interface LivreRow {
@@ -60,6 +86,7 @@ const TABS = [
   { key: "balance", label: "Balance générale" },
   { key: "journaux", label: "Journaux" },
   { key: "livre", label: "Grand livre" },
+  { key: "lettrage", label: "Lettrage tiers" },
   { key: "bilan", label: "Bilan" },
   { key: "cr", label: "Compte de résultat" },
   { key: "flux", label: "Flux de trésorerie" },
@@ -89,7 +116,11 @@ export function ComptabiliteClient(props: {
   agencyFilter: string;
   journalFilter: string | null;
   accountFilter: string | null;
+  lettrageAccountFilter: string | null;
+  lettrageLines: LettrageRow[];
   query: string;
+  canEdit: boolean;
+  canReverse: boolean;
   canClose: boolean;
   canExport: boolean;
 }) {
@@ -98,6 +129,9 @@ export function ComptabiliteClient(props: {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showClose, setShowClose] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState<EntryRow | null>(null);
+  const [onlyUnlettered, setOnlyUnlettered] = useState(true);
+  const [selectedLineIds, setSelectedLineIds] = useState<string[]>([]);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pending, startTransition] = useTransition();
 
@@ -140,6 +174,45 @@ export function ComptabiliteClient(props: {
     const decaissements = props.flux.reduce((s, f) => s + f.credit, 0);
     return { encaissements, decaissements, net: encaissements - decaissements };
   }, [props.flux]);
+
+  const tierAccounts = useMemo(
+    () => props.accounts.filter((a) => /^(40|41|42)/.test(a.code)),
+    [props.accounts],
+  );
+
+  const visibleLettrageLines = useMemo(() => {
+    let rows = props.lettrageLines;
+    if (props.lettrageAccountFilter) {
+      rows = rows.filter((l) => l.accountId === props.lettrageAccountFilter);
+    }
+    if (onlyUnlettered) {
+      rows = rows.filter((l) => !l.lettrage);
+    }
+    return rows;
+  }, [props.lettrageLines, props.lettrageAccountFilter, onlyUnlettered]);
+
+  const lettrageSelection = useMemo(() => {
+    const set = new Set(selectedLineIds);
+    const picked = props.lettrageLines.filter((l) => set.has(l.id) && !l.lettrage);
+    const debit = picked.reduce((s, l) => s + l.debit, 0);
+    const credit = picked.reduce((s, l) => s + l.credit, 0);
+    const accountIds = new Set(picked.map((l) => l.accountId));
+    const balanced = picked.length >= 2 && accountIds.size === 1 && Math.abs(debit - credit) <= 0.01;
+    return { count: picked.length, debit, credit, diff: debit - credit, sameAccount: accountIds.size <= 1, balanced, ids: picked.map((l) => l.id) };
+  }, [props.lettrageLines, selectedLineIds]);
+
+  const letteredGroups = useMemo(() => {
+    const groups = new Map<string, { key: string; accountId: string; accountCode: string; code: string; count: number; total: number }>();
+    for (const l of props.lettrageLines) {
+      if (!l.lettrage) continue;
+      const key = `${l.accountId}:${l.lettrage}`;
+      const g = groups.get(key) ?? { key, accountId: l.accountId, accountCode: l.accountCode, code: l.lettrage, count: 0, total: 0 };
+      g.count += 1;
+      g.total += l.debit;
+      groups.set(key, g);
+    }
+    return [...groups.values()].sort((a, b) => a.accountCode.localeCompare(b.accountCode) || a.code.localeCompare(b.code));
+  }, [props.lettrageLines]);
 
   // ─── Navigation filtres ───────────────────────────────────────────────
   function nav(over: Record<string, string | null>) {
@@ -305,6 +378,74 @@ export function ComptabiliteClient(props: {
     });
   }
 
+  function confirmReverse() {
+    if (!reverseTarget) return;
+    const id = reverseTarget.id;
+    setError(null);
+    setNotice(null);
+    setReverseTarget(null);
+    startTransition(async () => {
+      const res = await reverseEntryAction(id);
+      if (res.ok) {
+        setNotice(res.message ?? "Écriture extournée.");
+        router.refresh();
+      } else {
+        setError(res.error ?? "Erreur d'extourne.");
+      }
+    });
+  }
+
+  function toggleLineSelection(id: string) {
+    setSelectedLineIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  }
+
+  function applyManualLettrage() {
+    if (!lettrageSelection.balanced) return;
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await letterLinesAction(lettrageSelection.ids);
+      if (res.ok) {
+        setSelectedLineIds([]);
+        setNotice(res.message ?? "Lettrage appliqué.");
+        router.refresh();
+      } else {
+        setError(res.error ?? "Erreur de lettrage.");
+      }
+    });
+  }
+
+  function runAutoLettrage() {
+    const targetAccountId = props.lettrageAccountFilter ?? tierAccounts[0]?.id;
+    if (!targetAccountId) return;
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await autoLetterAction(targetAccountId);
+      if (res.ok) {
+        setSelectedLineIds([]);
+        setNotice(res.message ?? "Auto-lettrage exécuté.");
+        router.refresh();
+      } else {
+        setError(res.error ?? "Erreur d'auto-lettrage.");
+      }
+    });
+  }
+
+  function runUnletter(accountId: string, code: string) {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await unletterCodeAction(accountId, code);
+      if (res.ok) {
+        setNotice(res.message ?? "Délettrage effectué.");
+        router.refresh();
+      } else {
+        setError(res.error ?? "Erreur de délettrage.");
+      }
+    });
+  }
+
   const yearOpen = props.fiscalYear?.status === "OPEN";
 
   return (
@@ -445,7 +586,7 @@ export function ComptabiliteClient(props: {
           <div className="table-wrap" style={{ maxHeight: 540, overflowY: "auto" }}>
             <table className="tbl">
               <thead>
-                <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr>
+                <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th>{props.canReverse && <th />}</tr>
               </thead>
               <tbody>
                 {props.entries.map((e) => (
@@ -456,10 +597,28 @@ export function ComptabiliteClient(props: {
                     <td className="cell-strong" style={{ fontSize: 12 }}>{e.label}</td>
                     <td className="num">{e.debit ? amount(e.debit) : ""}</td>
                     <td className="num">{e.credit ? amount(e.credit) : ""}</td>
+                    {props.canReverse && (
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                        {e.posted && !e.isReversed ? (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            disabled={pending}
+                            onClick={() => setReverseTarget(e)}
+                            title="Contre-passer cette écriture (droit EXTOURNER_ECRITURE)"
+                          >
+                            <RotateCcw size={13} /> Extourner
+                          </button>
+                        ) : (
+                          <span className="cell-muted" style={{ fontSize: 11 }}>
+                            {e.isReversed ? "Extournée" : ""}
+                          </span>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
                 {props.entries.length === 0 && (
-                  <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture.</td></tr>
+                  <tr><td colSpan={props.canReverse ? 7 : 6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture.</td></tr>
                 )}
               </tbody>
             </table>
@@ -514,6 +673,155 @@ export function ComptabiliteClient(props: {
             <p style={{ padding: "0 16px 20px", fontSize: 12.5, color: "var(--muted)" }}>
               Sélectionnez un compte ci-dessus pour afficher son grand livre.
             </p>
+          )}
+        </section>
+      )}
+
+      {/* ═══ Lettrage tiers ═══ */}
+      {tab === "lettrage" && (
+        <section className="card">
+          <header className="card-head">
+            <div>
+              <h2>Lettrage des comptes de tiers</h2>
+              <p>Rapprochez factures et règlements (401 fournisseurs, 411 clients) — débit = crédit.</p>
+            </div>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <select
+                aria-label="Compte de tiers à lettrer"
+                value={props.lettrageAccountFilter ?? ""}
+                onChange={(e) => {
+                  setSelectedLineIds([]);
+                  nav({ lettrageCompte: e.target.value || null });
+                }}
+                style={{ padding: "7px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 12.5 }}
+              >
+                <option value="">Tous les comptes de tiers (40/41/42)</option>
+                {tierAccounts.map((a) => (
+                  <option key={a.id} value={a.id}>{a.code} — {a.label}</option>
+                ))}
+              </select>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={onlyUnlettered}
+                  onChange={(e) => setOnlyUnlettered(e.target.checked)}
+                />
+                Non lettrées uniquement
+              </label>
+              {props.canEdit && (
+                <button
+                  className="btn btn-secondary btn-sm"
+                  disabled={pending || !(props.lettrageAccountFilter || tierAccounts[0]?.id)}
+                  onClick={runAutoLettrage}
+                >
+                  <Sparkles size={13} /> Auto-lettrer
+                </button>
+              )}
+            </div>
+          </header>
+
+          {props.canEdit && (
+            <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", padding: "10px 16px", background: "var(--surface-2)", borderBottom: "1px solid var(--line-2)" }}>
+              <span style={{ fontSize: 12.5 }}>
+                <CheckSquare size={14} style={{ display: "inline", verticalAlign: -2, marginRight: 6 }} />
+                <b>{lettrageSelection.count}</b> ligne(s) sélectionnée(s) · Débit{" "}
+                <b className="num">{amount(Math.round(lettrageSelection.debit))}</b> · Crédit{" "}
+                <b className="num">{amount(Math.round(lettrageSelection.credit))}</b> · Écart{" "}
+                <b className="num" style={{ color: Math.abs(lettrageSelection.diff) <= 0.01 ? "var(--green)" : "var(--red)" }}>
+                  {amount(Math.round(lettrageSelection.diff * 100) / 100)}
+                </b>
+              </span>
+              {!lettrageSelection.sameAccount && (
+                <span className="pill red"><i />Même compte requis</span>
+              )}
+              <button
+                className="btn btn-primary btn-sm"
+                style={{ marginLeft: "auto" }}
+                disabled={pending || !lettrageSelection.balanced}
+                onClick={applyManualLettrage}
+              >
+                <Link2 size={13} /> Lettrer la sélection
+              </button>
+            </div>
+          )}
+
+          <div className="table-wrap" style={{ maxHeight: 460, overflowY: "auto" }}>
+            <table className="tbl">
+              <thead>
+                <tr>
+                  {props.canEdit && <th style={{ width: 34 }} />}
+                  <th>Compte</th>
+                  <th>Date</th>
+                  <th>Journal</th>
+                  <th>Pièce</th>
+                  <th>Libellé</th>
+                  <th className="num">Débit</th>
+                  <th className="num">Crédit</th>
+                  <th>Lettrage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {visibleLettrageLines.map((l) => {
+                  const checked = selectedLineIds.includes(l.id);
+                  return (
+                    <tr key={l.id}>
+                      {props.canEdit && (
+                        <td>
+                          {!l.lettrage && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Sélectionner ${l.label}`}
+                              checked={checked}
+                              onChange={() => toggleLineSelection(l.id)}
+                            />
+                          )}
+                        </td>
+                      )}
+                      <td className="cell-strong num">{l.accountCode}</td>
+                      <td className="cell-muted" style={{ whiteSpace: "nowrap" }}>{l.date}</td>
+                      <td><span className="pill gray"><i />{l.journal}</span></td>
+                      <td className="cell-muted num" style={{ fontSize: 11 }}>{l.reference ?? "—"}</td>
+                      <td className="cell-strong" style={{ fontSize: 12 }}>{l.label}</td>
+                      <td className="num">{l.debit ? amount(l.debit) : ""}</td>
+                      <td className="num">{l.credit ? amount(l.credit) : ""}</td>
+                      <td>
+                        {l.lettrage ? (
+                          <span className="pill green" style={{ gap: 6 }}>
+                            <i />{l.lettrage}
+                          </span>
+                        ) : (
+                          <span className="cell-muted" style={{ fontSize: 11 }}>Non lettrée</span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {visibleLettrageLines.length === 0 && (
+                  <tr>
+                    <td colSpan={props.canEdit ? 9 : 8} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
+                      {onlyUnlettered ? "Aucune ligne non lettrée sur ces comptes." : "Aucune ligne sur les comptes de tiers."}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {props.canEdit && letteredGroups.length > 0 && (
+            <div style={{ padding: "12px 16px", borderTop: "1px solid var(--line-2)", display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 12, color: "var(--muted)" }}>Groupes lettrés :</span>
+              {letteredGroups.slice(0, 18).map((g) => (
+                <button
+                  key={g.key}
+                  className="btn btn-secondary btn-sm"
+                  disabled={pending}
+                  title={`Délettrer ${g.accountCode} · ${g.code} (${g.count} lignes, ${amount(Math.round(g.total))} FCFA)`}
+                  onClick={() => runUnletter(g.accountId, g.code)}
+                >
+                  <Unlink2 size={12} /> {g.accountCode} · {g.code} ({g.count})
+                </button>
+              ))}
+            </div>
           )}
         </section>
       )}
@@ -664,6 +972,33 @@ export function ComptabiliteClient(props: {
               </table>
             </div>
           </section>
+        </div>
+      )}
+
+      {/* ─── Confirmation extourne ───────────────────────────── */}
+      {reverseTarget && (
+        <div
+          style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgb(10 18 40 / 45%)", display: "grid", placeItems: "center" }}
+          onClick={() => setReverseTarget(null)}
+        >
+          <div className="card" style={{ width: 440, maxWidth: "92vw" }} onClick={(e) => e.stopPropagation()}>
+            <header className="card-head">
+              <div><h2>Extourner l&apos;écriture</h2><p>{reverseTarget.journal} · {reverseTarget.date}</p></div>
+            </header>
+            <div className="card-body">
+              <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+                Une écriture de contre-passation (débit ↔ crédit) sera générée pour{" "}
+                <b style={{ color: "var(--ink)" }}>{reverseTarget.label}</b> ({amount(reverseTarget.debit)} FCFA).
+                L&apos;écriture d&apos;origine reste intacte dans le journal.
+              </p>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+                <button className="btn btn-secondary" onClick={() => setReverseTarget(null)}>Annuler</button>
+                <button className="btn btn-primary" disabled={pending} onClick={confirmReverse}>
+                  <RotateCcw size={14} /> {pending ? <><Spinner size={13} /> Extourne…</> : "Confirmer l'extourne"}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

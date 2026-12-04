@@ -164,8 +164,10 @@ export async function saveCurrencyAction(input: {
   };
   try {
     if (input.id) {
-      await prisma.currency.update({ where: { id: input.id }, data });
-      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "currency", entityId: input.id, detail: `Devise ${code} → taux ${input.rate}` });
+      const existing = await prisma.currency.findFirst({ where: { id: input.id, companyId: ctx.companyId! } });
+      if (!existing) return { ok: false, error: "Devise introuvable." };
+      await prisma.currency.update({ where: { id: existing.id }, data });
+      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "currency", entityId: existing.id, detail: `Devise ${code} → taux ${input.rate}` });
     } else {
       const c = await prisma.currency.create({ data: { ...data, companyId: ctx.companyId! } });
       await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "create", entity: "currency", entityId: c.id, detail: `Devise ${code} créée (taux ${input.rate})` });
@@ -195,8 +197,10 @@ export async function saveTaxRateAction(input: {
   };
   try {
     if (input.id) {
-      await prisma.taxRate.update({ where: { id: input.id }, data });
-      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "tax_rate", entityId: input.id, detail: `Taxe ${code} → ${input.rate} %` });
+      const existing = await prisma.taxRate.findFirst({ where: { id: input.id, companyId: ctx.companyId! } });
+      if (!existing) return { ok: false, error: "Taxe introuvable." };
+      await prisma.taxRate.update({ where: { id: existing.id }, data });
+      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "tax_rate", entityId: existing.id, detail: `Taxe ${code} → ${input.rate} %` });
     } else {
       const t = await prisma.taxRate.create({ data: { ...data, companyId: ctx.companyId! } });
       await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "create", entity: "tax_rate", entityId: t.id, detail: `Taxe ${code} « ${data.label} » créée (${input.rate} %)` });
@@ -210,7 +214,7 @@ export async function saveTaxRateAction(input: {
 
 // ─── Numérotation ───────────────────────────────────────────────────────────
 
-const SEQ_DOC_TYPES = ["FAC", "DEV", "BC", "BL", "BRC", "BR", "AC", "TR", "AJ", "INV"] as const;
+const SEQ_DOC_TYPES = ["FAC", "DEV", "BC", "BL", "AV", "BCF", "FF", "TRF", "IMM", "BRC", "BR", "AC", "TR", "AJ", "INV"] as const;
 
 export async function saveSequenceAction(input: {
   docType: string; agencyId?: string | null; prefix: string;
@@ -273,8 +277,10 @@ export async function saveTemplateAction(input: {
     });
   }
   if (input.id) {
-    await prisma.documentTemplate.update({ where: { id: input.id }, data });
-    await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "document_template", entityId: input.id, detail: `Modèle « ${data.name} » (${data.docType}) modifié` });
+    const existing = await prisma.documentTemplate.findFirst({ where: { id: input.id, companyId: ctx.companyId! } });
+    if (!existing) return { ok: false, error: "Modèle introuvable." };
+    await prisma.documentTemplate.update({ where: { id: existing.id }, data });
+    await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "document_template", entityId: existing.id, detail: `Modèle « ${data.name} » (${data.docType}) modifié` });
   } else {
     const t = await prisma.documentTemplate.create({ data: { ...data, companyId: ctx.companyId! } });
     await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "create", entity: "document_template", entityId: t.id, detail: `Modèle « ${data.name} » (${data.docType}) créé` });
@@ -318,8 +324,10 @@ export async function saveAccountAction(input: {
   }
   try {
     if (input.id) {
-      await prisma.account.update({ where: { id: input.id }, data: { code, label: input.label.trim(), class: input.class, parentId: input.parentId || null } });
-      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "account", entityId: input.id, detail: `Compte ${code} modifié` });
+      const existing = await prisma.account.findFirst({ where: { id: input.id, companyId: ctx.companyId! } });
+      if (!existing) return { ok: false, error: "Compte introuvable." };
+      await prisma.account.update({ where: { id: existing.id }, data: { code, label: input.label.trim(), class: input.class, parentId: input.parentId || null } });
+      await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "account", entityId: existing.id, detail: `Compte ${code} modifié` });
     } else {
       const a = await prisma.account.create({ data: { companyId: ctx.companyId!, code, label: input.label.trim(), class: input.class, parentId: input.parentId || null } });
       await logAudit({ companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "create", entity: "account", entityId: a.id, detail: `Compte ${code} « ${input.label.trim()} » créé` });

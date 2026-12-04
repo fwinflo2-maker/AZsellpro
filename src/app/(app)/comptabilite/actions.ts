@@ -2,11 +2,19 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/session";
-import { closeFiscalYear, reopenFiscalYear, reverseJournalEntry } from "@/lib/compta";
+import {
+  autoLetterAccount,
+  closeFiscalYear,
+  letterEntryLines,
+  reopenFiscalYear,
+  reverseJournalEntry,
+  unletterEntryLines,
+} from "@/lib/compta";
 
 export interface ActionResult {
   ok: boolean;
   error?: string;
+  message?: string;
 }
 
 export async function closeFiscalYearAction(fiscalYearId: string): Promise<ActionResult> {
@@ -54,8 +62,58 @@ export async function reverseEntryAction(entryId: string): Promise<ActionResult>
   try {
     await reverseJournalEntry(ctx.companyId!, entryId, ctx.dbUser?.id ?? null);
     revalidatePath("/comptabilite");
-    return { ok: true };
+    return { ok: true, message: "Écriture extournée." };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function letterLinesAction(lineIds: string[]): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("accounting", "edit")) {
+    return { ok: false, error: "Permission « modifier » refusée sur la comptabilité." };
+  }
+  try {
+    const res = await letterEntryLines(ctx.companyId!, lineIds, ctx.dbUser?.id ?? null);
+    revalidatePath("/comptabilite");
+    return { ok: true, message: `Lettrage ${res.code} appliqué (${res.count} lignes).` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur de lettrage." };
+  }
+}
+
+export async function unletterCodeAction(accountId: string, code: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("accounting", "edit")) {
+    return { ok: false, error: "Permission « modifier » refusée sur la comptabilité." };
+  }
+  try {
+    const res = await unletterEntryLines(ctx.companyId!, accountId, code, ctx.dbUser?.id ?? null);
+    revalidatePath("/comptabilite");
+    return { ok: true, message: `Code ${code} délettré (${res.count} lignes).` };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur de délettrage." };
+  }
+}
+
+export async function autoLetterAction(accountId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("accounting", "edit")) {
+    return { ok: false, error: "Permission « modifier » refusée sur la comptabilité." };
+  }
+  try {
+    const res = await autoLetterAccount(ctx.companyId!, accountId, ctx.dbUser?.id ?? null);
+    revalidatePath("/comptabilite");
+    return {
+      ok: true,
+      message: res.groups > 0
+        ? `Auto-lettrage terminé : ${res.groups} groupe(s), ${res.lines} ligne(s).`
+        : "Aucun rapprochement automatique détecté.",
+    };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur d'auto-lettrage." };
   }
 }
