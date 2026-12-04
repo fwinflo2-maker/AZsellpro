@@ -17,6 +17,8 @@ export interface ActionResult {
   ok: boolean;
   error?: string;
   reference?: string;
+  /** ID du document créé — permet d'ouvrir directement l'aperçu / impression. */
+  documentId?: string;
   /** true = soumis à un circuit de validation (PROMPT B). */
   pending?: boolean;
 }
@@ -75,7 +77,7 @@ export async function createSalesDocAction(input: {
       lines: input.lines,
     });
     revalidatePath("/ventes");
-    return { ok: true, reference: doc.reference };
+    return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création." };
   }
@@ -100,7 +102,7 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
       lines: input.lines,
     });
     revalidatePath("/ventes");
-    return { ok: true, reference: doc.reference };
+    return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création de l'avoir." };
   }
@@ -127,7 +129,7 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
     });
     await validateSalesDocument(scope, doc.id);
     revalidatePath("/ventes");
-    return { ok: true, reference: doc.reference };
+    return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création et validation." };
   }

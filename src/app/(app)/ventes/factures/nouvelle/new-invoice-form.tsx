@@ -307,7 +307,7 @@ export function NewInvoiceForm(props: {
           : await createSalesDocAction({ ...payload, type: "INVOICE" });
       setPendingAction(null);
       if (res.ok) {
-        router.push("/ventes");
+        router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
         setError(res.error ?? "Erreur inconnue.");
       }
