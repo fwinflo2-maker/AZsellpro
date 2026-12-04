@@ -30,6 +30,41 @@ const TEMPLATE_CODE: Record<DocType, string> = {
   CREDIT_NOTE: "AC",
 };
 
+async function loadCompanyDocDefaults(companyId: string) {
+  const rows = await prisma.companySetting.findMany({
+    where: { companyId, key: { in: ["document.header", "document.footer", "document.quote_label"] } },
+    select: { key: true, value: true },
+  });
+  const map = new Map(rows.map((r) => [r.key, typeof r.value === "string" ? r.value.trim() : ""]));
+  return {
+    headerText: map.get("document.header") || null,
+    footerText: map.get("document.footer") || null,
+    quoteLabel: map.get("document.quote_label") || null,
+  };
+}
+
+function mergeTemplateWithCompanyDefaults(
+  template: {
+    name: string;
+    headerText: string | null;
+    footerText: string | null;
+    legalMentions: string | null;
+    showLogo: boolean;
+    showPrices: boolean;
+  } | null,
+  defaults: { headerText: string | null; footerText: string | null },
+) {
+  if (!template && !defaults.headerText && !defaults.footerText) return null;
+  return {
+    name: template?.name ?? "Identité société",
+    headerText: template?.headerText || defaults.headerText,
+    footerText: template?.footerText || defaults.footerText,
+    legalMentions: template?.legalMentions ?? null,
+    showLogo: template?.showLogo ?? true,
+    showPrices: template?.showPrices ?? true,
+  };
+}
+
 export async function getPrintDocument(documentId: string, companyId: string): Promise<PrintDocumentData | null> {
   const doc = await prisma.salesDocument.findFirst({
     where: { id: documentId, companyId },
@@ -46,7 +81,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
   });
   if (!doc) return null;
 
-  const [companyRow, template, parentDoc, primaryBank] = await Promise.all([
+  const [companyRow, template, docDefaults, parentDoc, primaryBank] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -62,6 +97,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
       select: { name: true, headerText: true, footerText: true, legalMentions: true, showLogo: true, showPrices: true },
     }),
+    loadCompanyDocDefaults(companyId),
     doc.parentId
       ? prisma.salesDocument.findUnique({ where: { id: doc.parentId }, select: { reference: true, type: true } })
       : Promise.resolve(null),
@@ -72,6 +108,11 @@ export async function getPrintDocument(documentId: string, companyId: string): P
     }),
   ]);
   if (!companyRow) return null;
+
+  const typeLabel =
+    doc.type === "QUOTE" && docDefaults.quoteLabel
+      ? docDefaults.quoteLabel
+      : DOC_LABEL[doc.type];
 
   const partyRoleLabel =
     doc.type === "CREDIT_NOTE"
@@ -96,7 +137,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       id: doc.id,
       reference: doc.reference,
       type: doc.type,
-      typeLabel: DOC_LABEL[doc.type],
+      typeLabel,
       status: doc.status,
       statusLabel,
       issueDate: doc.issueDate.toISOString().slice(0, 10),
@@ -150,7 +191,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       bankName: primaryBank?.bankName ?? null,
       bankAccount: primaryBank?.accountNumber ?? null,
     },
-    template,
+    template: mergeTemplateWithCompanyDefaults(template, docDefaults),
   };
 }
 
@@ -165,7 +206,7 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
   if (!order) return null;
 
   const itemIds = order.lines.map((l) => l.itemId);
-  const [companyRow, agency, items, template] = await Promise.all([
+  const [companyRow, agency, items, template, docDefaults] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -180,6 +221,7 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
       orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
       select: { name: true, headerText: true, footerText: true, legalMentions: true, showLogo: true, showPrices: true },
     }),
+    loadCompanyDocDefaults(companyId),
   ]);
   if (!companyRow) return null;
   const itemMap = new Map(items.map((i) => [i.id, i]));
@@ -232,7 +274,7 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
       ...companyRow,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
-    template,
+    template: mergeTemplateWithCompanyDefaults(template, docDefaults),
   };
 }
 
@@ -246,7 +288,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
   });
   if (!inv) return null;
 
-  const [companyRow, agency] = await Promise.all([
+  const [companyRow, agency, docDefaults] = await Promise.all([
     prisma.company.findUnique({
       where: { id: companyId },
       select: {
@@ -255,6 +297,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
       },
     }),
     prisma.agency.findUnique({ where: { id: inv.agencyId }, select: { name: true, code: true, address: true, phone: true } }),
+    loadCompanyDocDefaults(companyId),
   ]);
   if (!companyRow) return null;
 
@@ -310,6 +353,6 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
       ...companyRow,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
-    template: null,
+    template: mergeTemplateWithCompanyDefaults(null, docDefaults),
   };
 }

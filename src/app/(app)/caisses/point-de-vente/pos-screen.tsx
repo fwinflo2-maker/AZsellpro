@@ -91,7 +91,15 @@ function initials(name: string): string {
 
 export function PosScreen(props: {
   catalog: CatalogItem[];
-  company: { name: string; address: string | null; phone: string | null; taxId: string | null };
+  company: {
+    name: string;
+    address: string | null;
+    phone: string | null;
+    taxId: string | null;
+    logoUrl?: string | null;
+    documentHeader?: string | null;
+    documentFooter?: string | null;
+  };
   agencyLabel: string;
   registerLabel: string;
   cashierName: string;
@@ -1012,7 +1020,12 @@ export function PosScreen(props: {
     {ticket && (
       <div className="print-only pos-receipt-sheet">
         <div style={{ textAlign: "center", borderBottom: "1px dashed #222", paddingBottom: 8, marginBottom: 8 }}>
+          {props.company.logoUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={props.company.logoUrl} alt="" style={{ maxWidth: 110, maxHeight: 48, objectFit: "contain", margin: "0 auto 4px", display: "block" }} />
+          )}
           <div style={{ fontWeight: 800, fontSize: 15, textTransform: "uppercase" }}>{props.company.name}</div>
+          {props.company.documentHeader && <div style={{ fontSize: 10.5, marginTop: 2 }}>{props.company.documentHeader}</div>}
           {props.company.address && <div style={{ fontSize: 11 }}>{props.company.address}</div>}
           {(props.company.phone || props.company.taxId) && (
             <div style={{ fontSize: 10.5 }}>
@@ -1074,7 +1087,7 @@ export function PosScreen(props: {
           )}
         </div>
         <div style={{ textAlign: "center", fontSize: 10.5, marginTop: 12, paddingTop: 8, borderTop: "1px dashed #222" }}>
-          <div>Merci pour votre confiance !</div>
+          <div>{props.company.documentFooter || "Merci pour votre confiance !"}</div>
           <div style={{ marginTop: 2 }}>AZsellpro+ — Ticket de caisse</div>
         </div>
       </div>

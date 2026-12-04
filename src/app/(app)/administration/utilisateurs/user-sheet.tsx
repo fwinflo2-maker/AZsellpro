@@ -2,8 +2,8 @@
 
 import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { Dices, KeyRound, Power, X } from "lucide-react";
-import { saveUserAction, toggleUserAction } from "../actions";
+import { Dices, KeyRound, Power, Trash2, X } from "lucide-react";
+import { deleteUserAction, saveUserAction, toggleUserAction } from "../actions";
 import { generateTempPassword } from "@/lib/permissions";
 import { AgencyAssignments } from "./agency-assignments";
 import { UserSpecialRightsEditor } from "./special-rights-editor";
@@ -102,6 +102,17 @@ export function UserSheet({
       const res = await toggleUserAction(user.id, !user.isActive);
       if (!res.ok) setError(res.error ?? "Erreur.");
       else { setNotice(user.isActive ? "Compte désactivé." : "Compte réactivé."); onChanged(); router.refresh(); }
+    });
+  }
+
+  function removeUser() {
+    if (!user) return;
+    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'employé ${user.name} (${user.email}) ?\n\nCette action est irréversible.`)) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await deleteUserAction(user.id);
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { onChanged(); onClose(); router.refresh(); }
     });
   }
 
@@ -209,12 +220,21 @@ export function UserSheet({
 
         <footer className="sheet-foot">
           {!isNew && user && (canEdit || canDelete) && !isSelf && (
-            <button className="btn btn-secondary btn-sm"
-              onClick={toggleStatus}
-              disabled={pending}
-              style={{ color: user.isActive ? "var(--red)" : "var(--green)" }}>
-              {pending ? <Spinner size={13} /> : <Power size={14} />} {user.isActive ? "Désactiver le compte" : "Réactiver le compte"}
-            </button>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              <button className="btn btn-secondary btn-sm"
+                onClick={toggleStatus}
+                disabled={pending}
+                style={{ color: user.isActive ? "var(--amber, #b45309)" : "var(--green)" }}>
+                {pending ? <Spinner size={13} /> : <Power size={14} />} {user.isActive ? "Suspendre" : "Réactiver"}
+              </button>
+              {canDelete && (
+                <button className="btn btn-danger btn-sm"
+                  onClick={removeUser}
+                  disabled={pending}>
+                  {pending ? <Spinner size={13} /> : <Trash2 size={14} />} Supprimer
+                </button>
+              )}
+            </div>
           )}
           <div style={{ display: "flex", gap: 8 }}>
             <button className="btn btn-secondary" onClick={onClose}>Fermer</button>

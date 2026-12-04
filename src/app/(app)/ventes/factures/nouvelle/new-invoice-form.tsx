@@ -121,6 +121,8 @@ export function NewInvoiceForm(props: {
   nextReference: string;
   today: string;
   vatRate: number;
+  documentHeader?: string | null;
+  documentFooter?: string | null;
   company: PrintDocumentData["company"];
   creditUsed: Record<string, number>;
   stock: Record<string, Record<string, number>>;
@@ -376,7 +378,17 @@ export function NewInvoiceForm(props: {
       : null,
     agency: activeAgency ? { name: activeAgency.name, code: activeAgency.code, address: null } : null,
     company: props.company,
-    template: null,
+    template:
+      props.documentHeader || props.documentFooter
+        ? {
+            name: "Identité société",
+            headerText: props.documentHeader ?? null,
+            footerText: props.documentFooter ?? null,
+            legalMentions: null,
+            showLogo: true,
+            showPrices: true,
+          }
+        : null,
   };
 
   return (

@@ -20,7 +20,7 @@ interface Line {
 }
 
 const DOC_LABEL: Record<string, string> = {
-  QUOTE: "devis",
+  QUOTE: "devis / facture proforma",
   ORDER: "commande",
   DELIVERY: "bon de livraison",
   INVOICE: "facture",

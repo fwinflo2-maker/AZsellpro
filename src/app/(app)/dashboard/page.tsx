@@ -14,6 +14,7 @@ import { DashboardExport } from "./dashboard-export";
 import { prisma } from "@/lib/prisma";
 import { fcfa } from "@/lib/format";
 import { Stat } from "@/components/ui";
+import { CompanyOverviewCard } from "@/components/company-overview-card";
 
 export const instant = false;
 
@@ -65,9 +66,13 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     period: str(params.periode),
   });
 
-  const agencies = ctx?.agencyIds.length
-    ? await prisma.agency.findMany({ where: { id: { in: ctx.agencyIds }, isActive: true }, select: { id: true, name: true, code: true }, orderBy: { code: "asc" } })
-    : [];
+  const [agencies, company, docHeaderSetting] = await Promise.all([
+    ctx?.agencyIds.length
+      ? prisma.agency.findMany({ where: { id: { in: ctx.agencyIds }, isActive: true }, select: { id: true, name: true, code: true }, orderBy: { code: "asc" } })
+      : Promise.resolve([]),
+    prisma.company.findUnique({ where: { id: ctx.companyId! } }),
+    prisma.companySetting.findUnique({ where: { companyId_key: { companyId: ctx.companyId!, key: "document.header" } } }),
+  ]);
 
   const k = data?.kpis;
   const flux = typeFilter ? data.flux.filter((f) => f.kind === typeFilter) : data.flux;
@@ -95,6 +100,27 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
           <DashboardExport rows={flux} period={data?.period ?? ""} />
         </div>
       </header>
+
+      {company && (
+        <CompanyOverviewCard
+          company={{
+            name: company.name,
+            legalForm: company.legalForm,
+            taxId: company.taxId,
+            rccm: company.rccm,
+            shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null,
+            address: company.address,
+            phone: company.phone,
+            email: company.email,
+            logoUrl: company.logoUrl,
+            currency: company.currency,
+            country: company.country,
+          }}
+          documentHeader={typeof docHeaderSetting?.value === "string" && docHeaderSetting.value.trim() ? docHeaderSetting.value.trim() : null}
+          canEditCompany={ctx.can("administration", "edit")}
+          agenciesCount={agencies.length}
+        />
+      )}
 
       {data && k && (
         <>

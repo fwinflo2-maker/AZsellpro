@@ -26,6 +26,9 @@ async function requireParam(action: "view" | "edit" | "delete" | "close" | "reop
 function revalidateParam() {
   revalidatePath("/administration/parametrage");
   revalidatePath("/administration");
+  revalidatePath("/dashboard");
+  revalidatePath("/ventes");
+  revalidatePath("/achats");
 }
 
 // ─── Société ────────────────────────────────────────────────────────────────
@@ -34,6 +37,7 @@ export async function saveCompanyAction(input: {
   name: string; legalForm?: string; taxId?: string; rccm?: string;
   shareCapital?: number | null; address?: string; phone?: string; email?: string;
   country?: string; currency?: string; logoUrl?: string;
+  documentHeader?: string; documentFooter?: string; quoteLabel?: string;
 }): Promise<ParamResult> {
   const { ctx, error } = await requireParam("edit");
   if (!ctx) return { ok: false, error };
@@ -54,12 +58,30 @@ export async function saveCompanyAction(input: {
     logoUrl: input.logoUrl?.trim() || null,
   };
   await prisma.company.update({ where: { id: ctx.companyId! }, data });
+
+  // En-tête, pied de page & intitulé devis/proforma par défaut de l'entreprise
+  const docPairs: [string, string | undefined][] = [
+    ["document.header", input.documentHeader],
+    ["document.footer", input.documentFooter],
+    ["document.quote_label", input.quoteLabel],
+  ];
+  const settingCtx = { companyId: ctx.companyId!, dbUser: ctx.dbUser };
+  for (const [key, raw] of docPairs) {
+    if (raw === undefined) continue;
+    const val = raw.trim();
+    if (val) {
+      await setSetting(settingCtx, key, val);
+    } else {
+      await deleteSetting(settingCtx, key);
+    }
+  }
+
   await logAudit({
     companyId: ctx.companyId!, userId: ctx.dbUser?.id, action: "update", entity: "company", entityId: ctx.companyId!,
-    detail: `Fiche société modifiée (avant : ${before?.name})`,
+    detail: `Fiche société, logo et en-tête modifiés (avant : ${before?.name})`,
   });
   revalidateParam();
-  return { ok: true, message: "Société enregistrée." };
+  return { ok: true, message: "Société, logo et en-tête enregistrés." };
 }
 
 // ─── Exercices comptables ───────────────────────────────────────────────────

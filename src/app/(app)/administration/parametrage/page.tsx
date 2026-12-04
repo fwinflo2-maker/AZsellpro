@@ -10,14 +10,20 @@ import { AdminTabs } from "../admin-tabs";
 
 export const instant = false;
 
-export default async function ParametragePage() {
+export default async function ParametragePage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await connection();
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
   const companyId = ctx.companyId!;
+  const params = await searchParams;
+  const initialTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, backups, imports] = await Promise.all([
+  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId } }),
     prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: "desc" } }),
     prisma.currency.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
@@ -27,6 +33,7 @@ export default async function ParametragePage() {
     prisma.documentTemplate.findMany({ where: { companyId }, orderBy: [{ docType: "asc" }, { name: "asc" }] }),
     prisma.account.findMany({ where: { companyId, isActive: true }, select: { id: true, code: true, label: true, class: true, parentId: true }, orderBy: { code: "asc" } }),
     getSettings(companyId, "account."),
+    getSettings(companyId, "document."),
     listBackups(companyId, 30),
     listImports(companyId, undefined, 30),
   ]);
@@ -34,6 +41,10 @@ export default async function ParametragePage() {
   const agencyLabel = new Map(agencies.map((a) => [a.id, `${a.code} — ${a.name}`]));
   const defaultAccounts: Record<string, string> = {};
   for (const [k, v] of settings) defaultAccounts[k.slice("account.".length)] = String(v.value);
+  const strSetting = (k: string) => {
+    const v = docSettings.get(k)?.value;
+    return typeof v === "string" ? v : "";
+  };
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -46,6 +57,7 @@ export default async function ParametragePage() {
         </div>
       </header>
       <ParametrageClient
+        initialTab={initialTab}
         canEdit={ctx.can("administration", "edit")}
         canDelete={ctx.can("administration", "delete")}
         canClose={ctx.can("administration", "close")}
@@ -56,6 +68,9 @@ export default async function ParametragePage() {
           rccm: company.rccm ?? "", shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null,
           address: company.address ?? "", phone: company.phone ?? "", email: company.email ?? "",
           country: company.country, currency: company.currency, logoUrl: company.logoUrl ?? "",
+          documentHeader: strSetting("document.header"),
+          documentFooter: strSetting("document.footer"),
+          quoteLabel: strSetting("document.quote_label") || "DEVIS / FACTURE PROFORMA",
         } : null}
         fiscalYears={fiscalYears.map((f) => ({
           id: f.id, label: f.label, status: f.status,

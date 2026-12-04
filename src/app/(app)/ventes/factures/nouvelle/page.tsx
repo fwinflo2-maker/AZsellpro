@@ -34,7 +34,7 @@ export default async function NouvelleFacturePage() {
   const companyId = ctx.companyId!;
   const agencyIds = scopeAgencyIds(ctx);
 
-  const [customers, items, docs, stockLevels, openBalances, agencies, vatRate, company] = await Promise.all([
+  const [customers, items, docs, stockLevels, openBalances, agencies, vatRate, company, docSettings] = await Promise.all([
     listCustomers(companyId),
     listItems(companyId),
     prisma.salesDocument.findMany({
@@ -67,7 +67,12 @@ export default async function NouvelleFacturePage() {
         address: true, phone: true, email: true, logoUrl: true, currency: true, country: true,
       },
     }),
+    prisma.companySetting.findMany({
+      where: { companyId, key: { in: ["document.header", "document.footer"] } },
+      select: { key: true, value: true },
+    }),
   ]);
+  const docSettingMap = new Map(docSettings.map((s) => [s.key, typeof s.value === "string" ? s.value.trim() : ""]));
 
   // Références des factures déjà émises → pour marquer les livraisons « facturées ».
   const invoicedParentIds = new Set(
@@ -116,6 +121,8 @@ export default async function NouvelleFacturePage() {
       nextReference={nextRef}
       today={new Date().toISOString().slice(0, 10)}
       vatRate={vatRate}
+      documentHeader={docSettingMap.get("document.header") || null}
+      documentFooter={docSettingMap.get("document.footer") || null}
       company={
         company
           ? { ...company, shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null }

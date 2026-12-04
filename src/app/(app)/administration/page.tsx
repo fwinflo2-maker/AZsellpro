@@ -8,6 +8,7 @@ import { Card } from "@/components/ui";
 import { minutesAgo, fcfa } from "@/lib/format";
 import { getSupervision } from "@/lib/supervision";
 import { SalesChart, DonutChart } from "@/components/charts";
+import { CompanyOverviewCard } from "@/components/company-overview-card";
 import { AdminTabs } from "./admin-tabs";
 
 export const instant = false;
@@ -26,6 +27,8 @@ export default async function AdministrationPage() {
   const agencyIdList = agencyIds.map((a) => a.id);
 
   const [
+    company,
+    docHeaderSetting,
     agencies,
     users,
     connected,
@@ -39,6 +42,8 @@ export default async function AdministrationPage() {
     recentLogins,
     sup,
   ] = await Promise.all([
+    prisma.company.findUnique({ where: { id: companyId } }),
+    prisma.companySetting.findUnique({ where: { companyId_key: { companyId, key: "document.header" } } }),
     prisma.agency.groupBy({ by: ["type", "isActive"], where: { companyId }, _count: true }),
     prisma.user.count({ where: { companyId } }),
     prisma.user.count({ where: { companyId, isActive: true, lastLoginAt: { gte: since15 } } }),
@@ -69,6 +74,27 @@ export default async function AdministrationPage() {
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <AdminTabs />
+
+      {company && (
+        <CompanyOverviewCard
+          company={{
+            name: company.name,
+            legalForm: company.legalForm,
+            taxId: company.taxId,
+            rccm: company.rccm,
+            shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null,
+            address: company.address,
+            phone: company.phone,
+            email: company.email,
+            logoUrl: company.logoUrl,
+            currency: company.currency,
+            country: company.country,
+          }}
+          documentHeader={typeof docHeaderSetting?.value === "string" && docHeaderSetting.value.trim() ? docHeaderSetting.value.trim() : null}
+          canEditCompany={ctx.can("administration", "edit")}
+          agenciesCount={agencyIdList.length}
+        />
+      )}
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 14 }}>
         {[

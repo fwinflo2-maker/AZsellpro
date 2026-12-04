@@ -157,18 +157,103 @@ export async function deleteCompanyAction(id: string): Promise<SuperadminResult>
       include: { _count: { select: { users: true, agencies: true } } },
     });
     if (!company) return { ok: false, error: "Entreprise introuvable." };
-    if (company._count.users > 0 || company._count.agencies > 0) {
-      return { ok: false, error: `Suppression impossible : ${company._count.users} utilisateur(s) et ${company._count.agencies} agence(s) rattachés. Désactivez l'entreprise ou videz-la d'abord.` };
-    }
-    await prisma.company.delete({ where: { id } });
-    await logAudit({
-      companyId: company.id, action: "delete", entity: "company", entityId: company.id,
-      detail: `Entreprise « ${company.name} » supprimée par ${ctx.admin.email}`,
-    });
+
+    await prisma.$transaction(
+      async (tx) => {
+        // 1. Détacher les relations auto-référencées avant suppression
+        await tx.agency.updateMany({ where: { companyId: id }, data: { parentId: null, managerId: null } });
+        await tx.account.updateMany({ where: { companyId: id }, data: { parentId: null } });
+        await tx.salesDocument.updateMany({ where: { companyId: id }, data: { parentId: null } });
+
+        // 2. Approbations, délégations, alertes & notifications
+        await tx.approvalDecision.deleteMany({ where: { request: { companyId: id } } });
+        await tx.approvalRequest.deleteMany({ where: { companyId: id } });
+        await tx.approvalStep.deleteMany({ where: { flow: { companyId: id } } });
+        await tx.approvalFlow.deleteMany({ where: { companyId: id } });
+        await tx.approvalRule.deleteMany({ where: { companyId: id } });
+        await tx.delegation.deleteMany({ where: { companyId: id } });
+        await tx.alertRule.deleteMany({ where: { companyId: id } });
+        await tx.notification.deleteMany({ where: { companyId: id } });
+
+        // 3. Immobilisations & stocks
+        await tx.fixedAssetDepreciation.deleteMany({ where: { asset: { companyId: id } } });
+        await tx.fixedAsset.deleteMany({ where: { companyId: id } });
+        await tx.stockInventoryLine.deleteMany({ where: { inventory: { companyId: id } } });
+        await tx.stockInventory.deleteMany({ where: { companyId: id } });
+        await tx.stockTransferLine.deleteMany({ where: { transfer: { companyId: id } } });
+        await tx.stockTransfer.deleteMany({ where: { companyId: id } });
+        await tx.stockMovement.deleteMany({ where: { companyId: id } });
+        await tx.stockLevel.deleteMany({ where: { agency: { companyId: id } } });
+
+        // 4. Ventes & achats
+        await tx.customerPayment.deleteMany({ where: { companyId: id } });
+        await tx.documentLine.deleteMany({ where: { document: { companyId: id } } });
+        await tx.salesDocument.deleteMany({ where: { companyId: id } });
+        await tx.supplierPayment.deleteMany({ where: { companyId: id } });
+        await tx.supplierInvoice.deleteMany({ where: { companyId: id } });
+        await tx.purchaseOrderLine.deleteMany({ where: { order: { companyId: id } } });
+        await tx.purchaseOrder.deleteMany({ where: { companyId: id } });
+
+        // 5. Trésorerie (caisses & banques)
+        await tx.cashMovement.deleteMany({ where: { session: { register: { agency: { companyId: id } } } } });
+        await tx.cashSession.deleteMany({ where: { register: { agency: { companyId: id } } } });
+        await tx.cashRegister.deleteMany({ where: { agency: { companyId: id } } });
+        await tx.bankTransaction.deleteMany({ where: { account: { companyId: id } } });
+        await tx.bankAccount.deleteMany({ where: { companyId: id } });
+
+        // 6. Comptabilité, révision & DSF
+        await tx.journalEntryLine.deleteMany({ where: { entry: { companyId: id } } });
+        await tx.journalEntry.deleteMany({ where: { companyId: id } });
+        await tx.entryValidationBatch.deleteMany({ where: { companyId: id } });
+        await tx.dsfValidation.deleteMany({ where: { companyId: id } });
+        await tx.dsfStatement.deleteMany({ where: { companyId: id } });
+        await tx.dsfNote.deleteMany({ where: { companyId: id } });
+        await tx.dsfMappingRule.deleteMany({ where: { companyId: id } });
+        await tx.dsfTemplate.deleteMany({ where: { companyId: id } });
+        await tx.revisionFinding.deleteMany({ where: { companyId: id } });
+        await tx.revisionRun.deleteMany({ where: { companyId: id } });
+        await tx.budgetLine.deleteMany({ where: { companyId: id } });
+        await tx.periodClose.deleteMany({ where: { companyId: id } });
+
+        // 7. Référentiels & paramétrage
+        await tx.item.deleteMany({ where: { companyId: id } });
+        await tx.itemCategory.deleteMany({ where: { companyId: id } });
+        await tx.unit.deleteMany({ where: { companyId: id } });
+        await tx.customer.deleteMany({ where: { companyId: id } });
+        await tx.supplier.deleteMany({ where: { companyId: id } });
+        await tx.documentSequence.deleteMany({ where: { companyId: id } });
+        await tx.documentTemplate.deleteMany({ where: { companyId: id } });
+        await tx.taxRate.deleteMany({ where: { companyId: id } });
+        await tx.currency.deleteMany({ where: { companyId: id } });
+        await tx.companySetting.deleteMany({ where: { companyId: id } });
+        await tx.backupRun.deleteMany({ where: { companyId: id } });
+        await tx.dataImport.deleteMany({ where: { companyId: id } });
+        await tx.fiscalYear.deleteMany({ where: { companyId: id } });
+        await tx.journal.deleteMany({ where: { companyId: id } });
+        await tx.account.deleteMany({ where: { companyId: id } });
+
+        // 8. Utilisateurs, rôles, agences, journaux d'audit & société
+        await tx.userAgency.deleteMany({ where: { user: { companyId: id } } });
+        await tx.userPermissionOverride.deleteMany({ where: { user: { companyId: id } } });
+        await tx.specialRightOverride.deleteMany({ where: { user: { companyId: id } } });
+        await tx.userSession.deleteMany({ where: { user: { companyId: id } } });
+        await tx.passwordHistory.deleteMany({ where: { user: { companyId: id } } });
+        await tx.user.deleteMany({ where: { companyId: id } });
+        await tx.rolePermission.deleteMany({ where: { role: { companyId: id } } });
+        await tx.specialRight.deleteMany({ where: { role: { companyId: id } } });
+        await tx.role.deleteMany({ where: { companyId: id } });
+        await tx.agency.deleteMany({ where: { companyId: id } });
+        await tx.auditLog.deleteMany({ where: { companyId: id } });
+        await tx.company.delete({ where: { id } });
+      },
+      { timeout: 30000 },
+    );
+
     revalidatePath("/superadmin");
+    revalidatePath("/superadmin/activite");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la suppression de l'entreprise." };
   }
 }
 

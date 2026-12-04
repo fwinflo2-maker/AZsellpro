@@ -56,7 +56,7 @@ const STATUS_PILL: Record<string, string> = {
 
 const TYPE_TABS = [
   { key: "ALL", label: "Tous" },
-  { key: "QUOTE", label: "Devis" },
+  { key: "QUOTE", label: "Devis / Proformas" },
   { key: "ORDER", label: "Commandes" },
   { key: "DELIVERY", label: "Livraisons" },
   { key: "INVOICE", label: "Factures" },
@@ -70,7 +70,7 @@ const NEXT_LABEL: Record<string, string> = {
 };
 
 const CREATABLE_TYPES = [
-  { key: "QUOTE", label: "Devis" },
+  { key: "QUOTE", label: "Devis / Proforma" },
   { key: "ORDER", label: "Commande" },
   { key: "DELIVERY", label: "Bon de livraison" },
   { key: "INVOICE", label: "Facture" },

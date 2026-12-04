@@ -68,7 +68,7 @@ export function UsersTable({
   }
 
   function removeUser(u: UserRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT le compte de ${u.name} (${u.email}) ?\n\nCette action est irréversible. Si le compte a produit des documents, préférez la désactivation.`)) return;
+    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'employé ${u.name} (${u.email}) ?\n\nCette action est irréversible.`)) return;
     onError(null);
     startTransition(async () => {
       const res = await deleteUserAction(u.id);
