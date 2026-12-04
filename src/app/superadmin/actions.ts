@@ -1,0 +1,524 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import bcrypt from "bcryptjs";
+import { getSuperAdminContext } from "@/lib/superadmin";
+import { logAudit } from "@/lib/audit";
+import { prisma } from "@/lib/prisma";
+import { setPlatformSettings, type PlatformSettings } from "@/lib/platform-settings";
+
+export interface SuperadminResult {
+  ok: boolean;
+  error?: string;
+}
+
+async function requireSuperAdmin() {
+  const ctx = await getSuperAdminContext();
+  if (!ctx) return { ctx: null, error: "Session superadmin expirée." };
+  return { ctx, error: null };
+}
+
+export async function toggleCompanyAction(id: string, activate: boolean): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    const company = await prisma.company.findUnique({ where: { id } });
+    if (!company) return { ok: false, error: "Entreprise introuvable." };
+    await prisma.company.update({ where: { id }, data: { isActive: activate } });
+    await logAudit({
+      companyId: company.id,
+      action: activate ? "reactivate" : "deactivate",
+      entity: "company",
+      entityId: company.id,
+      detail: `Entreprise « ${company.name} » ${activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
+    });
+    revalidatePath("/superadmin");
+    revalidatePath(`/superadmin/entreprises/${company.id}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function saveAgencyAction(
+  companyId: string,
+  input: { name: string; code: string; type: "AGENCE" | "DEPOT" | "POINT_OF_SALE"; address?: string; phone?: string },
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const name = input.name.trim();
+  const code = input.code.trim().toUpperCase();
+  if (!name || !code) return { ok: false, error: "Nom et code requis." };
+  try {
+    const company = await prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) return { ok: false, error: "Entreprise introuvable." };
+    const existing = await prisma.agency.findUnique({ where: { companyId_code: { companyId, code } } });
+    if (existing) return { ok: false, error: "Ce code agence existe déjà pour cette entreprise." };
+    const agency = await prisma.agency.create({
+      data: {
+        companyId,
+        name,
+        code,
+        type: input.type,
+        address: input.address?.trim() || null,
+        phone: input.phone?.trim() || null,
+      },
+    });
+    if (input.type !== "DEPOT") {
+      await prisma.cashRegister.create({
+        data: { agencyId: agency.id, code: "CA-01", name: `Caisse ${agency.code}` },
+      });
+    }
+    await logAudit({
+      companyId,
+      agencyId: agency.id,
+      action: "create",
+      entity: "agency",
+      entityId: agency.id,
+      detail: `Agence ${agency.code} « ${agency.name} » créée par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function toggleAgencyAction(companyId: string, agencyId: string, activate: boolean): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    const agency = await prisma.agency.findFirst({ where: { id: agencyId, companyId } });
+    if (!agency) return { ok: false, error: "Agence introuvable." };
+    await prisma.agency.update({ where: { id: agency.id }, data: { isActive: activate } });
+    await logAudit({
+      companyId,
+      agencyId: agency.id,
+      action: activate ? "reactivate" : "deactivate",
+      entity: "agency",
+      entityId: agency.id,
+      detail: `Agence ${agency.code} ${activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Modification & suppression (entreprises, agences, comptes) ─────────────
+
+export async function updateCompanyAction(
+  id: string,
+  input: { name: string; legalForm?: string; taxId?: string; rccm?: string; address?: string; phone?: string; email?: string; currency?: string },
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const name = input.name.trim();
+  if (!name) return { ok: false, error: "Le nom est obligatoire." };
+  try {
+    const company = await prisma.company.findUnique({ where: { id } });
+    if (!company) return { ok: false, error: "Entreprise introuvable." };
+    // Seuls les champs fournis sont modifiés (undefined = inchangé,
+    // "" = effacé) — évite d'écraser des données non éditées dans le formulaire.
+    await prisma.company.update({
+      where: { id },
+      data: {
+        name,
+        ...(input.legalForm !== undefined ? { legalForm: input.legalForm.trim() || null } : {}),
+        ...(input.taxId !== undefined ? { taxId: input.taxId.trim() || null } : {}),
+        ...(input.rccm !== undefined ? { rccm: input.rccm.trim() || null } : {}),
+        ...(input.address !== undefined ? { address: input.address.trim() || null } : {}),
+        ...(input.phone !== undefined ? { phone: input.phone.trim() || null } : {}),
+        ...(input.email !== undefined ? { email: input.email.trim() || null } : {}),
+        ...(input.currency !== undefined && input.currency.trim() ? { currency: input.currency.trim().toUpperCase() } : {}),
+      },
+    });
+    await logAudit({
+      companyId: company.id, action: "update", entity: "company", entityId: company.id,
+      detail: `Entreprise « ${company.name} » modifiée par ${ctx.admin.email}`,
+    });
+    revalidatePath("/superadmin");
+    revalidatePath(`/superadmin/entreprises/${company.id}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function deleteCompanyAction(id: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    const company = await prisma.company.findUnique({
+      where: { id },
+      include: { _count: { select: { users: true, agencies: true } } },
+    });
+    if (!company) return { ok: false, error: "Entreprise introuvable." };
+    if (company._count.users > 0 || company._count.agencies > 0) {
+      return { ok: false, error: `Suppression impossible : ${company._count.users} utilisateur(s) et ${company._count.agencies} agence(s) rattachés. Désactivez l'entreprise ou videz-la d'abord.` };
+    }
+    await prisma.company.delete({ where: { id } });
+    await logAudit({
+      companyId: company.id, action: "delete", entity: "company", entityId: company.id,
+      detail: `Entreprise « ${company.name} » supprimée par ${ctx.admin.email}`,
+    });
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function updateAgencyAction(
+  companyId: string,
+  agencyId: string,
+  input: { name: string; code: string; type: "AGENCE" | "DEPOT" | "POINT_OF_SALE"; address?: string; phone?: string },
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const name = input.name.trim();
+  const code = input.code.trim().toUpperCase();
+  if (!name || !code) return { ok: false, error: "Nom et code requis." };
+  try {
+    const agency = await prisma.agency.findFirst({ where: { id: agencyId, companyId } });
+    if (!agency) return { ok: false, error: "Agence introuvable." };
+    const clash = await prisma.agency.findUnique({ where: { companyId_code: { companyId, code } } });
+    if (clash && clash.id !== agencyId) return { ok: false, error: "Ce code agence existe déjà pour cette entreprise." };
+    await prisma.agency.update({
+      where: { id: agencyId },
+      data: { name, code, type: input.type, address: input.address?.trim() || null, phone: input.phone?.trim() || null },
+    });
+    await logAudit({
+      companyId, agencyId, action: "update", entity: "agency", entityId: agencyId,
+      detail: `Agence ${agency.code} modifiée → ${code} « ${name} » par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function deleteAgencyAction(companyId: string, agencyId: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    const agency = await prisma.agency.findFirst({
+      where: { id: agencyId, companyId },
+      include: {
+        _count: {
+          select: {
+            userAgencies: true, documents: true, stockLevels: true,
+            cashRegisters: true, bankAccounts: true, inventories: true,
+            stockTransfersFrom: true, stockTransfersTo: true, children: true, budgetLines: true,
+          },
+        },
+      },
+    });
+    if (!agency) return { ok: false, error: "Agence introuvable." };
+    const used = Object.values(agency._count).reduce((a, b) => a + b, 0);
+    if (used > 0) {
+      return { ok: false, error: `Suppression impossible : l'agence contient des données (${used} rattachement(s)). Désactivez-la plutôt que la supprimer.` };
+    }
+    await prisma.agency.delete({ where: { id: agencyId } });
+    await logAudit({
+      companyId, agencyId, action: "delete", entity: "agency", entityId: agencyId,
+      detail: `Agence ${agency.code} « ${agency.name} » supprimée par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Comptes utilisateurs des entreprises (sous-comptes) ────────────────────
+
+export async function updateCompanyUserAction(
+  companyId: string,
+  userId: string,
+  input: { name: string; email: string; roleId: string; isActive: boolean; agencyIds: string[] },
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!name) return { ok: false, error: "Le nom est obligatoire." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  try {
+    const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
+    if (!user) return { ok: false, error: "Utilisateur introuvable." };
+    const role = await prisma.role.findFirst({
+      where: { id: input.roleId, OR: [{ companyId }, { companyId: null }] },
+    });
+    if (!role) return { ok: false, error: "Profil introuvable pour cette entreprise." };
+    const agencies = await prisma.agency.findMany({
+      where: { id: { in: input.agencyIds }, companyId }, select: { id: true },
+    });
+    if (agencies.length !== new Set(input.agencyIds).size) {
+      return { ok: false, error: "Une ou plusieurs agences sont invalides pour cette entreprise." };
+    }
+    const taken = await prisma.user.findUnique({ where: { email }, select: { id: true } });
+    if (taken && taken.id !== userId) return { ok: false, error: "Cet email est déjà utilisé." };
+
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { name, email, roleId: role.id, isActive: input.isActive },
+      });
+      await tx.userAgency.deleteMany({ where: { userId } });
+      if (agencies.length > 0) {
+        await tx.userAgency.createMany({
+          data: agencies.map((a) => ({ userId, agencyId: a.id })),
+        });
+      }
+      // Désactivation → fermeture des sessions actives.
+      if (!input.isActive) {
+        await tx.userSession.updateMany({
+          where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
+        });
+      }
+    });
+    await logAudit({
+      companyId, userId: user.id, action: "update", entity: "user", entityId: userId,
+      detail: `Compte ${user.email} modifié par ${ctx.admin.email} (nom, profil, agences, statut)`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function deleteCompanyUserAction(companyId: string, userId: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
+    if (!user) return { ok: false, error: "Utilisateur introuvable." };
+    // Traçabilité : un compte ayant produit des documents ou gérant des
+    // agences ne peut pas être effacé — désactivation uniquement.
+    const [docs, managed] = await Promise.all([
+      prisma.salesDocument.count({ where: { createdById: userId } }),
+      prisma.agency.count({ where: { managerId: userId } }),
+    ]);
+    if (docs > 0 || managed > 0) {
+      return { ok: false, error: `Ce compte a produit des données (${docs} document(s), ${managed} agence(s) gérée(s)) — désactivez-le pour conserver la traçabilité.` };
+    }
+    await prisma.user.delete({ where: { id: userId } });
+    await logAudit({
+      companyId, action: "delete", entity: "user", entityId: userId,
+      detail: `Compte utilisateur ${user.email} supprimé par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function resetCompanyUserPasswordAction(
+  companyId: string, userId: string, password: string,
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (!password || password.length < 8) return { ok: false, error: "Mot de passe : 8 caractères minimum." };
+  try {
+    const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
+    if (!user) return { ok: false, error: "Utilisateur introuvable." };
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await bcrypt.hash(password, 10),
+        mustChangePassword: true,
+        passwordChangedAt: new Date(),
+      },
+    });
+    await prisma.userSession.updateMany({
+      where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
+    });
+    await logAudit({
+      companyId, userId: user.id, action: "update", entity: "user", entityId: userId,
+      detail: `Mot de passe de ${user.email} réinitialisé par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function updateSuperAdminAction(id: string, input: { name: string; email: string }): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (id === ctx.admin.id) return { ok: false, error: "Vous ne pouvez pas modifier votre propre compte ici — utilisez les paramètres de session." };
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!name) return { ok: false, error: "Le nom est obligatoire." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  try {
+    const taken = await prisma.superAdmin.findUnique({ where: { email }, select: { id: true } });
+    if (taken && taken.id !== id) return { ok: false, error: "Cet email est déjà utilisé par un autre compte superadmin." };
+    await prisma.superAdmin.update({ where: { id }, data: { name, email } });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function deleteSuperAdminAction(id: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (id === ctx.admin.id) return { ok: false, error: "Vous ne pouvez pas supprimer votre propre compte." };
+  try {
+    const target = await prisma.superAdmin.findUnique({ where: { id } });
+    if (!target) return { ok: false, error: "Compte introuvable." };
+    await prisma.superAdmin.delete({ where: { id } });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Paramètres plateforme ──────────────────────────────────────────────────
+
+export async function savePlatformSettingsAction(input: Partial<PlatformSettings>): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    await setPlatformSettings(input, ctx.admin.email);
+    revalidatePath("/superadmin/parametres");
+    revalidatePath("/connexion");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Comptes superadmin ──────────────────────────────────────────────────────
+
+export async function createSuperAdminAction(input: { name: string; email: string; password: string }): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const name = input.name.trim();
+  const email = input.email.trim().toLowerCase();
+  if (!name) return { ok: false, error: "Le nom est obligatoire." };
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  if (!input.password || input.password.length < 8) return { ok: false, error: "Mot de passe : 8 caractères minimum." };
+  try {
+    const existing = await prisma.superAdmin.findUnique({ where: { email }, select: { id: true } });
+    if (existing) return { ok: false, error: "Un compte superadmin existe déjà avec cet email." };
+    await prisma.superAdmin.create({
+      data: { name, email, passwordHash: await bcrypt.hash(input.password, 10), isActive: true },
+    });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function toggleSuperAdminAction(id: string, activate: boolean): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (id === ctx.admin.id) return { ok: false, error: "Vous ne pouvez pas modifier votre propre compte." };
+  try {
+    const target = await prisma.superAdmin.findUnique({ where: { id } });
+    if (!target) return { ok: false, error: "Compte introuvable." };
+    await prisma.superAdmin.update({ where: { id }, data: { isActive: activate } });
+    if (!activate) {
+      await prisma.superAdminSession.updateMany({
+        where: { superAdminId: id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function changeSuperAdminPasswordAction(currentPassword: string, newPassword: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (!newPassword || newPassword.length < 8) return { ok: false, error: "Nouveau mot de passe : 8 caractères minimum." };
+  try {
+    const admin = await prisma.superAdmin.findUnique({ where: { id: ctx.admin.id } });
+    if (!admin || !(await bcrypt.compare(currentPassword, admin.passwordHash))) {
+      return { ok: false, error: "Mot de passe actuel incorrect." };
+    }
+    await prisma.superAdmin.update({
+      where: { id: admin.id },
+      data: { passwordHash: await bcrypt.hash(newPassword, 10), passwordChangedAt: new Date() },
+    });
+    // Révoque les autres sessions, on conserve la session courante.
+    await prisma.superAdminSession.updateMany({
+      where: { superAdminId: admin.id, revokedAt: null, id: { not: ctx.sessionId } },
+      data: { revokedAt: new Date() },
+    });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function changeSuperAdminEmailAction(currentPassword: string, newEmail: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const email = newEmail.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Adresse email invalide." };
+  if (email === ctx.admin.email) return { ok: false, error: "Cet email est déjà votre identifiant de connexion." };
+  try {
+    const admin = await prisma.superAdmin.findUnique({ where: { id: ctx.admin.id } });
+    if (!admin || !(await bcrypt.compare(currentPassword, admin.passwordHash))) {
+      return { ok: false, error: "Mot de passe actuel incorrect." };
+    }
+    const taken = await prisma.superAdmin.findUnique({ where: { email }, select: { id: true } });
+    if (taken) return { ok: false, error: "Cet email est déjà utilisé par un autre compte superadmin." };
+    await prisma.superAdmin.update({ where: { id: admin.id }, data: { email } });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Sessions superadmin ─────────────────────────────────────────────────────
+
+export async function revokeSuperAdminSessionAction(sessionId: string): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    await prisma.superAdminSession.updateMany({
+      where: { id: sessionId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function revokeOtherSuperAdminSessionsAction(): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  try {
+    await prisma.superAdminSession.updateMany({
+      where: { superAdminId: ctx.admin.id, revokedAt: null, id: { not: ctx.sessionId } },
+      data: { revokedAt: new Date() },
+    });
+    revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}

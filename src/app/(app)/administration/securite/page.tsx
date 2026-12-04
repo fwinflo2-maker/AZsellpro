@@ -1,0 +1,70 @@
+import { connection } from "next/server";
+import { redirect } from "next/navigation";
+import { getSessionContext } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
+import { getSettings } from "@/lib/settings";
+import { AdminTabs } from "../admin-tabs";
+import { SecuriteAdminClient } from "./securite-admin-client";
+
+export const instant = false;
+
+export default async function AdminSecuritePage() {
+  await connection();
+  const ctx = await getSessionContext();
+  if (!ctx) redirect("/connexion");
+  if (!ctx.can("administration", "view")) redirect("/dashboard");
+
+  const companyId = ctx.companyId!;
+  const [roles, settings, sessions] = await Promise.all([
+    prisma.role.findMany({
+      where: { OR: [{ companyId }, { companyId: null }] },
+      select: { id: true, name: true, scope: true, isSystem: true, requiresTwoFactor: true, _count: { select: { users: true } } },
+      orderBy: { name: "asc" },
+    }),
+    getSettings(companyId, "security."),
+    prisma.userSession.findMany({
+      where: { user: { companyId }, revokedAt: null },
+      orderBy: { lastSeenAt: "desc" },
+      take: 60,
+      include: { user: { select: { id: true, name: true, email: true } } },
+    }),
+  ]);
+
+  const get = (k: string) => settings.get(`security.${k}`)?.value;
+  const complexity = typeof get("passwordComplexity") === "string" ? String(get("passwordComplexity")).split(",").filter(Boolean) : ["upper", "lower", "digit"];
+
+  return (
+    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <AdminTabs />
+      <header className="page-head">
+        <div>
+          <span className="eyebrow">Administration · sécurité</span>
+          <h1>Sécurité &amp; accès</h1>
+          <p>Politique de mots de passe, sessions et double authentification obligatoire par profil.</p>
+        </div>
+      </header>
+      <SecuriteAdminClient
+        canEdit={ctx.can("administration", "edit")}
+        policy={{
+          passwordMinLength: Number(get("passwordMinLength") ?? 8),
+          complexity,
+          passwordMaxAgeDays: Number(get("passwordMaxAgeDays") ?? 0),
+          passwordHistoryCount: Number(get("passwordHistoryCount") ?? 3),
+          sessionIdleMinutes: Number(get("sessionIdleMinutes") ?? 240),
+        }}
+        roles={roles.map((r) => ({
+          id: r.id, name: r.name, scope: r.scope, isSystem: r.isSystem,
+          requiresTwoFactor: r.requiresTwoFactor, users: r._count.users,
+        }))}
+        sessions={sessions.map((s) => ({
+          id: s.id,
+          userId: s.user.id,
+          user: `${s.user.name} (${s.user.email})`,
+          ip: s.ip ?? "—",
+          userAgent: s.userAgent ?? "Appareil inconnu",
+          lastSeenAt: s.lastSeenAt.toISOString().slice(0, 16).replace("T", " "),
+        }))}
+      />
+    </div>
+  );
+}

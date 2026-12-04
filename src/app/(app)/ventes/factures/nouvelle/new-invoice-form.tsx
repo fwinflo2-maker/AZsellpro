@@ -1,0 +1,818 @@
+"use client";
+
+import { useMemo, useState, useTransition, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
+import {
+  Barcode,
+  CheckCircle2,
+  ChevronDown,
+  FileText,
+  Landmark,
+  Printer,
+  Save,
+  Search,
+  Trash2,
+  Truck,
+} from "lucide-react";
+import { createSalesDocAction, createValidatedInvoiceAction, type SalesDocPayload } from "../../actions";
+import { Spinner } from "@/components/spinner";
+import type { SalesLineInput } from "@/lib/sales";
+import { amount, dateFr } from "@/lib/format";
+
+const VAT = 18;
+
+const PAYMENT_METHODS = [
+  { value: "cash", label: "Espèces" },
+  { value: "bank", label: "Virement bancaire" },
+  { value: "mobile_money", label: "Mobile Money" },
+  { value: "check", label: "Chèque" },
+] as const;
+
+const STATUS_PILL: Record<string, string> = {
+  PAID: "green",
+  PARTIALLY_PAID: "blue",
+  VALIDATED: "teal",
+  DRAFT: "gray",
+  CANCELLED: "red",
+};
+
+interface CustomerInfo {
+  id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  creditLimit: number;
+  paymentTermsDays: number;
+}
+
+interface ItemInfo {
+  id: string;
+  sku: string;
+  barcode: string | null;
+  name: string;
+  type: string;
+  salePrice: number;
+}
+
+interface AgencyInfo {
+  id: string;
+  name: string;
+  code: string;
+}
+
+interface DocLineInfo {
+  itemId: string | null;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+}
+
+interface SalesDocInfo {
+  id: string;
+  reference: string;
+  type: string;
+  typeLabel: string;
+  status: string;
+  statusLabel: string;
+  issueDate: string;
+  total: number;
+  customerId: string;
+  billed: boolean;
+  lines: DocLineInfo[];
+}
+
+interface Line {
+  key: number;
+  itemId: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  discount: number;
+}
+
+const inputStyle: CSSProperties = {
+  width: "100%",
+  padding: "8px 10px",
+  borderRadius: 8,
+  border: "1px solid var(--line)",
+  background: "var(--surface)",
+  font: "inherit",
+  fontSize: 13,
+  color: "var(--ink)",
+};
+
+function addDays(iso: string, days: number): string {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function NewInvoiceForm(props: {
+  customers: CustomerInfo[];
+  items: ItemInfo[];
+  agencies: AgencyInfo[];
+  defaultAgencyId: string;
+  canChooseAgency: boolean;
+  canValidate: boolean;
+  nextReference: string;
+  today: string;
+  creditUsed: Record<string, number>;
+  stock: Record<string, Record<string, number>>;
+  documents: SalesDocInfo[];
+}) {
+  const router = useRouter();
+  const [pendingAction, setPendingAction] = useState<"save" | "validate" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [customerId, setCustomerId] = useState(props.customers[0]?.id ?? "");
+  const [customerQuery, setCustomerQuery] = useState("");
+  const [customerOpen, setCustomerOpen] = useState(false);
+  const [agencyId, setAgencyId] = useState(props.defaultAgencyId);
+  const [issueDate, setIssueDate] = useState(props.today);
+  const [dueDate, setDueDate] = useState(addDays(props.today, props.customers[0]?.paymentTermsDays ?? 30));
+  const [dueDateTouched, setDueDateTouched] = useState(false);
+  const [paymentMethod, setPaymentMethod] = useState<string>("bank");
+
+  const [lines, setLines] = useState<Line[]>([
+    { key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 },
+  ]);
+  const [scanCode, setScanCode] = useState("");
+  const [scanMsg, setScanMsg] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+  const nextKey = useMemo(() => Math.max(0, ...lines.map((l) => l.key)) + 1, [lines]);
+
+  const customer = props.customers.find((c) => c.id === customerId) ?? null;
+
+  const customerDocs = useMemo(
+    () => props.documents.filter((d) => d.customerId === customerId),
+    [props.documents, customerId],
+  );
+  const history = useMemo(
+    () => customerDocs.filter((d) => d.type === "INVOICE").slice(0, 6),
+    [customerDocs],
+  );
+  const linkedDocs = useMemo(
+    () =>
+      customerDocs
+        .filter((d) => d.type !== "INVOICE" && d.type !== "CREDIT_NOTE")
+        .slice(0, 8),
+    [customerDocs],
+  );
+
+  const totals = useMemo(() => {
+    let brut = 0;
+    let remise = 0;
+    let ht = 0;
+    let tax = 0;
+    for (const l of lines) {
+      const base = l.quantity * l.unitPrice;
+      const lineRemise = (base * (l.discount || 0)) / 100;
+      const lineHt = base - lineRemise;
+      brut += base;
+      remise += lineRemise;
+      ht += lineHt;
+      tax += (lineHt * VAT) / 100;
+    }
+    return { brut, remise, ht, tax, total: ht + tax };
+  }, [lines]);
+
+  const creditLimit = customer?.creditLimit ?? 0;
+  const creditUsedAmt = props.creditUsed[customerId] ?? 0;
+  const creditProjected = creditUsedAmt + totals.total;
+  const creditExceeded = creditLimit > 0 && creditProjected > creditLimit + 0.005;
+  const creditRatio = creditLimit > 0 ? Math.min(1, creditUsedAmt / creditLimit) : 0;
+  const creditAfterRatio = creditLimit > 0 ? Math.min(1, creditProjected / creditLimit) : 0;
+
+  const agencyStock = agencyId ? (props.stock[agencyId] ?? {}) : {};
+
+  function selectCustomer(id: string) {
+    setCustomerId(id);
+    setCustomerQuery("");
+    setCustomerOpen(false);
+    const c = props.customers.find((x) => x.id === id);
+    if (c && !dueDateTouched) {
+      setDueDate(addDays(issueDate, c.paymentTermsDays));
+    }
+  }
+
+  function updateLine(key: number, patch: Partial<Line>) {
+    setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  }
+
+  function pickItem(key: number, itemId: string) {
+    const item = props.items.find((i) => i.id === itemId);
+    updateLine(key, {
+      itemId,
+      description: item?.name ?? "",
+      unitPrice: item?.salePrice ?? 0,
+    });
+  }
+
+  function addLine(item?: ItemInfo) {
+    setLines((ls) => [
+      ...ls,
+      {
+        key: nextKey,
+        itemId: item?.id ?? "",
+        description: item?.name ?? "",
+        quantity: 1,
+        unitPrice: item?.salePrice ?? 0,
+        discount: 0,
+      },
+    ]);
+  }
+
+  function scanSubmit() {
+    const code = scanCode.trim();
+    if (!code) return;
+    const item = props.items.find(
+      (i) => i.barcode === code || i.sku.toLowerCase() === code.toLowerCase(),
+    );
+    if (item) {
+      addLine(item);
+      setScanMsg(`${item.sku} — ${item.name} ajouté.`);
+    } else {
+      setScanMsg(`Aucun article pour le code « ${code} ».`);
+    }
+    setScanCode("");
+  }
+
+  function importDelivery(doc: SalesDocInfo) {
+    setCustomerId(doc.customerId);
+    setLines(
+      doc.lines.map((l, idx) => ({
+        key: idx + 1,
+        itemId: l.itemId ?? "",
+        description: l.description,
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discount: l.discount,
+      })),
+    );
+    setNotice(`Lignes importées depuis ${doc.reference}.`);
+  }
+
+  function buildPayload(): SalesDocPayload | null {
+    const payload = lines
+      .filter((l) => l.description.trim() && l.quantity > 0)
+      .map((l) => ({
+        itemId: l.itemId || null,
+        description: l.description.trim(),
+        quantity: l.quantity,
+        unitPrice: l.unitPrice,
+        discount: l.discount || 0,
+      }));
+    if (!customerId) {
+      setError("Sélectionnez un client.");
+      return null;
+    }
+    if (!payload.length) {
+      setError("Ajoutez au moins une ligne valide.");
+      return null;
+    }
+    return {
+      customerId,
+      agencyId,
+      issueDate,
+      dueDate: dueDate || undefined,
+      paymentMethod,
+      lines: payload as SalesLineInput[],
+    };
+  }
+
+  function submit(mode: "save" | "validate") {
+    setError(null);
+    setNotice(null);
+    const payload = buildPayload();
+    if (!payload) return;
+    if (mode === "validate" && creditExceeded) {
+      setError("Plafond de crédit dépassé : la validation est bloquée.");
+      return;
+    }
+    setPendingAction(mode);
+    startTransition(async () => {
+      const res =
+        mode === "validate"
+          ? await createValidatedInvoiceAction(payload)
+          : await createSalesDocAction({ ...payload, type: "INVOICE" });
+      setPendingAction(null);
+      if (res.ok) {
+        router.push("/ventes");
+      } else {
+        setError(res.error ?? "Erreur inconnue.");
+      }
+    });
+  }
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerQuery.trim().toLowerCase();
+    const list = q
+      ? props.customers.filter(
+          (c) =>
+            c.name.toLowerCase().includes(q) ||
+            c.code.toLowerCase().includes(q) ||
+            (c.phone ?? "").includes(q),
+        )
+      : props.customers;
+    return list.slice(0, 8);
+  }, [props.customers, customerQuery]);
+
+  const pending = pendingAction !== null;
+
+  return (
+    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* ─── En-tête ─────────────────────────────────────────── */}
+      <header className="page-head">
+        <div>
+          <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: "var(--muted)" }}>
+            <a href="/ventes" style={{ color: "inherit" }}>Ventes</a>
+            <span>/</span>
+            <a href="/ventes" style={{ color: "inherit" }}>Factures</a>
+            <span>/</span>
+            <b style={{ color: "var(--ink)" }}>Nouvelle facture</b>
+          </nav>
+          <h1 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            Nouvelle facture
+            <span className="pill gray"><i />Brouillon</span>
+          </h1>
+          <p>
+            Facture {props.nextReference} — saisie en cours. La validation débitera le stock,
+            contrôlera le plafond de crédit et générera l&apos;écriture comptable VE.
+          </p>
+        </div>
+        <div className="head-actions">
+          <button className="btn btn-secondary" onClick={() => window.print()}>
+            <Printer size={14} /> Aperçu PDF
+          </button>
+          <button
+            className="btn btn-secondary"
+            disabled={pending}
+            onClick={() => submit("save")}
+          >
+            {pendingAction === "save" ? <Spinner size={14} /> : <Save size={14} />} {pendingAction === "save" ? "Enregistrement…" : "Enregistrer"}
+          </button>
+          <button
+            className="btn btn-primary"
+            disabled={pending || !props.canValidate || creditExceeded}
+            title={!props.canValidate ? "Permission « valider » requise" : creditExceeded ? "Plafond de crédit dépassé" : undefined}
+            onClick={() => submit("validate")}
+          >
+            {pendingAction === "validate" ? <Spinner size={14} /> : <CheckCircle2 size={14} />} {pendingAction === "validate" ? "Validation…" : "Valider et comptabiliser"}
+          </button>
+        </div>
+      </header>
+
+      {error && <p className="form-error">{error}</p>}
+      {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
+
+      <div
+        className="grid"
+        style={{
+          gridTemplateColumns: "minmax(0, 1fr) 340px",
+          alignItems: "start",
+          gap: 20,
+        }}
+      >
+        {/* ─── Colonne principale ────────────────────────────── */}
+        <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Entête de facture</h2>
+                <p>Client, dates, agence et mode de paiement.</p>
+              </div>
+            </header>
+            <div className="card-body">
+              <div className="form-grid-2">
+                <label className="field" style={{ position: "relative" }}>
+                  <span>Client</span>
+                  <div style={{ position: "relative" }}>
+                    <Search
+                      size={14}
+                      style={{ position: "absolute", left: 10, top: "50%", transform: "translateY(-50%)", color: "var(--faint)", pointerEvents: "none" }}
+                    />
+                    <input
+                      style={{ ...inputStyle, paddingLeft: 30 }}
+                      placeholder="Rechercher un client…"
+                      value={customerOpen ? customerQuery : customer ? `${customer.code} — ${customer.name}` : ""}
+                      onFocus={() => {
+                        setCustomerOpen(true);
+                        setCustomerQuery("");
+                      }}
+                      onChange={(e) => {
+                        setCustomerQuery(e.target.value);
+                        setCustomerOpen(true);
+                      }}
+                      onBlur={() => setTimeout(() => setCustomerOpen(false), 150)}
+                    />
+                    <ChevronDown
+                      size={14}
+                      style={{ position: "absolute", right: 10, top: "50%", transform: "translateY(-50%)", color: "var(--faint)", pointerEvents: "none" }}
+                    />
+                  </div>
+                  {customerOpen && (
+                    <div
+                      style={{
+                        position: "absolute",
+                        zIndex: 30,
+                        top: "calc(100% + 4px)",
+                        left: 0,
+                        right: 0,
+                        background: "var(--surface)",
+                        border: "1px solid var(--line)",
+                        borderRadius: 10,
+                        boxShadow: "0 12px 32px rgb(15 30 70 / 12%)",
+                        maxHeight: 260,
+                        overflowY: "auto",
+                      }}
+                    >
+                      {filteredCustomers.map((c) => (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            selectCustomer(c.id);
+                          }}
+                          style={{
+                            display: "flex",
+                            width: "100%",
+                            flexDirection: "column",
+                            gap: 1,
+                            padding: "8px 12px",
+                            border: 0,
+                            background: c.id === customerId ? "var(--accent-soft, #eef2ff)" : "transparent",
+                            textAlign: "left",
+                            font: "inherit",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <b style={{ fontSize: 12.5, color: "var(--ink)" }}>{c.code} — {c.name}</b>
+                          <small style={{ fontSize: 10.5, color: "var(--muted)" }}>
+                            {c.phone ?? c.email ?? ""}
+                            {c.creditLimit > 0 ? ` · Plafond ${amount(c.creditLimit)} F` : ""}
+                          </small>
+                        </button>
+                      ))}
+                      {filteredCustomers.length === 0 && (
+                        <p style={{ padding: 12, margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                          Aucun client ne correspond à « {customerQuery} ».
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </label>
+
+                <label className="field">
+                  <span>Numéro de facture</span>
+                  <input style={{ ...inputStyle, background: "var(--surface-3, #f4f6fb)", color: "var(--muted)" }} value={props.nextReference} readOnly />
+                  <small style={{ color: "var(--faint)", fontSize: 10.5 }}>Attribué automatiquement à l&apos;enregistrement.</small>
+                </label>
+
+                <label className="field">
+                  <span>Date de facture</span>
+                  <input style={inputStyle} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+                </label>
+
+                <label className="field">
+                  <span>Date d&apos;échéance</span>
+                  <input
+                    style={inputStyle}
+                    type="date"
+                    value={dueDate}
+                    onChange={(e) => {
+                      setDueDate(e.target.value);
+                      setDueDateTouched(true);
+                    }}
+                  />
+                </label>
+
+                {props.canChooseAgency && (
+                  <label className="field">
+                    <span>Agence</span>
+                    <select style={inputStyle} value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
+                      {props.agencies.map((a) => (
+                        <option key={a.id} value={a.id}>{a.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                <label className="field">
+                  <span>Mode de paiement</span>
+                  <select style={inputStyle} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m.value} value={m.value}>{m.label}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* ─── Plafond de crédit ─────────────────────── */}
+              {customer && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: "12px 14px",
+                    borderRadius: 10,
+                    border: `1px solid ${creditExceeded ? "var(--red, #e5484d)" : "var(--line)"}`,
+                    background: creditExceeded ? "var(--red-soft, #fdecec)" : "var(--surface-3, #f4f6fb)",
+                  }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
+                    <b style={{ fontSize: 12.5 }}>Plafond de crédit — {customer.name}</b>
+                    <span style={{ fontSize: 11.5, color: "var(--muted)" }}>
+                      {creditLimit > 0 ? (
+                        <>
+                          Utilisé <b className="num">{amount(creditUsedAmt)}</b> /{" "}
+                          <b className="num">{amount(creditLimit)}</b> FCFA — après facture :{" "}
+                          <b className="num" style={{ color: creditExceeded ? "var(--red, #e5484d)" : "var(--ink)" }}>
+                            {amount(creditProjected)}
+                          </b>
+                        </>
+                      ) : (
+                        "Aucun plafond de crédit défini pour ce client."
+                      )}
+                    </span>
+                  </div>
+                  {creditLimit > 0 && (
+                    <>
+                      <div className="meter" style={{ marginTop: 8 }}>
+                        <i
+                          style={{
+                            width: `${creditAfterRatio * 100}%`,
+                            background: creditExceeded
+                              ? "linear-gradient(90deg, #e5484d, #f08a8d)"
+                              : undefined,
+                          }}
+                        />
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", marginTop: 5, fontSize: 10.5, color: "var(--faint)" }}>
+                        <span>Consommé : {Math.round(creditRatio * 100)} %</span>
+                        <span>Projection avec cette facture : {Math.round(creditAfterRatio * 100)} %</span>
+                      </div>
+                      {creditExceeded && (
+                        <p style={{ margin: "8px 0 0", fontSize: 11.5, color: "var(--red, #e5484d)", fontWeight: 600 }}>
+                          Plafond dépassé de {amount(creditProjected - creditLimit)} FCFA — la validation est bloquée.
+                          Enregistrez le brouillon ou réduisez le montant.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* ─── Lignes de facture ────────────────────────── */}
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Lignes de facture</h2>
+                <p>Articles du catalogue ou lignes libres. Disponibilité calculée sur l&apos;agence sélectionnée.</p>
+              </div>
+              <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                <Barcode size={15} style={{ color: "var(--faint)" }} />
+                <input
+                  style={{ ...inputStyle, width: 220 }}
+                  placeholder="Scanner / saisir un code-barres…"
+                  value={scanCode}
+                  onChange={(e) => setScanCode(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      scanSubmit();
+                    }
+                  }}
+                />
+              </div>
+            </header>
+            <div className="card-body" style={{ paddingTop: 0 }}>
+              {scanMsg && (
+                <p style={{ margin: "0 0 10px", fontSize: 11.5, color: "var(--muted)" }}>{scanMsg}</p>
+              )}
+              <div className="table-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th style={{ width: "32%" }}>Article / désignation</th>
+                      <th className="num" style={{ width: 80 }}>Qté</th>
+                      <th className="num" style={{ width: 120 }}>P.U. HT</th>
+                      <th className="num" style={{ width: 80 }}>Rem. %</th>
+                      <th className="num" style={{ width: 120 }}>Total HT</th>
+                      <th className="num" style={{ width: 90 }}>Dispo</th>
+                      <th style={{ width: 36 }} />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {lines.map((l) => {
+                      const lineHt = l.quantity * l.unitPrice * (1 - (l.discount || 0) / 100);
+                      const item = props.items.find((i) => i.id === l.itemId);
+                      const dispo = l.itemId ? (agencyStock[l.itemId] ?? null) : null;
+                      const overStock = dispo !== null && item?.type === "PRODUCT" && l.quantity > dispo;
+                      return (
+                        <tr key={l.key}>
+                          <td>
+                            <select style={inputStyle} value={l.itemId} onChange={(e) => pickItem(l.key, e.target.value)}>
+                              <option value="">— Article du catalogue —</option>
+                              {props.items.map((i) => (
+                                <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>
+                              ))}
+                            </select>
+                            <input
+                              style={{ ...inputStyle, marginTop: 6 }}
+                              placeholder="Désignation libre…"
+                              value={l.description}
+                              onChange={(e) => updateLine(l.key, { description: e.target.value })}
+                            />
+                          </td>
+                          <td>
+                            <input style={inputStyle} type="number" min={0} step="any" value={l.quantity}
+                              onChange={(e) => updateLine(l.key, { quantity: Number(e.target.value) })} />
+                          </td>
+                          <td>
+                            <input style={inputStyle} type="number" min={0} step="any" value={l.unitPrice}
+                              onChange={(e) => updateLine(l.key, { unitPrice: Number(e.target.value) })} />
+                          </td>
+                          <td>
+                            <input style={inputStyle} type="number" min={0} max={100} step="any" value={l.discount}
+                              onChange={(e) => updateLine(l.key, { discount: Number(e.target.value) })} />
+                          </td>
+                          <td className="num cell-strong">{amount(lineHt)}</td>
+                          <td className="num" style={{ color: overStock ? "var(--red, #e5484d)" : "var(--muted)", fontWeight: overStock ? 700 : 400 }}>
+                            {dispo === null ? "—" : item?.type === "SERVICE" ? "illimité" : amount(dispo)}
+                          </td>
+                          <td>
+                            <button
+                              className="icon-btn"
+                              disabled={lines.length === 1}
+                              onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                              aria-label="Supprimer la ligne"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <button className="btn btn-secondary btn-sm" style={{ marginTop: 10 }} onClick={() => addLine()}>
+                Ajouter une ligne
+              </button>
+            </div>
+          </section>
+        </div>
+
+        {/* ─── Colonne latérale ──────────────────────────────── */}
+        <aside style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Total</h2>
+                <p>Calculé en direct — TVA {VAT} %.</p>
+              </div>
+            </header>
+            <div className="card-body">
+              <div className="totals-box">
+                <div><span>Total brut HT</span><b className="num">{amount(totals.brut)} FCFA</b></div>
+                <div><span>Remises</span><b className="num">− {amount(totals.remise)} FCFA</b></div>
+                <div><span>Sous-total HT</span><b className="num">{amount(totals.ht)} FCFA</b></div>
+                <div><span>TVA {VAT} %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
+                <div className="grand"><span>Total TTC</span><b className="num">{amount(totals.total)} FCFA</b></div>
+              </div>
+            </div>
+          </section>
+
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Écriture générée automatiquement</h2>
+                <p>Journal VE — comptabilisée à la validation.</p>
+              </div>
+              <Landmark size={16} style={{ color: "var(--faint)" }} />
+            </header>
+            <div className="card-body">
+              <table className="tbl">
+                <thead>
+                  <tr><th>Compte</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td className="cell-strong num">411</td>
+                    <td>Clients</td>
+                    <td className="num cell-strong">{amount(totals.total)}</td>
+                    <td className="num">—</td>
+                  </tr>
+                  <tr>
+                    <td className="cell-strong num">701</td>
+                    <td>Ventes de marchandises</td>
+                    <td className="num">—</td>
+                    <td className="num">{amount(totals.ht)}</td>
+                  </tr>
+                  {totals.tax > 0 && (
+                    <tr>
+                      <td className="cell-strong num">444</td>
+                      <td>TVA facturée</td>
+                      <td className="num">—</td>
+                      <td className="num">{amount(totals.tax)}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              <p style={{ margin: "10px 0 0", fontSize: 10.5, color: "var(--faint)" }}>
+                411 {props.nextReference} — {customer?.name ?? "client"} · analytique agence
+              </p>
+            </div>
+          </section>
+
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Historique du client</h2>
+                <p>Dernières factures.</p>
+              </div>
+              <FileText size={16} style={{ color: "var(--faint)" }} />
+            </header>
+            <div className="card-body">
+              {history.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                  Aucune facture pour ce client.
+                </p>
+              ) : (
+                <table className="tbl">
+                  <tbody>
+                    {history.map((d) => (
+                      <tr key={d.id}>
+                        <td>
+                          <b className="num" style={{ fontSize: 12 }}>{d.reference}</b>
+                          <br />
+                          <small className="cell-muted">{dateFr(d.issueDate)}</small>
+                        </td>
+                        <td className="num" style={{ textAlign: "right" }}>{amount(d.total)}</td>
+                        <td style={{ textAlign: "right" }}>
+                          <span className={`pill ${STATUS_PILL[d.status] ?? "gray"}`}><i />{d.statusLabel}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+
+          <section className="card">
+            <header className="card-head">
+              <div>
+                <h2>Documents liés</h2>
+                <p>Devis, commandes et livraisons du client.</p>
+              </div>
+              <Truck size={16} style={{ color: "var(--faint)" }} />
+            </header>
+            <div className="card-body">
+              {linkedDocs.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12, color: "var(--muted)" }}>
+                  Aucun document lié pour ce client.
+                </p>
+              ) : (
+                <table className="tbl">
+                  <tbody>
+                    {linkedDocs.map((d) => (
+                      <tr key={d.id}>
+                        <td>
+                          <span className="pill gray"><i />{d.typeLabel}</span>{" "}
+                          <b className="num" style={{ fontSize: 12 }}>{d.reference}</b>
+                          <br />
+                          <small className="cell-muted">{dateFr(d.issueDate)} · {amount(d.total)} F</small>
+                        </td>
+                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                          <span className={`pill ${STATUS_PILL[d.status] ?? "gray"}`}><i />{d.statusLabel}</span>
+                          {d.type === "DELIVERY" && d.status === "VALIDATED" && !d.billed && (
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              style={{ marginTop: 6 }}
+                              onClick={() => importDelivery(d)}
+                            >
+                              Importer
+                            </button>
+                          )}
+                          {d.billed && (
+                            <small className="cell-muted" style={{ display: "block", marginTop: 4 }}>Facturée</small>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        </aside>
+      </div>
+    </div>
+  );
+}

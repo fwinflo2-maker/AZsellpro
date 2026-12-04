@@ -1,0 +1,179 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { Download, Pencil, Plus, X } from "lucide-react";
+import { importOhadaAction, saveAccountAction, saveDefaultAccountAction } from "../actions";
+import { Spinner } from "@/components/spinner";
+
+interface AccountRow { id: string; code: string; label: string; class: number; parentId: string | null }
+interface DefaultKey { key: string; label: string; example: string }
+
+const input = { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 13, color: "var(--ink)" };
+const CLASSES = ["", "Capitaux", "Immobilisations", "Stocks", "Tiers", "Trésorerie", "Charges", "Produits", "H.A.O.", "Engagements"];
+
+export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys, canEdit }: {
+  accounts: AccountRow[]; defaultAccounts: Record<string, string>; defaultAccountKeys: DefaultKey[]; canEdit: boolean;
+}) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const [showForm, setShowForm] = useState(false);
+  const [editing, setEditing] = useState<AccountRow | null>(null);
+  const [search, setSearch] = useState("");
+  const [form, setForm] = useState({ code: "", label: "", class: "6", parentId: "" });
+  const [defEdit, setDefEdit] = useState<string | null>(null);
+  const [defValue, setDefValue] = useState("");
+
+  const filtered = accounts.filter((a) =>
+    !search || a.code.includes(search) || a.label.toLowerCase().includes(search.toLowerCase()),
+  );
+
+  function submitAccount(e: React.FormEvent) {
+    e.preventDefault(); setError(null);
+    startTransition(async () => {
+      const res = await saveAccountAction({
+        id: editing?.id, code: form.code, label: form.label,
+        class: Number(form.class), parentId: form.parentId || null,
+      });
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { setShowForm(false); setNotice(res.message ?? "OK."); router.refresh(); }
+    });
+  }
+
+  function runOhada() {
+    if (!window.confirm("Importer la nomenclature OHADA standard ? Les comptes existants ne sont pas écrasés.")) return;
+    setError(null); setNotice(null);
+    startTransition(async () => {
+      const res = await importOhadaAction();
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { setNotice(res.message ?? "OK."); router.refresh(); }
+    });
+  }
+
+  function saveDefault(key: string) {
+    setError(null);
+    startTransition(async () => {
+      const res = await saveDefaultAccountAction(key, defValue);
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { setDefEdit(null); setNotice(res.message ?? "OK."); router.refresh(); }
+    });
+  }
+
+  const parentLabel = (id: string | null) => {
+    if (!id) return "";
+    const p = accounts.find((a) => a.id === id);
+    return p ? `${p.code} — ${p.label}` : "";
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {error && <p className="form-error">{error}</p>}
+      {notice && <p style={{ color: "var(--green)", fontSize: 12.5, fontWeight: 600 }}>{notice}</p>}
+
+      {/* Comptes par défaut */}
+      <section className="card">
+        <header className="card-head">
+          <div><h2>Comptes par défaut des écritures automatiques</h2><p>Utilisés par les moteurs ventes, achats, caisse et stock.</p></div>
+        </header>
+        <div className="table-wrap">
+          <table className="tbl">
+            <thead><tr><th>Usage</th><th>Compte configuré</th><th /></tr></thead>
+            <tbody>
+              {defaultAccountKeys.map((k) => {
+                const val = defaultAccounts[k.key] ?? "";
+                return (
+                  <tr key={k.key}>
+                    <td className="cell-strong" style={{ fontSize: 12.5 }}>{k.label}</td>
+                    <td>
+                      {defEdit === k.key ? (
+                        <input style={{ ...input, width: 140 }} value={defValue} onChange={(e) => setDefValue(e.target.value)} placeholder={k.example} autoFocus />
+                      ) : (
+                        <span className="num">{val ? `${val} — ${accounts.find((a) => a.code === val)?.label ?? "?"}` : <span className="cell-muted">défaut ({k.example})</span>}</span>
+                      )}
+                    </td>
+                    <td style={{ textAlign: "right" }}>
+                      {canEdit && (defEdit === k.key ? (
+                        <>
+                          <button className="btn btn-primary btn-sm" onClick={() => saveDefault(k.key)} disabled={pending}>{pending ? <Spinner size={12} /> : "OK"}</button>
+                          <button className="btn btn-secondary btn-sm" style={{ marginLeft: 6 }} onClick={() => setDefEdit(null)}>Annuler</button>
+                        </>
+                      ) : (
+                        <button className="icon-btn" title="Modifier" onClick={() => { setDefEdit(k.key); setDefValue(val); }}><Pencil size={14} /></button>
+                      ))}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Plan comptable */}
+      <section className="card">
+        <header className="card-head">
+          <div><h2>Plan comptable OHADA</h2><p>{accounts.length} compte(s) actif(s).</p></div>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input style={{ ...input, width: 220 }} placeholder="Rechercher (code ou libellé)…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {canEdit && <button className="btn btn-secondary btn-sm" onClick={runOhada} disabled={pending}>{pending ? <Spinner size={13} /> : <Download size={13} />} Import OHADA</button>}
+            {canEdit && <button className="btn btn-primary btn-sm" onClick={() => { setEditing(null); setForm({ code: "", label: "", class: "6", parentId: "" }); setShowForm(true); }}><Plus size={13} /> Compte</button>}
+          </div>
+        </header>
+        <div className="table-wrap" style={{ maxHeight: 480, overflow: "auto" }}>
+          <table className="tbl">
+            <thead><tr><th>Code</th><th>Libellé</th><th>Classe</th><th>Parent</th><th /></tr></thead>
+            <tbody>
+              {filtered.map((a) => (
+                <tr key={a.id}>
+                  <td className="cell-strong num">{a.code}</td>
+                  <td>{a.label}</td>
+                  <td className="cell-muted">{a.class} — {CLASSES[a.class]}</td>
+                  <td className="cell-muted" style={{ fontSize: 11.5 }}>{parentLabel(a.parentId) || "—"}</td>
+                  <td style={{ textAlign: "right" }}>
+                    {canEdit && <button className="icon-btn" onClick={() => { setEditing(a); setForm({ code: a.code, label: a.label, class: String(a.class), parentId: a.parentId ?? "" }); setShowForm(true); }}><Pencil size={14} /></button>}
+                  </td>
+                </tr>
+              ))}
+              {filtered.length === 0 && (
+                <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun compte — lancez l&apos;import OHADA.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {showForm && (
+        <div className="modal-backdrop" onClick={() => setShowForm(false)}>
+          <div className="modal-card" style={{ maxWidth: 520 }} onClick={(e) => e.stopPropagation()}>
+            <header className="modal-head">
+              <div><h3>{editing ? `Compte ${editing.code}` : "Nouveau compte"}</h3><p>Subdivision du plan comptable.</p></div>
+              <button className="icon-btn" onClick={() => setShowForm(false)} aria-label="Fermer"><X size={16} /></button>
+            </header>
+            <form onSubmit={submitAccount} className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div className="form-grid-2">
+                <label className="field"><span>Code *</span><input style={input} value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} required disabled={!!editing} /></label>
+                <label className="field"><span>Classe *</span>
+                  <select style={input} value={form.class} onChange={(e) => setForm({ ...form, class: e.target.value })}>
+                    {CLASSES.map((c, i) => i > 0 && <option key={i} value={i}>{i} — {c}</option>)}
+                  </select></label>
+              </div>
+              <label className="field"><span>Libellé *</span><input style={input} value={form.label} onChange={(e) => setForm({ ...form, label: e.target.value })} required /></label>
+              <label className="field"><span>Compte parent</span>
+                <select style={input} value={form.parentId} onChange={(e) => setForm({ ...form, parentId: e.target.value })}>
+                  <option value="">— Aucun —</option>
+                  {accounts.filter((a) => a.id !== editing?.id).map((a) => <option key={a.id} value={a.id}>{a.code} — {a.label}</option>)}
+                </select></label>
+              {error && <p className="form-error">{error}</p>}
+              <footer className="modal-foot" style={{ padding: 0 }}>
+                <button type="button" className="btn btn-secondary" onClick={() => setShowForm(false)}>Annuler</button>
+                <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> …</> : "Enregistrer"}</button>
+              </footer>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

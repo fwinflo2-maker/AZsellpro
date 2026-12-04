@@ -1,0 +1,63 @@
+{
+  "boot": {
+    "consoleTitle": "CONSOLE DE DÉMARRAGE",
+    "readyTag": "SYSTÈME PRÊT",
+    "offlineMode": "MODE HORS LIGNE",
+    "onlineMode": "EN LIGNE",
+    "encrypted": "CHIFFREMENT ACTIF",
+    "syncing": "SYNCHRONISATION",
+    "skipHint": "ÉCHAP — passer l'intro",
+    "version": "v{version}",
+    "agency": "Agence : {agency}",
+    "steps": {
+      "kernel": "Démarrage du noyau",
+      "sqlite": "Ouverture de la base SQLite locale",
+      "migrations": "Application des migrations locales",
+      "session": "Chargement de la session et des permissions",
+      "api": "Vérification de la connexion à l'API",
+      "sync": "État de synchronisation avec la base de données distante",
+      "plan": "Chargement du plan comptable SYSCOHADA et des paramètres de l'agence",
+      "ready": "Interface prête"
+    },
+    "status": {
+      "running": "EN COURS",
+      "ok": "OK",
+      "warning": "ATTENTION",
+      "error": "ERREUR"
+    },
+    "details": {
+      "kernelOk": "noyau v2.4.1 · 8 modules natifs chargés",
+      "sqliteOk": "base locale ouverte · {tables} tables · intégrité vérifiée",
+      "migrationsOk": "{count} migrations appliquées · schéma à jour",
+      "sessionOk": "session restaurée · {roles} rôle(s) · {perms} permissions",
+      "apiOk": "point d'accès joignable · latence {ms} ms · TLS 1.3",
+      "apiFail": "point d'accès injoignable · bascule hors ligne",
+      "syncOk": "serveur synchronisé · {pending} élément(s) en attente",
+      "syncOffline": "mode local · {pending} modification(s) en file d'attente",
+      "syncPartial": "synchronisation partielle · {pending} élément(s) en attente",
+      "planOk": "plan SYSCOHADA révisé · {accounts} comptes · paramètres agence chargés",
+      "readyOk": "interface principale débloquée",
+      "skip": "intro interrompue par l'utilisateur"
+    },
+    "error": {
+      "title": "ÉCHEC DU DÉMARRAGE",
+      "subtitle": "Une étape critique n'a pas pu aboutir.",
+      "criticalHint": "Étape critique en échec — l'application ne peut pas continuer en l'état.",
+      "retry": "RÉESSAYER",
+      "copy": "COPIER LE DIAGNOSTIC",
+      "copied": "DIAGNOSTIC COPIÉ",
+      "copyFailed": "Impossible de copier le diagnostic. Sélectionnez et copiez le texte ci-dessous.",
+      "close": "FERMER",
+      "diagTitle": "AZsellpro+ — diagnostic de démarrage",
+      "unknown": "Erreur inconnue"
+    },
+    "demo": {
+      "title": "APERÇU DU SPLASH — /dev/splash",
+      "replay": "Rejouer",
+      "online": "En ligne",
+      "offline": "Hors ligne",
+      "error": "Erreur",
+      "reducedMotion": "Mouvement réduit"
+    }
+  }
+}

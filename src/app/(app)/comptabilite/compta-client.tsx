@@ -1,0 +1,567 @@
+"use client";
+
+import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import {
+import { Spinner } from "@/components/spinner";
+  Download,
+  Landmark,
+  Lock,
+  Scale,
+  TrendingUp,
+} from "lucide-react";
+import { closeFiscalYearAction } from "./actions";
+import { ComptaNav } from "./compta-nav";
+import { amount, fcfa } from "@/lib/format";
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+interface BalanceRow {
+  code: string;
+  label: string;
+  class: number;
+  debit: number;
+  credit: number;
+  balance: number;
+}
+
+interface EntryRow {
+  id: string;
+  date: string;
+  journal: string;
+  journalLabel: string;
+  journalId: string;
+  reference: string | null;
+  label: string;
+  posted: boolean;
+  debit: number;
+  credit: number;
+}
+
+interface LivreRow {
+  id: string;
+  date: string;
+  journal: string;
+  reference: string | null;
+  label: string;
+  debit: number;
+  credit: number;
+}
+
+interface FluxRow {
+  code: string;
+  label: string;
+  debit: number;
+  credit: number;
+}
+
+const TABS = [
+  { key: "balance", label: "Balance générale" },
+  { key: "journaux", label: "Journaux" },
+  { key: "livre", label: "Grand livre" },
+  { key: "bilan", label: "Bilan" },
+  { key: "cr", label: "Compte de résultat" },
+  { key: "flux", label: "Flux de trésorerie" },
+] as const;
+
+type TabKey = (typeof TABS)[number]["key"];
+
+const CLASS_NAMES: Record<number, string> = {
+  1: "Capitaux",
+  2: "Immobilisations",
+  3: "Stocks",
+  4: "Tiers",
+  5: "Trésorerie",
+  6: "Charges",
+  7: "Produits",
+};
+
+export function ComptabiliteClient(props: {
+  fiscalYear: { id: string; label: string; status: string } | null;
+  balance: BalanceRow[];
+  entries: EntryRow[];
+  journals: { id: string; code: string; label: string }[];
+  accounts: { id: string; code: string; label: string; class: number }[];
+  livre: { account: { id: string; code: string; label: string; class: number } | null; rows: LivreRow[] } | null;
+  flux: FluxRow[];
+  agencies: { code: string; name: string }[];
+  agencyFilter: string;
+  journalFilter: string | null;
+  accountFilter: string | null;
+  query: string;
+  canClose: boolean;
+  canExport: boolean;
+}) {
+  const router = useRouter();
+  const [tab, setTab] = useState<TabKey>("balance");
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [showClose, setShowClose] = useState(false);
+  const [pending, startTransition] = useTransition();
+
+  const totalD = props.balance.reduce((s, a) => s + a.debit, 0);
+  const totalC = props.balance.reduce((s, a) => s + a.credit, 0);
+  const balanced = Math.abs(totalD - totalC) < 0.01;
+
+  // ─── Agrégats Bilan / CR / Flux ────────────────────────────────────────
+  const aggregates = useMemo(() => {
+    let actif = 0;
+    let passif = 0;
+    let produits = 0;
+    let charges = 0;
+    const byClass = new Map<number, { actif: number; passif: number }>();
+
+    for (const r of props.balance) {
+      const solde = r.balance; // débit − crédit
+      if (r.class >= 1 && r.class <= 5) {
+        if (solde > 0) actif += solde;
+        else passif += -solde;
+        const c = byClass.get(r.class) ?? { actif: 0, passif: 0 };
+        if (solde > 0) c.actif += solde;
+        else c.passif += -solde;
+        byClass.set(r.class, c);
+      } else if (r.class === 6) {
+        charges += solde; // solde débiteur = charge
+      } else if (r.class === 7) {
+        produits += -solde; // solde créditeur = produit
+      }
+    }
+    const resultat = produits - charges;
+    // Le résultat s'ajoute du côté passif s'il est positif, actif sinon.
+    const bilanActif = actif + (resultat < 0 ? -resultat : 0);
+    const bilanPassif = passif + (resultat > 0 ? resultat : 0);
+    return { actif, passif, bilanActif, bilanPassif, produits, charges, resultat, byClass };
+  }, [props.balance]);
+
+  const fluxTotals = useMemo(() => {
+    const encaissements = props.flux.reduce((s, f) => s + f.debit, 0);
+    const decaissements = props.flux.reduce((s, f) => s + f.credit, 0);
+    return { encaissements, decaissements, net: encaissements - decaissements };
+  }, [props.flux]);
+
+  // ─── Navigation filtres ───────────────────────────────────────────────
+  function nav(over: Record<string, string | null>) {
+    const p = new URLSearchParams(props.query);
+    for (const [k, v] of Object.entries(over)) {
+      if (v === null || v === "" || v === "ALL") p.delete(k);
+      else p.set(k, v);
+    }
+    const s = p.toString();
+    router.push(s ? `?${s}` : "/comptabilite");
+  }
+
+  function exportCsv() {
+    const header = "Compte;Libellé;Classe;Débit;Crédit;Solde";
+    const rows = props.balance.map(
+      (r) => `${r.code};${r.label};${r.class};${r.debit};${r.credit};${r.balance}`,
+    );
+    const csv = "\uFEFF" + [header, ...rows, `;TOTAL;;${totalD};${totalC};${totalD - totalC}`].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `balance-${props.fiscalYear?.label ?? "exercice"}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function closeYear() {
+    if (!props.fiscalYear) return;
+    setError(null);
+    setShowClose(false);
+    startTransition(async () => {
+      const res = await closeFiscalYearAction(props.fiscalYear!.id);
+      if (res.ok) {
+        setNotice(`Exercice ${props.fiscalYear!.label} clôturé.`);
+        router.refresh();
+      } else {
+        setError(res.error ?? "Erreur.");
+      }
+    });
+  }
+
+  const yearOpen = props.fiscalYear?.status === "OPEN";
+
+  return (
+    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* ─── En-tête ─────────────────────────────────────────── */}
+      <header className="page-head">
+        <div>
+          <span className="eyebrow">SYSCOHADA révisé</span>
+          <h1 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            Comptabilité
+            {props.fiscalYear && (
+              <span className={`pill ${yearOpen ? "green" : "gray"}`}><i />
+                Exercice {props.fiscalYear.label} — {yearOpen ? "Ouvert" : "Clôturé"}
+              </span>
+            )}
+          </h1>
+          <p>Journaux, grand livre, balance, bilan, compte de résultat et flux de trésorerie.</p>
+        </div>
+        <div className="head-actions">
+          <select
+            aria-label="Filtre analytique par agence"
+            value={props.agencyFilter}
+            onChange={(e) => nav({ agence: e.target.value === "ALL" ? null : e.target.value, compte: null })}
+            style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 12.5 }}
+          >
+            <option value="ALL">Toutes les agences</option>
+            {props.agencies.map((a) => (
+              <option key={a.code} value={a.code}>{a.code} — {a.name}</option>
+            ))}
+          </select>
+          {props.canExport && (
+            <button className="btn btn-secondary" onClick={exportCsv}>
+              <Download size={14} /> Exporter
+            </button>
+          )}
+          {yearOpen && props.canClose && (
+            <button className="btn btn-danger" onClick={() => setShowClose(true)}>
+              <Lock size={14} /> Clôturer l&apos;exercice
+            </button>
+          )}
+        </div>
+      </header>
+
+      {error && <p className="form-error">{error}</p>}
+      {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
+
+      <ComptaNav current="ecritures" />
+
+      {/* ─── Onglets ─────────────────────────────────────────── */}
+      <nav className="seg" aria-label="États comptables">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            onClick={() => setTab(t.key)}
+            className={tab === t.key ? "is-active" : undefined}
+            aria-pressed={tab === t.key}
+          >
+            {t.label}
+          </button>
+        ))}
+      </nav>
+
+      {/* ═══ Balance générale ═══ */}
+      {tab === "balance" && (
+        <section className="card">
+          <header className="card-head">
+            <div>
+              <h2>Balance générale</h2>
+              <p>{props.balance.length} compte(s) mouvementé(s) — analytique {props.agencyFilter === "ALL" ? "toutes agences" : props.agencyFilter}</p>
+            </div>
+            <span className={`pill ${balanced ? "green" : "red"}`}><i />{balanced ? "Balance équilibrée" : "Balance déséquilibrée"}</span>
+          </header>
+          <div className="table-wrap" style={{ maxHeight: 560, overflowY: "auto" }}>
+            <table className="tbl">
+              <thead>
+                <tr><th>Compte</th><th>Libellé</th><th>Classe</th><th className="num">Débit</th><th className="num">Crédit</th><th className="num">Solde</th></tr>
+              </thead>
+              <tbody>
+                {props.balance.map((a) => (
+                  <tr key={a.code}>
+                    <td className="cell-strong num">{a.code}</td>
+                    <td className="cell-muted" style={{ fontSize: 12 }}>{a.label}</td>
+                    <td className="cell-muted">{CLASS_NAMES[a.class] ?? `Classe ${a.class}`}</td>
+                    <td className="num">{a.debit ? amount(a.debit) : "—"}</td>
+                    <td className="num">{a.credit ? amount(a.credit) : "—"}</td>
+                    <td className="num cell-strong" style={{ color: a.balance >= 0 ? "var(--ink)" : "var(--red, #e5484d)" }}>
+                      {amount(a.balance)}
+                    </td>
+                  </tr>
+                ))}
+                {props.balance.length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture sur la période.</td></tr>
+                )}
+              </tbody>
+              {props.balance.length > 0 && (
+                <tfoot>
+                  <tr style={{ borderTop: "2px solid var(--line)", fontWeight: 700 }}>
+                    <td colSpan={3} style={{ textAlign: "right", paddingRight: 12 }}>Totaux</td>
+                    <td className="num">{amount(Math.round(totalD * 100) / 100)}</td>
+                    <td className="num">{amount(Math.round(totalC * 100) / 100)}</td>
+                    <td className="num">{amount(Math.round((totalD - totalC) * 100) / 100)}</td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ═══ Journaux ═══ */}
+      {tab === "journaux" && (
+        <section className="card">
+          <header className="card-head">
+            <div><h2>Journal des écritures</h2><p>{props.entries.length} écriture(s) — cliquer un journal pour filtrer</p></div>
+          </header>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "0 16px 10px" }}>
+            <button
+              className={`btn btn-sm ${!props.journalFilter ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => nav({ journal: null })}
+            >
+              Tous
+            </button>
+            {props.journals.map((j) => (
+              <button
+                key={j.id}
+                className={`btn btn-sm ${props.journalFilter === j.code ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => nav({ journal: props.journalFilter === j.code ? null : j.code })}
+              >
+                {j.code} — {j.label}
+              </button>
+            ))}
+          </div>
+          <div className="table-wrap" style={{ maxHeight: 540, overflowY: "auto" }}>
+            <table className="tbl">
+              <thead>
+                <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr>
+              </thead>
+              <tbody>
+                {props.entries.map((e) => (
+                  <tr key={e.id}>
+                    <td className="cell-muted" style={{ whiteSpace: "nowrap" }}>{e.date}</td>
+                    <td><span className="pill blue"><i />{e.journal}</span></td>
+                    <td className="cell-muted num" style={{ fontSize: 11 }}>{e.reference ?? "—"}</td>
+                    <td className="cell-strong" style={{ fontSize: 12 }}>{e.label}</td>
+                    <td className="num">{e.debit ? amount(e.debit) : ""}</td>
+                    <td className="num">{e.credit ? amount(e.credit) : ""}</td>
+                  </tr>
+                ))}
+                {props.entries.length === 0 && (
+                  <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* ═══ Grand livre ═══ */}
+      {tab === "livre" && (
+        <section className="card">
+          <header className="card-head">
+            <div>
+              <h2>Grand livre</h2>
+              <p>{props.livre?.account ? `Compte ${props.livre.account.code} — ${props.livre.account.label}` : "Sélectionnez un compte"}</p>
+            </div>
+          </header>
+          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", padding: "0 16px 10px", maxHeight: 110, overflowY: "auto" }}>
+            {props.accounts.map((a) => (
+              <button
+                key={a.id}
+                className={`btn btn-sm ${props.accountFilter === a.id ? "btn-primary" : "btn-secondary"}`}
+                onClick={() => nav({ compte: props.accountFilter === a.id ? null : a.id })}
+              >
+                {a.code}
+              </button>
+            ))}
+          </div>
+          {props.livre ? (
+            <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
+              <table className="tbl">
+                <thead>
+                  <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr>
+                </thead>
+                <tbody>
+                  {props.livre.rows.map((l) => (
+                    <tr key={l.id}>
+                      <td className="cell-muted" style={{ whiteSpace: "nowrap" }}>{l.date}</td>
+                      <td><span className="pill gray"><i />{l.journal}</span></td>
+                      <td className="cell-muted num" style={{ fontSize: 11 }}>{l.reference ?? "—"}</td>
+                      <td className="cell-strong" style={{ fontSize: 12 }}>{l.label}</td>
+                      <td className="num">{l.debit ? amount(l.debit) : ""}</td>
+                      <td className="num">{l.credit ? amount(l.credit) : ""}</td>
+                    </tr>
+                  ))}
+                  {props.livre.rows.length === 0 && (
+                    <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture sur ce compte.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p style={{ padding: "0 16px 20px", fontSize: 12.5, color: "var(--muted)" }}>
+              Sélectionnez un compte ci-dessus pour afficher son grand livre.
+            </p>
+          )}
+        </section>
+      )}
+
+      {/* ═══ Bilan ═══ */}
+      {tab === "bilan" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 20, alignItems: "start" }}>
+          <section className="card">
+            <header className="card-head">
+              <div><h2>Actif</h2><p>Classes 1 à 5 — soldes débiteurs</p></div>
+              <TrendingUp size={16} style={{ color: "var(--green)" }} />
+            </header>
+            <div className="card-body">
+              <b className="num" style={{ fontSize: 24, display: "block", marginBottom: 12 }}>{fcfa(Math.round(aggregates.bilanActif))}</b>
+              <div className="meter" style={{ marginBottom: 14 }}>
+                <i style={{ width: `${Math.min(100, (aggregates.bilanActif / Math.max(1, aggregates.bilanActif + aggregates.bilanPassif)) * 100)}%`, background: "linear-gradient(90deg,#12b886,#4ade80)" }} />
+              </div>
+              {[1, 2, 3, 4, 5].map((c) => {
+                const row = aggregates.byClass.get(c);
+                if (!row?.actif) return null;
+                return (
+                  <div key={c} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "6px 0", borderBottom: "1px solid var(--line-2)" }}>
+                    <span>{c} — {CLASS_NAMES[c]}</span>
+                    <b className="num">{amount(Math.round(row.actif))}</b>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+
+          <section className="card">
+            <header className="card-head">
+              <div><h2>Passif</h2><p>Classes 1 à 5 — soldes créditeurs + résultat</p></div>
+              <Scale size={16} style={{ color: "var(--accent, #4f46e5)" }} />
+            </header>
+            <div className="card-body">
+              <b className="num" style={{ fontSize: 24, display: "block", marginBottom: 12 }}>{fcfa(Math.round(aggregates.bilanPassif))}</b>
+              <div className="meter violet" style={{ marginBottom: 14 }}>
+                <i style={{ width: `${Math.min(100, (aggregates.bilanPassif / Math.max(1, aggregates.bilanActif + aggregates.bilanPassif)) * 100)}%` }} />
+              </div>
+              {[1, 2, 3, 4, 5].map((c) => {
+                const row = aggregates.byClass.get(c);
+                if (!row?.passif) return null;
+                return (
+                  <div key={c} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "6px 0", borderBottom: "1px solid var(--line-2)" }}>
+                    <span>{c} — {CLASS_NAMES[c]}</span>
+                    <b className="num">{amount(Math.round(row.passif))}</b>
+                  </div>
+                );
+              })}
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "8px 0 0", fontWeight: 600 }}>
+                <span>Résultat {aggregates.resultat >= 0 ? "(bénéfice)" : "(perte)"}</span>
+                <b className="num" style={{ color: aggregates.resultat >= 0 ? "var(--green)" : "var(--red, #e5484d)" }}>
+                  {aggregates.resultat >= 0 ? "+" : ""}{amount(Math.round(aggregates.resultat))}
+                </b>
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ═══ Compte de résultat ═══ */}
+      {tab === "cr" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20, alignItems: "start" }}>
+          <section className="card">
+            <header className="card-head"><div><h2>Produits</h2><p>Classe 7</p></div></header>
+            <div className="card-body">
+              <b className="num" style={{ fontSize: 24, color: "var(--green)", display: "block" }}>{fcfa(Math.round(aggregates.produits))}</b>
+              {props.balance.filter((r) => r.class === 7 && r.balance !== 0).slice(0, 8).map((r) => (
+                <div key={r.code} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "5px 0", borderBottom: "1px solid var(--line-2)" }}>
+                  <span className="cell-muted">{r.code} — {r.label}</span>
+                  <b className="num">{amount(Math.round(-r.balance))}</b>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <header className="card-head"><div><h2>Charges</h2><p>Classe 6</p></div></header>
+            <div className="card-body">
+              <b className="num" style={{ fontSize: 24, color: "var(--red, #e5484d)", display: "block" }}>{fcfa(Math.round(aggregates.charges))}</b>
+              {props.balance.filter((r) => r.class === 6 && r.balance !== 0).slice(0, 8).map((r) => (
+                <div key={r.code} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "5px 0", borderBottom: "1px solid var(--line-2)" }}>
+                  <span className="cell-muted">{r.code} — {r.label}</span>
+                  <b className="num">{amount(Math.round(r.balance))}</b>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <header className="card-head"><div><h2>Résultat</h2><p>Produits − charges</p></div></header>
+            <div className="card-body" style={{ textAlign: "center", paddingTop: 30 }}>
+              <b className="num" style={{ fontSize: 30, color: aggregates.resultat >= 0 ? "var(--green)" : "var(--red, #e5484d)" }}>
+                {aggregates.resultat >= 0 ? "+" : ""}{fcfa(Math.round(aggregates.resultat))}
+              </b>
+              <p style={{ marginTop: 10, fontSize: 12.5, color: "var(--muted)" }}>
+                {aggregates.resultat >= 0 ? "Bénéfice de l'exercice" : "Perte de l'exercice"} — provisoire
+              </p>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ═══ Flux de trésorerie ═══ */}
+      {tab === "flux" && (
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1.4fr", gap: 20, alignItems: "start" }}>
+          <section className="card">
+            <header className="card-head">
+              <div><h2>Flux de trésorerie</h2><p>Comptes de classe 5 — mouvements de la période</p></div>
+              <Landmark size={16} style={{ color: "var(--faint)" }} />
+            </header>
+            <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {[
+                { label: "Encaissements", value: fluxTotals.encaissements, color: "var(--green)" },
+                { label: "Décaissements", value: fluxTotals.decaissements, color: "var(--red, #e5484d)" },
+                { label: "Variation nette", value: fluxTotals.net, color: fluxTotals.net >= 0 ? "var(--green)" : "var(--red, #e5484d)", strong: true },
+              ].map((r) => (
+                <div key={r.label} style={{ display: "flex", justifyContent: "space-between", padding: "10px 12px", borderRadius: 10, background: "var(--surface-3, #f4f6fb)", fontWeight: r.strong ? 700 : 500 }}>
+                  <span style={{ fontSize: 13 }}>{r.label}</span>
+                  <span className="num" style={{ fontSize: r.strong ? 17 : 14, color: r.color }}>{fcfa(Math.round(r.value))}</span>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="card">
+            <header className="card-head"><div><h2>Détail par compte</h2><p>{props.flux.length} compte(s) de trésorerie mouvementé(s)</p></div></header>
+            <div className="table-wrap" style={{ maxHeight: 420, overflowY: "auto" }}>
+              <table className="tbl">
+                <thead><tr><th>Compte</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th><th className="num">Net</th></tr></thead>
+                <tbody>
+                  {props.flux.map((f) => {
+                    const net = f.debit - f.credit;
+                    return (
+                      <tr key={f.code}>
+                        <td className="cell-strong num">{f.code}</td>
+                        <td className="cell-muted" style={{ fontSize: 12 }}>{f.label}</td>
+                        <td className="num">{f.debit ? amount(Math.round(f.debit)) : "—"}</td>
+                        <td className="num">{f.credit ? amount(Math.round(f.credit)) : "—"}</td>
+                        <td className="num cell-strong" style={{ color: net >= 0 ? "var(--green)" : "var(--red, #e5484d)" }}>
+                          {net >= 0 ? "+" : ""}{amount(Math.round(net))}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {props.flux.length === 0 && (
+                    <tr><td colSpan={5} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucun mouvement de trésorerie.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* ─── Confirmation clôture ────────────────────────────── */}
+      {showClose && props.fiscalYear && (
+        <div
+          style={{ position: "fixed", inset: 0, zIndex: 60, background: "rgb(10 18 40 / 45%)", display: "grid", placeItems: "center" }}
+          onClick={() => setShowClose(false)}
+        >
+          <div className="card" style={{ width: 420, maxWidth: "92vw" }} onClick={(e) => e.stopPropagation()}>
+            <header className="card-head">
+              <div><h2>Clôturer l&apos;exercice</h2><p>Exercice {props.fiscalYear.label}</p></div>
+            </header>
+            <div className="card-body">
+              <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+                La clôture fige le statut de l&apos;exercice et journalise l&apos;opération. Les écritures
+                comptables historiques sont conservées. Cette action est irréversible depuis l&apos;interface.
+              </p>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 16 }}>
+                <button className="btn btn-secondary" onClick={() => setShowClose(false)}>Annuler</button>
+                <button className="btn btn-danger" disabled={pending} onClick={closeYear}>
+                  <Lock size={14} /> {pending ? <><Spinner size={13} /> Clôture…</> : "Confirmer la clôture"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

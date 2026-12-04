@@ -1,0 +1,152 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getSessionContext } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
+import {
+  createPurchaseOrder,
+  orderPurchaseOrder,
+  receivePurchaseOrder,
+  createSupplierInvoice,
+  paySupplierInvoice,
+  type PurchaseLineInput,
+} from "@/lib/purchases";
+import { maybeCreateApprovalRequest, assertNoPendingApproval } from "@/lib/approvals";
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  reference?: string;
+  /** true = l'opération est soumise à un circuit de validation (PROMPT B). */
+  pending?: boolean;
+}
+
+function scope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, agencyId?: string) {
+  const resolved = agencyId ?? ctx.agency?.id;
+  if (!resolved) return { error: "Aucune agence sélectionnée." as const };
+  if (!ctx.agencyIds.includes(resolved)) return { error: "Agence hors de votre périmètre." as const };
+  return { companyId: ctx.companyId!, agencyId: resolved, userId: ctx.dbUser?.id ?? null };
+}
+
+function perm(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, action: "create" | "validate" | "edit") {
+  return ctx.can("purchases", action);
+}
+
+export async function createPurchaseOrderAction(input: {
+  supplierId: string;
+  agencyId?: string;
+  expectedAt?: string;
+  lines: PurchaseLineInput[];
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
+  const s = scope(ctx, input.agencyId);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    const order = await createPurchaseOrder(s, {
+      supplierId: input.supplierId,
+      expectedAt: input.expectedAt ? new Date(input.expectedAt) : undefined,
+      lines: input.lines,
+    });
+    // PROMPT B : circuit COMMANDE_ACHAT éventuel (seuils de montant).
+    const req = await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "COMMANDE_ACHAT", documentId: order.id,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: Number(order.total),
+    });
+    revalidatePath("/achats");
+    revalidatePath("/validation");
+    return { ok: true, reference: order.reference, pending: !!req };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function orderPurchaseOrderAction(orderId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "validate")) return { ok: false, error: "Permission « valider » refusée sur les achats." };
+  const s = scope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    const order = await prisma.purchaseOrder.findFirst({
+      where: { id: orderId, companyId: ctx.companyId! },
+      select: { total: true },
+    });
+    if (order && !ctx.withinApprovalLimit(Number(order.total))) {
+      return { ok: false, error: `Montant ${Number(order.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
+    }
+    await assertNoPendingApproval(ctx.companyId!, "COMMANDE_ACHAT", orderId);
+    await orderPurchaseOrder(s, orderId);
+    revalidatePath("/achats");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function receivePurchaseOrderAction(orderId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "validate")) return { ok: false, error: "Permission « valider » refusée sur les achats." };
+  const s = scope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    await receivePurchaseOrder(s, orderId);
+    revalidatePath("/achats");
+    revalidatePath("/stocks");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function createSupplierInvoiceAction(input: {
+  supplierId: string;
+  orderId: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
+  const s = scope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    const inv = await createSupplierInvoice(s, input);
+    revalidatePath("/achats");
+    return { ok: true, reference: inv.reference };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function paySupplierInvoiceAction(input: {
+  invoiceId: string;
+  method: "cash" | "bank" | "mobile_money" | "check";
+  amount: number;
+  reference?: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
+  const s = scope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    // PROMPT B : circuit PAIEMENT éventuel — le règlement n'est appliqué
+    // qu'après approbation (payload rejoué par le moteur).
+    const req = await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "PAIEMENT", documentId: input.invoiceId,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: input.amount,
+      payload: { kind: "supplier", invoiceId: input.invoiceId, method: input.method, amount: input.amount, reference: input.reference ?? null },
+    });
+    if (req) {
+      revalidatePath("/achats");
+      revalidatePath("/validation");
+      return { ok: true, pending: true };
+    }
+    await paySupplierInvoice(s, input);
+    revalidatePath("/achats");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}

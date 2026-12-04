@@ -1,0 +1,82 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getSessionContext, scopeAgencyIds } from "@/lib/session";
+import { openCashSession, addCashMovement, closeCashSession } from "@/lib/cash";
+import { maybeCreateApprovalRequest } from "@/lib/approvals";
+
+export interface ActionResult {
+  ok: boolean;
+  error?: string;
+  /** true = soumis à un circuit de validation (PROMPT B). */
+  pending?: boolean;
+}
+
+function ctxScope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>) {
+  const agencyIds = scopeAgencyIds(ctx);
+  if (!agencyIds.length) return { error: "Aucune agence dans votre périmètre." as const };
+  const agencyId = ctx.agency?.id ?? agencyIds[0];
+  return { companyId: ctx.companyId!, agencyId, agencyIds, userId: ctx.dbUser?.id ?? null };
+}
+
+export async function openSessionAction(input: { registerId: string; openingAmount: number }): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses." };
+  const s = ctxScope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    await openCashSession(s, input);
+    revalidatePath("/caisses");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function addMovementAction(input: {
+  sessionId: string;
+  direction: "IN" | "OUT";
+  amount: number;
+  reason?: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses." };
+  const s = ctxScope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    await addCashMovement(s, input);
+    revalidatePath("/caisses");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function closeSessionAction(input: { sessionId: string; countedAmount: number; note?: string }): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "close")) return { ok: false, error: "Permission « clôturer » refusée sur les caisses." };
+  const s = ctxScope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    // PROMPT B : circuit CLOTURE_CAISSE éventuel — la session n'est clôturée
+    // qu'après approbation (payload rejoué par le moteur).
+    const req = await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "CLOTURE_CAISSE", documentId: input.sessionId,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: Math.abs(input.countedAmount),
+      payload: { sessionId: input.sessionId, countedAmount: input.countedAmount, note: input.note ?? null },
+    });
+    if (req) {
+      revalidatePath("/caisses");
+      revalidatePath("/validation");
+      return { ok: true, pending: true };
+    }
+    await closeCashSession(s, input);
+    revalidatePath("/caisses");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}

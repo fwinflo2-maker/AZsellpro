@@ -1,0 +1,132 @@
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { DocStatus, DocType } from "@prisma/client";
+import { getSessionContext, scopeAgencyIds } from "@/lib/session";
+import { listCustomers, listItems } from "@/lib/sales";
+import { peekReference } from "@/lib/refs";
+import { prisma } from "@/lib/prisma";
+import { NewInvoiceForm } from "./new-invoice-form";
+
+export const instant = false;
+
+const TYPE_LABEL: Record<DocType, string> = {
+  QUOTE: "Devis",
+  ORDER: "Commande",
+  DELIVERY: "Livraison",
+  INVOICE: "Facture",
+  CREDIT_NOTE: "Avoir",
+};
+
+const STATUS_LABEL: Record<DocStatus, string> = {
+  DRAFT: "Brouillon",
+  VALIDATED: "Validée",
+  PARTIALLY_PAID: "Partielle",
+  PAID: "Payée",
+  CANCELLED: "Annulée",
+};
+
+export default async function NouvelleFacturePage() {
+  await connection();
+  const ctx = await getSessionContext();
+  if (!ctx) redirect("/connexion");
+  if (!ctx.can("sales", "create")) redirect("/ventes");
+
+  const companyId = ctx.companyId!;
+  const agencyIds = scopeAgencyIds(ctx);
+
+  const [customers, items, docs, stockLevels, openBalances, agencies] = await Promise.all([
+    listCustomers(companyId),
+    listItems(companyId),
+    prisma.salesDocument.findMany({
+      where: { companyId, agencyId: { in: agencyIds.length ? agencyIds : ["_"] } },
+      include: { lines: true },
+      orderBy: { createdAt: "desc" },
+      take: 400,
+    }),
+    prisma.stockLevel.findMany({
+      where: { agencyId: { in: agencyIds.length ? agencyIds : ["_"] } },
+      select: { agencyId: true, itemId: true, quantity: true },
+    }),
+    prisma.salesDocument.groupBy({
+      by: ["customerId"],
+      where: {
+        companyId,
+        type: DocType.INVOICE,
+        status: { in: [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID] },
+      },
+      _sum: { total: true, paidAmount: true },
+    }),
+    ctx.agencyIds.length
+      ? prisma.agency.findMany({ where: { id: { in: ctx.agencyIds } }, select: { id: true, name: true, code: true }, orderBy: { code: "asc" } })
+      : Promise.resolve([]),
+  ]);
+
+  // Références des factures déjà émises → pour marquer les livraisons « facturées ».
+  const invoicedParentIds = new Set(
+    docs.filter((d) => d.type === DocType.INVOICE && d.parentId).map((d) => d.parentId),
+  );
+
+  const creditUsed: Record<string, number> = {};
+  for (const row of openBalances) {
+    creditUsed[row.customerId] =
+      Number(row._sum.total ?? 0) - Number(row._sum.paidAmount ?? 0);
+  }
+
+  const stock: Record<string, Record<string, number>> = {};
+  for (const s of stockLevels) {
+    (stock[s.agencyId] ??= {})[s.itemId] = Number(s.quantity);
+  }
+
+  const nextRef = await peekReference(companyId, "FAC");
+
+  const defaultAgencyId = ctx.agency?.id ?? agencies[0]?.id ?? "";
+
+  return (
+    <NewInvoiceForm
+      customers={customers.map((c) => ({
+        id: c.id,
+        code: c.code,
+        name: c.name,
+        phone: c.phone,
+        email: c.email,
+        creditLimit: Number(c.creditLimit),
+        paymentTermsDays: c.paymentTermsDays,
+      }))}
+      items={items.map((i) => ({
+        id: i.id,
+        sku: i.sku,
+        barcode: i.barcode,
+        name: i.name,
+        type: i.type,
+        salePrice: Number(i.salePrice),
+      }))}
+      agencies={agencies}
+      defaultAgencyId={defaultAgencyId}
+      canChooseAgency={ctx.profile.scope === "all"}
+      canValidate={ctx.can("sales", "validate")}
+      nextReference={nextRef}
+      today={new Date().toISOString().slice(0, 10)}
+      creditUsed={creditUsed}
+      stock={stock}
+      documents={docs.map((d) => ({
+        id: d.id,
+        reference: d.reference,
+        type: d.type,
+        typeLabel: TYPE_LABEL[d.type],
+        status: d.status,
+        statusLabel: STATUS_LABEL[d.status],
+        issueDate: d.issueDate.toISOString().slice(0, 10),
+        total: Number(d.total),
+        customerId: d.customerId,
+        billed: invoicedParentIds.has(d.id),
+        lines: d.lines.map((l) => ({
+          itemId: l.itemId,
+          description: l.description,
+          quantity: Number(l.quantity),
+          unitPrice: Number(l.unitPrice),
+          discount: Number(l.discount),
+        })),
+      }))}
+    />
+  );
+}
