@@ -8,7 +8,6 @@ import {
   ChevronDown,
   FileText,
   Landmark,
-  Printer,
   Save,
   Search,
   Trash2,
@@ -300,7 +299,7 @@ export function NewInvoiceForm(props: {
           : await createSalesDocAction({ ...payload, type: "INVOICE" });
       setPendingAction(null);
       if (res.ok) {
-        router.push("/ventes");
+        router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
         setError(res.error ?? "Erreur inconnue.");
       }
@@ -344,9 +343,6 @@ export function NewInvoiceForm(props: {
           </p>
         </div>
         <div className="head-actions">
-          <button className="btn btn-secondary" onClick={() => window.print()}>
-            <Printer size={14} /> Aperçu PDF
-          </button>
           <button
             className="btn btn-secondary"
             disabled={pending}

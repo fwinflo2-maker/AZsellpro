@@ -2,8 +2,8 @@
 
 import { useState, useTransition, type CSSProperties } from "react";
 import { KeyRound, Pencil, Power, Trash2, X } from "lucide-react";
-import {
 import { Spinner } from "@/components/spinner";
+import {
   deleteCompanyUserAction,
   resetCompanyUserPasswordAction,
   updateCompanyUserAction,
@@ -190,7 +190,7 @@ export function UserManager({
                       {a.code} — {a.name}
                     </label>
                   ))}
-                  {agencies.length === 0 && <span className="cell-muted">Aucune agence — créez-en une d'abord.</span>}
+                  {agencies.length === 0 && <span className="cell-muted">Aucune agence — créez-en une d&apos;abord.</span>}
                 </div>
               </div>
               {error && <p className="form-error">{error}</p>}

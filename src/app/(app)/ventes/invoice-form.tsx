@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition, type CSSProperties } from "react";
+import { useRouter } from "next/navigation";
 import { Plus, Trash2, X } from "lucide-react";
 import { createSalesDocAction } from "./actions";
 import { amount } from "@/lib/format";
@@ -50,6 +51,7 @@ export function InvoiceForm({
   const [lines, setLines] = useState<Line[]>([{ key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 }]);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
   const nextKey = useMemo(() => Math.max(0, ...lines.map((l) => l.key)) + 1, [lines]);
 
   const totals = useMemo(() => {
@@ -92,7 +94,11 @@ export function InvoiceForm({
     startTransition(async () => {
       const res = await createSalesDocAction({ type: docType as "QUOTE" | "ORDER" | "DELIVERY" | "INVOICE", customerId, agencyId, lines: payload });
       if (res.ok) {
-        onClose();
+        if (res.documentId) {
+          router.push(`/documents/${res.documentId}`);
+        } else {
+          onClose();
+        }
       } else {
         setError(res.error ?? "Erreur inconnue.");
       }
