@@ -2,6 +2,7 @@ import { connection } from "next/server";
 import { AppShell } from "@/components/app-shell";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { getSessionContext } from "@/lib/session";
+import { visibleModules } from "@/lib/module-access";
 import { prisma } from "@/lib/prisma";
 import { TwoFactorSetup } from "./securite/two-factor-setup";
 
@@ -51,17 +52,20 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   }
 
-  // Les menus restent identiques pour toutes les agences et tous les utilisateurs.
-  // Les autorisations continuent d'être appliquées par les gardes de chaque page/action.
-  const company = ctx?.companyId
-    ? await prisma.company.findUnique({
-        where: { id: ctx.companyId },
-        select: { name: true, legalForm: true, logoUrl: true },
-      })
-    : null;
+  // Écrans visibles = miroir exact des gardes serveur (évite les liens
+  // qui mènent à une redirection — ex. Direction générale pour un comptable).
+  const [access, company] = await Promise.all([
+    ctx ? visibleModules(ctx).then((s) => [...s]) : Promise.resolve(undefined),
+    ctx?.companyId
+      ? prisma.company.findUnique({
+          where: { id: ctx.companyId },
+          select: { name: true, legalForm: true, logoUrl: true },
+        })
+      : Promise.resolve(null),
+  ]);
 
   return (
-    <AppShell profile={ctx?.profile ?? null} agencies={ctx?.agencies ?? []} company={company}>
+    <AppShell profile={ctx?.profile ?? null} agencies={ctx?.agencies ?? []} access={access} company={company}>
       {children}
     </AppShell>
   );

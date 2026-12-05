@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { DocStatus, DocType, TransferStatus } from "@prisma/client";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
+import { getWorkspaceHome } from "@/lib/workspaces";
 import { prisma } from "@/lib/prisma";
 import { fcfa } from "@/lib/format";
 
@@ -48,6 +49,10 @@ export default async function EspacePage() {
   await connection();
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
+
+  // Le responsable d'agence ouvre son espace d'administration/supervision.
+  const home = getWorkspaceHome(ctx);
+  if (home.role === "admin") redirect("/administration");
 
   const agencyIds = scopeAgencyIds(ctx);
   const companyId = ctx.companyId!;

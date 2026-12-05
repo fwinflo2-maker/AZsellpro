@@ -51,6 +51,23 @@ function detectRole(label: string): WorkspaceRole {
   return "generic";
 }
 
+const WORKSPACE_HOME_TITLES: Record<WorkspaceRole, string> = {
+  admin: "Espace Administrateur",
+  dg: "Espace Directeur général",
+  resp: "Espace Responsable d'agence",
+  compta: "Espace Comptable",
+  caisse: "Espace Caissier",
+  stock: "Espace Gestionnaire de stock",
+  acheteur: "Espace Acheteur",
+  commercial: "Espace Commercial",
+  generic: "Mon espace",
+};
+
+export function getWorkspaceHome(ctx: SessionContext): { role: WorkspaceRole; title: string } {
+  const role = detectRole(ctx.profile.roleLabel);
+  return { role, title: WORKSPACE_HOME_TITLES[role] };
+}
+
 export async function getWorkspace(ctx: SessionContext): Promise<WorkspaceData> {
   const role = detectRole(ctx.profile.roleLabel);
   const companyId = ctx.companyId!;
