@@ -5,6 +5,7 @@ import Image from "next/image";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Bell, Building2, ChevronDown, ClipboardCheck, KeyRound, LogOut, Menu, ShieldCheck, X } from "lucide-react";
+import { logoutAndRedirect } from "@/lib/logout-client";
 import { EXTRA_NAV, MODULES, NAV_GROUPS } from "@/lib/nav";
 
 interface AgencyOption {
@@ -53,6 +54,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profile, setProfile] = useState<SessionProfile | null>(serverProfile ?? null);
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
   const [unread, setUnread] = useState(0);
   const [pendingApprovals, setPendingApprovals] = useState(0);
 
@@ -145,9 +147,13 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
 
   async function logout() {
     setLoggingOut(true);
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.replace("/connexion");
-    router.refresh();
+    setLogoutError(false);
+    try {
+      await logoutAndRedirect("/api/auth/logout");
+    } catch {
+      setLogoutError(true);
+      setLoggingOut(false);
+    }
   }
 
   const nav = (
@@ -307,6 +313,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
             </button>
           </div>
         </header>
+        {logoutError && <p role="alert" className="form-error" style={{ margin: "12px 36px 0" }}>Déconnexion impossible. Vérifiez votre connexion et réessayez.</p>}
         <main className="content">{children}</main>
         <footer className="footer">
           <span>AZsellpro+ · ERP de gestion intégré multi-agences</span>

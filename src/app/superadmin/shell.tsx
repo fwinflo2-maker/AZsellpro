@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
+import { logoutAndRedirect } from "@/lib/logout-client";
 import { Activity, LayoutDashboard, LogOut, Settings, ShieldCheck } from "lucide-react";
 
 export function SuperadminShell({ admin, children }: {
@@ -11,14 +12,18 @@ export function SuperadminShell({ admin, children }: {
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
 
   async function logout() {
     setLoggingOut(true);
-    await fetch("/api/auth/superadmin/logout", { method: "POST" });
-    router.replace("/connexion");
-    router.refresh();
+    setLogoutError(false);
+    try {
+      await logoutAndRedirect("/api/auth/superadmin/logout");
+    } catch {
+      setLogoutError(true);
+      setLoggingOut(false);
+    }
   }
 
   const avatarText = admin.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "S";
@@ -90,6 +95,7 @@ export function SuperadminShell({ admin, children }: {
             </button>
           </div>
         </header>
+        {logoutError && <p role="alert" className="form-error" style={{ margin: "12px 36px 0" }}>Déconnexion impossible. Vérifiez votre connexion et réessayez.</p>}
         <main className="content">{children}</main>
         <footer className="footer">
           <span>AZsellpro+ · Supervision plateforme</span>

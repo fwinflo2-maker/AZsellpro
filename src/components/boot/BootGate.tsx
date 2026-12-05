@@ -8,6 +8,9 @@ const BOOTED_KEY = "azsellpro.booted";
 
 function alreadyBooted(pathname: string): boolean {
   if (pathname.startsWith("/dev/splash")) return true;
+  // Le retour explicite après déconnexion ne doit pas rejouer le démarrage,
+  // même si le stockage de session est indisponible.
+  if (pathname === "/connexion" && new URLSearchParams(window.location.search).get("deconnexion") === "1") return true;
   try {
     return window.sessionStorage.getItem(BOOTED_KEY) === "1";
   } catch {
