@@ -1669,3 +1669,36 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   .launcher-item { width: auto; min-height: 94px; font-size: 10.5px; }
 }
 @media (prefers-reduced-motion: reduce) { .launcher-item { transition: none; } .launcher-item:hover { transform: none; } }
+
+/* Icônes de lancement colorées et distinctes, comme sur la référence fournie. */
+.launcher-icon {
+  width: 56px;
+  height: 56px;
+  border: 1px solid color-mix(in srgb, var(--launcher-color, #4f46e5) 20%, white);
+  border-radius: 15px;
+  color: var(--launcher-color, #4f46e5);
+  background: linear-gradient(145deg,
+    color-mix(in srgb, var(--launcher-color, #4f46e5) 12%, white),
+    color-mix(in srgb, var(--launcher-color, #4f46e5) 5%, white));
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--launcher-color, #4f46e5) 10%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 90%);
+}
+.launcher-item:hover .launcher-icon {
+  color: var(--launcher-color, #4f46e5);
+  background: linear-gradient(145deg,
+    color-mix(in srgb, var(--launcher-color, #4f46e5) 17%, white),
+    color-mix(in srgb, var(--launcher-color, #4f46e5) 8%, white));
+}
+.launcher-item[data-module="ventes"] { --launcher-color: #3980e8; }
+.launcher-item[data-module="pos"] { --launcher-color: #0e9b8a; }
+.launcher-item[data-module="achats"] { --launcher-color: #e28a25; }
+.launcher-item[data-module="stocks"] { --launcher-color: #15a49a; }
+.launcher-item[data-module="caisses"] { --launcher-color: #34a66c; }
+.launcher-item[data-module="banque"] { --launcher-color: #168a9a; }
+.launcher-item[data-module="tiers"] { --launcher-color: #8b63cf; }
+.launcher-item[data-module="comptabilite"] { --launcher-color: #5472db; }
+.launcher-item[data-module="immobilisations"] { --launcher-color: #c47a31; }
+.launcher-item[data-module="fiscalite"] { --launcher-color: #d09b20; }
+.launcher-item[data-module="direction"] { --launcher-color: #5368c7; }
+.launcher-item[data-module="rapports"] { --launcher-color: #168e80; }
+.launcher-item[data-module="administration"] { --launcher-color: #68758d; }

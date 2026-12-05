@@ -47,7 +47,7 @@ export default async function EspacePage() {
             <h2>{group.label}</h2>
             <div className="launcher-grid">
               {modules.map(({ key, href, label, icon: Icon }) => (
-                <Link key={key} href={href} className="launcher-item">
+                <Link key={key} href={href} className="launcher-item" data-module={key}>
                   <span className="launcher-icon"><Icon size={27} strokeWidth={1.7} /></span>
                   <span>{label}</span>
                 </Link>
