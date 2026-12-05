@@ -93,12 +93,15 @@ export async function runImport(
   kind: ImportKind,
   csvText: string,
 ): Promise<ImportOutcome> {
+  if (!Object.prototype.hasOwnProperty.call(IMPORT_SPECS, kind)) return { ok: false, totalRows: 0, okRows: 0, issues: [], error: "Type de données invalide." };
   const rows = parseCsv(csvText);
   if (rows.length < 2) {
     return { ok: false, totalRows: 0, okRows: 0, issues: [{ row: 0, field: "fichier", message: "Fichier vide ou sans données." }] };
   }
   const header = rows[0];
   const idx = headerIndex(header, headerNames(kind));
+  const missing = IMPORT_SPECS[kind].required.filter(name => !idx.has(name));
+  if (missing.length) return { ok: false, totalRows: 0, okRows: 0, issues: [], error: `Colonnes obligatoires manquantes : ${missing.join(", ")}. Vérifiez les en-têtes du fichier.` };
 
   const issues: ImportIssue[] = [];
   let okRows = 0;

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { importDataAction } from "../actions";
 import type { ImportKind } from "@/lib/imports";
+import { excelToCsv, sageTextToCsv } from "@/lib/import-file";
 import { Spinner } from "@/components/spinner";
 
 interface ImportSpec { label: string; columns: string; required: string[] }
@@ -18,6 +19,7 @@ export function ImportsSection({ specs, imports, canEdit }: {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ImportKind>("CUSTOMERS");
+  const [format, setFormat] = useState<"csv" | "excel" | "sage">("csv");
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -28,21 +30,33 @@ export function ImportsSection({ specs, imports, canEdit }: {
 
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
+    e.target.value = "";
     setError(null); setIssues([]); setNotice(null);
     if (!f) return;
     setFileName(f.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      startTransition(async () => {
+    startTransition(async () => {
+      try {
+        const extension = f.name.split(".").pop()?.toLowerCase();
+        if ((format === "excel" && extension !== "xlsx") || (format === "csv" && extension !== "csv") || (format === "sage" && !["txt", "csv"].includes(extension ?? ""))) throw new Error("Format de fichier incompatible avec le format sélectionné.");
+        if (f.size > 5 * 1024 * 1024) throw new Error("Le fichier dépasse la limite de 5 Mo.");
+        let text: string;
+        if (format === "excel") text = await excelToCsv(await f.arrayBuffer());
+        else {
+          const bytes = await f.arrayBuffer();
+          try { text = new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+          catch { text = new TextDecoder("windows-1252").decode(bytes); }
+          if (format === "sage") text = sageTextToCsv(text);
+        }
+        if (new TextEncoder().encode(text).length > 600_000) throw new Error("Les données dépassent la limite de 600 Ko après conversion. Réduisez le fichier.");
         const res = await importDataAction({ kind, fileName: f.name, csv: text });
         if (res.error) setError(res.error);
         else setNotice(res.message ?? "Import terminé.");
         if (res.issues) setIssues(res.issues);
         router.refresh();
-      });
-    };
-    reader.readAsText(f, "utf-8");
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Impossible de lire le fichier.");
+      }
+    });
   }
 
   return (
@@ -50,9 +64,14 @@ export function ImportsSection({ specs, imports, canEdit }: {
       {canEdit && (
         <section className="card">
           <header className="card-head">
-            <div><h2>Nouvel import</h2><p>CSV séparateur « ; » — première ligne = en-tête. Les anomalies sont rapportées sans bloquer le reste.</p></div>
+            <div><h2>Nouvel import</h2><p>Première ligne = en-tête. Les anomalies sont rapportées sans bloquer le reste.</p></div>
           </header>
           <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <label className="field"><span>Format du fichier</span>
+              <select value={format} onChange={e => { setFormat(e.target.value as "csv" | "excel" | "sage"); setFileName(""); setError(null); setNotice(null); setIssues([]); }}>
+                <option value="csv">CSV (point-virgule)</option><option value="excel">Excel (.xlsx)</option><option value="sage">Export Sage Saari (.txt ou .csv)</option>
+              </select></label>
+            <p style={{ margin: 0, color: "var(--ink-3)", fontSize: 12 }}>Excel : première feuille uniquement, enregistrez les anciens fichiers .xls en .xlsx. Sage : export paramétrable délimité par tabulation ou point-virgule, avec les en-têtes attendus ci-dessous ; les fichiers natifs Sage ne sont pas pris en charge.</p>
             <div className="form-grid-2">
               <label className="field"><span>Type de données</span>
                 <select value={kind} onChange={(e) => { setKind(e.target.value as ImportKind); setError(null); setIssues([]); }} style={{ width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 13 }}>
@@ -62,9 +81,9 @@ export function ImportsSection({ specs, imports, canEdit }: {
                 <input readOnly value={spec.columns} style={{ width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--bg, #f7f9fc)", font: "inherit", fontSize: 12, color: "var(--muted)" }} /></label>
             </div>
             <div>
-              <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: "none" }} />
+              <input ref={fileRef} type="file" accept={format === "excel" ? ".xlsx" : format === "sage" ? ".txt,.csv" : ".csv"} onChange={onFile} style={{ display: "none" }} />
               <button className="btn btn-primary" onClick={() => fileRef.current?.click()} disabled={pending}>
-                <Upload size={14} /> {pending ? <><Spinner size={13} /> Import en cours…</> : fileName ? `Importer ${fileName}` : "Choisir un fichier CSV"}
+                <Upload size={14} /> {pending ? <><Spinner size={13} /> Import en cours…</> : fileName ? `Importer ${fileName}` : "Choisir un fichier"}
               </button>
             </div>
             {error && <p className="form-error">{error}</p>}

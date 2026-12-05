@@ -9,21 +9,21 @@
   color-scheme: light;
 
   /* Surfaces */
-  --canvas: #f6f8fb;
+  --canvas: #e8edf4;
   --surface: #ffffff;
-  --surface-2: #fafbfd;
-  --surface-3: #f2f5f9;
+  --surface-2: #f1f5f9;
+  --surface-3: #e8eef5;
 
   /* Texte */
   --ink: #0d1526;
   --ink-2: #243349;
   --ink-3: #4a5a72;
-  --muted: #7a879c;
-  --faint: #a3adbf;
+  --muted: #526177;
+  --faint: #596a80;
 
   /* Traits */
-  --line: #e5e9f0;
-  --line-2: #eef1f6;
+  --line: #cbd5e1;
+  --line-2: #dce3eb;
 
   /* Accent — indigo royal */
   --accent: #4f46e5;
@@ -426,7 +426,8 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 }
 .tbl td { padding: 12px 14px; border-bottom: 1px solid var(--line-2); color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
 .tbl tbody tr { transition: background .12s ease; }
-.tbl tbody tr:hover { background: #f7f8fd; }
+.tbl tbody tr:nth-child(even) { background: #f7f9fc; }
+.tbl tbody tr:hover { background: #eaf0f8; }
 .tbl tbody tr:last-child td { border-bottom: 0; }
 .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .tbl .cell-strong { color: var(--ink-2); font-weight: 650; }
