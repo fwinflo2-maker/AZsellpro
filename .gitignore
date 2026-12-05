@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# sauvegardes SQL locales (volumineuses, ne pas versionner)
+backups/db/

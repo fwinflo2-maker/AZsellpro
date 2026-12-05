@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 // Nom du cookie de session — dupliqué ici car le middleware (Edge) ne peut pas importer node:crypto.
 const SESSION_COOKIE = "azp_session";
 const SUPERADMIN_COOKIE = "azp_superadmin";
-const PUBLIC_PATHS = ["/connexion", "/api/auth"];
+const PUBLIC_PATHS = ["/connexion", "/api/auth", "/api/onboarding"];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
