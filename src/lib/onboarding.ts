@@ -56,11 +56,11 @@ function uniqueAgencyCode(base: string, used: Set<string>): string {
 /** Validation pure — retourne le premier message d'erreur (null = OK). */
 export function validateOnboarding(input: Omit<OnboardingInput, "adminPasswordHash"> & { adminPassword?: string }): string | null {
   if (!input.companyName.trim()) return "Le nom de l'entreprise est obligatoire.";
-  if (!input.adminName.trim()) return "Le nom du compte administrateur est obligatoire.";
+  if (!input.adminName.trim()) return "Le nom du coordinateur de l’entreprise est obligatoire.";
   const email = input.adminEmail.trim().toLowerCase();
-  if (!email) return "L'email administrateur est obligatoire.";
+  if (!email) return "L'email du coordinateur est obligatoire.";
   if (!EMAIL_RE.test(email)) return "Adresse email administrateur invalide.";
-  if (!input.adminPassword || input.adminPassword.length < 8) return "Mot de passe administrateur : 8 caractères minimum.";
+  if (!input.adminPassword || input.adminPassword.length < 12) return "Mot de passe du coordinateur : 12 caractères minimum.";
   const agencies = input.agencies ?? [];
   if (agencies.length > 10) return "Maximum 10 agences/sites par enregistrement.";
   for (let i = 0; i < agencies.length; i += 1) {
@@ -117,30 +117,62 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
         email: clean(input.email),
         currency: settings.defaultCurrency,
         country: settings.defaultCountry,
+        isActive: false,
+        onboardingStatus: "PENDING",
       },
     });
 
-    const role = await tx.role.create({
-      data: {
-        companyId: company.id,
-        name: "Administrateur",
-        description: "Profil administrateur initial créé à l'enregistrement.",
-        scope: "COMPANY",
-        isSystem: true,
-        requiresTwoFactor: false,
+    // Une entreprise démarre avec trois profils métiers communs. Le premier
+    // compte inscrit devient coordinateur, mais reste bloqué jusqu’à validation.
+    const roleDefinitions = [
+      {
+        key: "employee",
+        name: "Utilisateur d’agence",
+        description: "Interface opérationnelle commune, limitée à son agence.",
+        scope: "AGENCY" as const,
+        actions: PERMISSION_ACTIONS.filter((action) => ["view", "create", "edit", "print", "export"].includes(action)),
       },
-    });
-
-    await tx.rolePermission.createMany({
-      data: PERM_MODULES.flatMap((module) =>
-        PERMISSION_ACTIONS.map((action) => ({ roleId: role.id, module, action })),
-      ),
-    });
+      {
+        key: "director",
+        name: "Directeur d’agence",
+        description: "Responsable de son agence et de ses utilisateurs.",
+        scope: "AGENCY" as const,
+        actions: PERMISSION_ACTIONS.filter((action) => action !== "reopen"),
+      },
+      {
+        key: "coordinator",
+        name: "Coordinateur d’entreprise",
+        description: "Superviseur de toutes les agences de l’entreprise.",
+        scope: "COMPANY" as const,
+        actions: [...PERMISSION_ACTIONS],
+      },
+    ];
+    const roles = new Map<string, { id: string }>();
+    for (const definition of roleDefinitions) {
+      const role = await tx.role.create({
+        data: {
+          companyId: company.id,
+          name: definition.name,
+          description: definition.description,
+          scope: definition.scope,
+          isSystem: true,
+          requiresTwoFactor: definition.key !== "employee",
+        },
+      });
+      roles.set(definition.key, role);
+      await tx.rolePermission.createMany({
+        data: PERM_MODULES
+          .filter((module) => definition.key === "coordinator" || module !== "administration")
+          .flatMap((module) => definition.actions.map((action) => ({ roleId: role.id, module, action }))),
+      });
+    }
+    const coordinatorRole = roles.get("coordinator");
+    if (!coordinatorRole) throw new Error("COORDINATOR_ROLE_CREATE_FAILED");
 
     const user = await tx.user.create({
       data: {
         companyId: company.id,
-        roleId: role.id,
+        roleId: coordinatorRole.id,
         name: input.adminName.trim(),
         email: adminEmail,
         passwordHash: input.adminPasswordHash,

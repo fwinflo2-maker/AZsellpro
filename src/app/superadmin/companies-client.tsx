@@ -14,6 +14,7 @@ interface CompanyRow {
   email: string;
   phone: string;
   isActive: boolean;
+  onboardingStatus: string;
   createdAt: string;
   agencies: number;
   agenciesActive: number;
@@ -35,7 +36,8 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
 
   function toggle(c: CompanyRow) {
     if (!c.isActive) {
-      const ok = window.confirm(`Réactiver l'entreprise « ${c.name} » ?`);
+      const action = c.onboardingStatus === "PENDING" ? "Approuver et activer" : c.onboardingStatus === "REJECTED" ? "Approuver de nouveau" : "Réactiver";
+      const ok = window.confirm(`${action} l'entreprise « ${c.name} » ?`);
       if (!ok) return;
     } else {
       const ok = window.confirm(`Désactiver l'entreprise « ${c.name} » ? Les utilisateurs perdront l'accès à l'ERP.`);
@@ -126,7 +128,15 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
                 </td>
                 <td className="num">{c.users}</td>
                 <td className="cell-muted num">{c.createdAt}</td>
-                <td><span className={`pill ${c.isActive ? "green" : "gray"}`}><i />{c.isActive ? "Active" : "Inactive"}</span></td>
+                <td>
+                  {c.onboardingStatus === "PENDING" ? (
+                    <span className="pill amber"><i />En attente d’approbation</span>
+                  ) : c.onboardingStatus === "REJECTED" ? (
+                    <span className="pill red"><i />Refusée</span>
+                  ) : (
+                    <span className={`pill ${c.isActive ? "green" : "gray"}`}><i />{c.isActive ? "Active" : "Désactivée"}</span>
+                  )}
+                </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                   <Link className="icon-btn" href={`/superadmin/entreprises/${c.id}`} aria-label="Voir les agences" title="Voir les agences">
                     <Eye size={14} />
@@ -135,7 +145,8 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
                     <Pencil size={14} />
                   </button>
                   <button className="icon-btn" onClick={() => toggle(c)} disabled={pending}
-                    aria-label={c.isActive ? "Désactiver" : "Réactiver"} title={c.isActive ? "Désactiver" : "Réactiver"}
+                    aria-label={c.isActive ? "Désactiver" : c.onboardingStatus === "PENDING" ? "Approuver et activer" : "Réactiver"}
+                    title={c.isActive ? "Désactiver" : c.onboardingStatus === "PENDING" ? "Approuver et activer" : "Réactiver"}
                     style={{ color: c.isActive ? "var(--red)" : "var(--green)" }}>
                     <Power size={14} />
                   </button>

@@ -32,6 +32,7 @@ export default async function SuperadminPage() {
     email: c.email ?? "",
     phone: c.phone ?? "",
     isActive: c.isActive,
+    onboardingStatus: c.onboardingStatus,
     createdAt: c.createdAt.toISOString().slice(0, 10),
     agencies: c.agencies.length,
     agenciesActive: c.agencies.filter((a) => a.isActive).length,

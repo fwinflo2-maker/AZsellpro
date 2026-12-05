@@ -177,6 +177,17 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Identifiants incorrects. Vérifiez votre email et votre mot de passe." }, { status: 401 });
   }
 
+  const companyAccess = await prisma.company.findUnique({
+    where: { id: user.companyId },
+    select: { isActive: true, onboardingStatus: true },
+  });
+  if (companyAccess?.onboardingStatus === "PENDING") {
+    return NextResponse.json({ error: "Votre demande d’inscription est en attente de validation par le superadmin." }, { status: 403 });
+  }
+  if (!companyAccess?.isActive) {
+    return NextResponse.json({ error: "L’espace de cette entreprise est désactivé. Contactez le support." }, { status: 403 });
+  }
+
   resetRateLimit(limitKey);
   // Restrictions horaires / IP (PROMPT D §4).
   const restriction = checkLoginRestrictions(user, ip);

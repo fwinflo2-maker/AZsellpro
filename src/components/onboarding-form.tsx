@@ -70,13 +70,13 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
     return (
       <div className="login-auth" style={{ textAlign: "center" }}>
         <CheckCircle2 size={34} style={{ color: "var(--green)", marginBottom: 10 }} />
-        <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "var(--ink)" }}>Entreprise créée</h2>
+        <h2 style={{ margin: "0 0 8px", fontSize: 18, color: "var(--ink)" }}>Demande d’inscription envoyée</h2>
         <p style={{ margin: "0 0 18px", color: "var(--muted)", fontSize: 12.5, lineHeight: 1.6 }}>
-          L&apos;espace de <b style={{ color: "var(--ink-2)" }}>{done.email}</b> est prêt.
-          Connectez-vous avec cet email et le mot de passe choisi.
+          La demande pour <b style={{ color: "var(--ink-2)" }}>{done.email}</b> sera examinée par le superadmin.
+          Vous pourrez vous connecter après l’activation de l’espace entreprise.
         </p>
         <button type="button" className="btn-login" onClick={onGoLogin}>
-          Aller à la connexion <ArrowRight size={16} />
+          Retour à la connexion <ArrowRight size={16} />
         </button>
       </div>
     );
@@ -89,7 +89,7 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
       <div className="onboard-step-indicator" aria-current="step" aria-label={`Étape ${step} sur 2`}>
         <span className="onboard-step-number">{step}</span>
         <div className="onboard-step-copy">
-          <strong>{step === 1 ? "Entreprise" : "Administrateur initial"}</strong>
+          <strong>{step === 1 ? "Entreprise" : "Coordinateur initial"}</strong>
           <small>{step === 1 ? "Informations générales" : "Votre accès sécurisé"}</small>
         </div>
         <span className="onboard-step-count">ÉTAPE {step} SUR 2</span>
@@ -142,11 +142,11 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
       ) : (
         <>
           <section className="onboard-section">
-            <h3>Administrateur initial</h3>
+            <h3>Coordinateur de l’entreprise</h3>
             <div className="onboard-grid">
               <label className="f-plain"><span>Nom complet *</span><input style={input} required value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} placeholder="Prénom Nom" /></label>
               <label className="f-plain"><span>Email de connexion *</span><input style={input} required type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin@entreprise.cg" /></label>
-              <label className="f-plain"><span>Mot de passe *</span><input style={input} required type="password" minLength={8} autoComplete="new-password" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="8 caractères minimum" /></label>
+              <label className="f-plain"><span>Mot de passe *</span><input style={input} required type="password" minLength={12} autoComplete="new-password" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="12 caractères minimum" /></label>
               <label className="f-plain"><span>Confirmation *</span><input style={input} required type="password" minLength={8} autoComplete="new-password" value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Répéter le mot de passe" /></label>
             </div>
           </section>

@@ -24,13 +24,20 @@ export async function toggleCompanyAction(id: string, activate: boolean): Promis
   try {
     const company = await prisma.company.findUnique({ where: { id } });
     if (!company) return { ok: false, error: "Entreprise introuvable." };
-    await prisma.company.update({ where: { id }, data: { isActive: activate } });
+    await prisma.company.update({
+      where: { id },
+      data: {
+        isActive: activate,
+        ...(activate && (company.onboardingStatus === "PENDING" || company.onboardingStatus === "REJECTED") ? { onboardingStatus: "APPROVED" } : {}),
+        ...(!activate && company.onboardingStatus === "PENDING" ? { onboardingStatus: "REJECTED" } : {}),
+      },
+    });
     await logAudit({
       companyId: company.id,
-      action: activate ? "reactivate" : "deactivate",
+      action: !activate && company.onboardingStatus === "PENDING" ? "reject" : activate && company.onboardingStatus !== "APPROVED" ? "approve" : activate ? "reactivate" : "deactivate",
       entity: "company",
       entityId: company.id,
-      detail: `Entreprise « ${company.name} » ${activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
+      detail: `Entreprise « ${company.name} » ${!activate && company.onboardingStatus === "PENDING" ? "refusée" : activate && company.onboardingStatus !== "APPROVED" ? "approuvée et activée" : activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
     });
     revalidatePath("/superadmin");
     revalidatePath(`/superadmin/entreprises/${company.id}`);

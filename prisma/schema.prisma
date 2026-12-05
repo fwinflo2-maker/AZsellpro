@@ -29,6 +29,8 @@ model Company {
   currency    String   @default("XAF")
   country     String   @default("CG")
   isActive    Boolean  @default(true) @map("is_active")
+  /** PENDING jusqu’à la validation du superadmin ; APPROVED pour les espaces validés/existants. */
+  onboardingStatus String @default("APPROVED") @map("onboarding_status")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 

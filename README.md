@@ -15,7 +15,7 @@ ERP web de gestion commerciale, financière et comptable conforme au **SYSCOHADA
 npm install
 cp .env.example .env   # renseigner DATABASE_URL (MySQL)
 npm run db:push        # créer les tables
-npm run db:seed        # données de démonstration
+AZP_SUPERADMIN_NAME="Superadmin" AZP_SUPERADMIN_EMAIL="admin@exemple.cg" AZP_SUPERADMIN_PASSWORD="..." npm run db:seed  # initialiser le superadmin
 npm run dev            # http://localhost:3000
 ```
 
@@ -33,4 +33,7 @@ Le modèle Prisma complet des 15 modules est dans `prisma/schema.prisma`. Les é
 | `npm run build` | Build de production |
 | `npm run lint` | ESLint |
 | `npm run db:push` | Synchronise le schéma Prisma vers MySQL |
-| `npm run db:seed` | Charge les données de démonstration |
+| `npm run db:seed` | Crée le premier compte Superadmin depuis des variables d’environnement (aucun compte métier de démonstration) |
+| `npm run db:remove-demo-accounts` | Affiche les anciens comptes de démonstration ciblés ; suppression seulement avec sauvegarde, `--execute` et `CONFIRM_DEMO_ACCOUNT_REMOVAL=seed-company` |
+
+Les inscriptions d’entreprise sont créées en état **PENDING** et restent bloquées jusqu’à leur approbation par le Superadmin. Après une sauvegarde, appliquer le nouveau champ d’état avec `npm run db:push`. Les rôles métier initiaux sont « Utilisateur d’agence », « Directeur d’agence » et « Coordinateur d’entreprise » ; le compte créé lors de l’inscription est le coordinateur initial. Le Superadmin est séparé des comptes entreprise.

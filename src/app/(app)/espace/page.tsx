@@ -53,6 +53,8 @@ export default async function EspacePage() {
   // Le responsable d'agence ouvre son espace d'administration/supervision.
   const home = getWorkspaceHome(ctx);
   if (home.role === "admin") redirect("/administration");
+  if (home.role === "dg") redirect("/direction/synthese");
+  if (home.role === "resp") redirect("/direction/equipe");
 
   const agencyIds = scopeAgencyIds(ctx);
   const companyId = ctx.companyId!;

@@ -11,6 +11,9 @@ import type { SessionContext } from "@/lib/session";
 
 const DIRECTION_ROLES = new Set([
   "Administrateur",
+  "Coordinateur d’entreprise",
+  "Directeur d’agence",
+  "Responsable d'agence",
   "Directeur général",
   "Assistant de direction",
   "Auditeur",

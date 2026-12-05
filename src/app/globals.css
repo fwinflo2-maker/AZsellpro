@@ -1792,3 +1792,6 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   .erp-launch-item { width: auto; min-height: 94px; font-size: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { .erp-launch-item { transition: none; } .erp-launch-item:hover { transform: none; } }
+
+.team-user-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); align-items: end; gap: 12px; }
+.form-success { color: var(--green); font-size: 12px; }

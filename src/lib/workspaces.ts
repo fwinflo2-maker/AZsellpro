@@ -39,8 +39,10 @@ export interface WorkspaceData {
 const num = (v: unknown) => Number(v ?? 0);
 
 function detectRole(label: string): WorkspaceRole {
-  const l = label.toLowerCase();
+  const l = label.toLowerCase().replace(/[’‘]/g, "'");
   if (l.includes("admin")) return "admin";
+  if (l.includes("coordinateur")) return "dg";
+  if (l.includes("directeur d'agence") || l.includes("responsable d'agence")) return "resp";
   if (l.includes("directeur") || l.includes("dg")) return "dg";
   if (l.includes("responsable")) return "resp";
   if (l.includes("comptable") || l.includes("compta")) return "compta";
