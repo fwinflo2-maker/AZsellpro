@@ -2,6 +2,8 @@
 
 Ce document rassemble l'état vérifié du dépôt et toutes les instructions nécessaires aux agents / développeurs travaillant sur **Windows** et **Hostinger** pour convertir `AZsellpro+` en application Windows installable (`.msi` / `.exe`) avec **Tauri 2**, **Rust**, **SQLite local hors ligne** et **API HTTPS Hostinger**.
 
+> Pour l'ordre d'exécution pas à pas destiné à l'agent local Windows, voir également **`docs/AGENT-WINDOWS-RUNBOOK.md`**.
+
 ---
 
 ## 1. État réel du dépôt (vérifié sur `arena/15501bb3-azsellpro`)
