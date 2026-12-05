@@ -4,7 +4,6 @@ import Link from "next/link";
 import { getSessionContext } from "@/lib/session";
 import { getWorkspace } from "@/lib/workspaces";
 import { MODULES } from "@/lib/nav";
-import { visibleModules } from "@/lib/module-access";
 
 export const instant = false;
 
@@ -18,8 +17,6 @@ export default async function EspacePage() {
   // L'administrateur n'a pas d'espace métier : son accueil est la console d'administration.
   if (ws.role === "admin") redirect("/administration");
 
-  // Raccourcis de l'écran d'accueil filtrés avec les mêmes gardes serveur que la navigation.
-  const allowedModules = await visibleModules(ctx);
   const launchGroups = [
     { key: "gestion", label: "Gestion" },
     { key: "finance", label: "Finance" },
@@ -38,9 +35,7 @@ export default async function EspacePage() {
       </header>
 
       {launchGroups.map((group) => {
-        const modules = MODULES.filter((module) =>
-          module.group === group.key && allowedModules.has(module.key),
-        );
+        const modules = MODULES.filter((module) => module.group === group.key);
         if (!modules.length) return null;
         return (
           <section key={group.key} className="launcher-group" aria-label={group.label}>

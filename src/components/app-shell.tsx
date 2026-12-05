@@ -18,7 +18,6 @@ interface SessionProfile {
   roleLabel: string;
   agencyName?: string;
   scope: "all" | "agency";
-  permissions?: Record<string, { view?: boolean } | undefined>;
 }
 
 function readProfileCookie(): SessionProfile | null {
@@ -37,15 +36,11 @@ interface CompanyBadge {
   logoUrl: string | null;
 }
 
-export function AppShell({ children, profile: serverProfile, agencies = [], access, company }: {
+export function AppShell({ children, profile: serverProfile, agencies = [], company }: {
   children: React.ReactNode;
   profile?: SessionProfile | null;
   /** Agences autorisées pour l'utilisateur connecté (vide = sélecteur minimal). */
   agencies?: AgencyOption[];
-  /** Écrans visibles calculés côté serveur (miroir des gardes de pages).
-   *  Prioritaire sur le filtrage par permissions du cookie ; absent = repli
-   *  sur les permissions du profil. */
-  access?: string[];
   company?: CompanyBadge | null;
 }) {
   const pathname = usePathname();
@@ -128,17 +123,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
     "espace";
   const current = MODULES.find((m) => m.key === currentKey) ?? MODULES[0];
 
-  // Filtrage des écrans — prompt maitre §5.
-  // Priorité : `access` calculé côté serveur (visibleModules = miroir exact
-  // des gardes de pages, ex. rôle requis pour /direction). Repli : permissions
-  // du profil (cookie `azp_profile` ou profil serveur). Profil non chargé :
-  // on affiche le périmètre le plus large.
-  const accessSet = access ? new Set(access) : null;
-  const canSee = (m: (typeof MODULES)[number]) => {
-    if (accessSet) return m.key === "espace" || accessSet.has(m.key);
-    if (!m.perm || !profile) return true;
-    return m.perm.some((p) => profile.permissions?.[p]?.view === true);
-  };
+  // Les menus sont communs à toutes les agences ; les pages conservent leurs contrôles d'accès serveur.
   const displayName = profile?.name ?? "Utilisateur";
   const displayRole = profile?.roleLabel ?? "Session en cours";
   const avatarText = displayName.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "U";
@@ -174,7 +159,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
 
       <nav aria-label="Navigation principale" style={{ overflowY: "auto", flex: 1 }}>
         {NAV_GROUPS.map((group) => {
-          const items = MODULES.filter((m) => m.group === group.key && canSee(m));
+          const items = MODULES.filter((m) => m.group === group.key);
           if (!items.length) return null;
           return (
             <div className="nav-group" key={group.key}>
@@ -196,8 +181,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
         })}
 
         {(() => {
-          const quickLinks = EXTRA_NAV.filter((l) =>
-            accessSet ? accessSet.has(l.href) : !profile || l.perm.some((p) => profile.permissions?.[p]?.view === true));
+          const quickLinks = EXTRA_NAV;
           if (!quickLinks.length) return null;
           return (
             <div className="nav-group">
