@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getSuperAdminContext } from "@/lib/superadmin";
 import { prisma } from "@/lib/prisma";
 import { SuperadminCompanies } from "./companies-client";
+import { PendingRequests } from "./pending-requests";
 
 export const instant = false;
 
@@ -38,6 +39,10 @@ export default async function SuperadminPage() {
     agenciesActive: c.agencies.filter((a) => a.isActive).length,
     users: c._count.users,
   }));
+
+  const pendingRequests = rows
+    .filter((r) => r.onboardingStatus === "PENDING")
+    .map((r) => ({ id: r.id, name: r.name, legalForm: r.legalForm, email: r.email, createdAt: r.createdAt }));
 
   const totalAgencies = rows.reduce((s, r) => s + r.agencies, 0);
   const totalUsers = rows.reduce((s, r) => s + r.users, 0);
@@ -91,6 +96,8 @@ export default async function SuperadminPage() {
           </div>
         ))}
       </section>
+
+      <PendingRequests companies={pendingRequests} />
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20 }}>
         <div className="card">

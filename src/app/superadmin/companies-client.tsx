@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition, type CSSProperties } from "react";
-import { Eye, Pencil, Power, Trash2, X } from "lucide-react";
+import { Check, Eye, Pencil, Power, Trash2, X } from "lucide-react";
 import { deleteCompanyAction, toggleCompanyAction, updateCompanyAction } from "./actions";
 import { Spinner } from "@/components/spinner";
 
@@ -46,6 +46,16 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
     setError(null);
     startTransition(async () => {
       const res = await toggleCompanyAction(c.id, !c.isActive);
+      if (!res.ok) setError(res.error ?? "Erreur.");
+    });
+  }
+
+  function reject(c: CompanyRow) {
+    const ok = window.confirm(`Refuser la demande d'inscription de l'entreprise « ${c.name} » ?`);
+    if (!ok) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await toggleCompanyAction(c.id, false);
       if (!res.ok) setError(res.error ?? "Erreur.");
     });
   }
@@ -138,6 +148,16 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
                   )}
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                  {c.onboardingStatus === "PENDING" && (
+                    <>
+                      <button className="btn btn-primary btn-sm" onClick={() => toggle(c)} disabled={pending}>
+                        <Check size={13} /> Approuver
+                      </button>{" "}
+                      <button className="btn btn-secondary btn-sm" onClick={() => reject(c)} disabled={pending}>
+                        <X size={13} /> Refuser
+                      </button>{" "}
+                    </>
+                  )}
                   <Link className="icon-btn" href={`/superadmin/entreprises/${c.id}`} aria-label="Voir les agences" title="Voir les agences">
                     <Eye size={14} />
                   </Link>
