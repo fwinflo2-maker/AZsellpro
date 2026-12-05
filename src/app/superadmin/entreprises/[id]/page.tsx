@@ -6,6 +6,7 @@ import { getSuperAdminContext } from "@/lib/superadmin";
 import { prisma } from "@/lib/prisma";
 import { AgencyManager } from "./agency-manager-client";
 import { UserManager } from "./user-manager-client";
+import { DeleteCompanyButton } from "./delete-company-button";
 
 export const instant = false;
 
@@ -88,6 +89,12 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
         </div>
         <div className="head-actions">
           <span className={`pill ${company.isActive ? "green" : "gray"}`}><i />{company.isActive ? "Active" : "Inactive"}</span>
+          <DeleteCompanyButton
+            companyId={company.id}
+            companyName={company.name}
+            agencies={company._count.agencies}
+            users={company._count.users}
+          />
         </div>
       </div>
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition, type CSSProperties } from "react";
-import { CheckCircle2, FileDown, PackageCheck, Plus, Send, Trash2, X } from "lucide-react";
+import { CheckCircle2, FileDown, PackageCheck, Plus, RotateCcw, Send, Trash2, X } from "lucide-react";
 import { ModulePage } from "@/components/module-page";
 import { amount } from "@/lib/format";
 import {
   createPurchaseOrderAction,
   orderPurchaseOrderAction,
   receivePurchaseOrderAction,
+  returnPurchaseOrderAction,
   createSupplierInvoiceAction,
   paySupplierInvoiceAction,
 } from "./actions";
@@ -151,15 +152,20 @@ export function AchatsClient(props: {
   defaultAgencyId: string;
   canChooseAgency: boolean;
   canCreate: boolean;
+  canEdit: boolean;
   canValidate: boolean;
 }) {
   const [tab, setTab] = useState<"orders" | "invoices">("orders");
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [payFor, setPayFor] = useState<SupplierInvoice | null>(null);
   const [payAmount, setPayAmount] = useState(0);
   const [payMethod, setPayMethod] = useState<"cash" | "bank" | "mobile_money" | "check">("bank");
+  const [returnOrder, setReturnOrder] = useState<Order | null>(null);
+  const [returnQty, setReturnQty] = useState<Record<string, number>>({});
+  const [returnReason, setReturnReason] = useState("");
   const [, startTransition] = useTransition();
 
   const agencyName = useMemo(() => new Map(props.agencies.map((a) => [a.id, a.name])), [props.agencies]);
@@ -177,13 +183,54 @@ export function AchatsClient(props: {
   function submitPayment() {
     if (!payFor) return;
     setError(null);
+    setNotice(null);
     startTransition(async () => {
       const res = await paySupplierInvoiceAction({
         invoiceId: payFor.id, method: payMethod, amount: payAmount,
       });
       setPendingId(null);
-      if (res.ok) { setPayFor(null); setPayAmount(0); }
-      else setError(res.error ?? "Erreur.");
+      if (res.ok) {
+        setNotice(res.pending ? "Paiement soumis à validation." : "Paiement enregistré.");
+        setPayFor(null);
+        setPayAmount(0);
+      } else setError(res.error ?? "Erreur.");
+    });
+  }
+
+  function openReturnModal(order: Order) {
+    setError(null);
+    setNotice(null);
+    setReturnOrder(order);
+    const initial: Record<string, number> = {};
+    for (const l of order.lines) initial[l.id] = 0;
+    setReturnQty(initial);
+    setReturnReason("");
+  }
+
+  function submitReturn() {
+    if (!returnOrder) return;
+    const lines = returnOrder.lines
+      .map((l) => ({ lineId: l.id, quantity: Number(returnQty[l.id] ?? 0) }))
+      .filter((l) => l.quantity > 0);
+    if (!lines.length) {
+      setError("Indiquez au moins une quantité à retourner.");
+      return;
+    }
+    setError(null);
+    setPendingId(returnOrder.id);
+    startTransition(async () => {
+      const res = await returnPurchaseOrderAction({
+        orderId: returnOrder.id,
+        lines,
+        reason: returnReason.trim() || undefined,
+      });
+      setPendingId(null);
+      if (res.ok) {
+        setNotice(`Retour fournisseur ${res.reference ?? ""} enregistré (stock & comptabilité mis à jour).`);
+        setReturnOrder(null);
+      } else {
+        setError(res.error ?? "Erreur lors du retour.");
+      }
     });
   }
 
@@ -192,6 +239,11 @@ export function AchatsClient(props: {
 
   return (
     <ModulePage moduleKey="achats">
+      {notice && (
+        <p style={{ marginBottom: 12, padding: "10px 14px", borderRadius: 10, background: "var(--green-soft, #ecfdf5)", color: "var(--green)", fontSize: 13 }}>
+          {notice}
+        </p>
+      )}
       {error && <p className="form-error" style={{ marginBottom: 12 }}>{error}</p>}
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", marginBottom: 4 }}>
@@ -263,7 +315,7 @@ export function AchatsClient(props: {
                         </button>
                       )}
                       {(o.status === "RECEIVED" || o.status === "PARTIALLY_RECEIVED") && props.canCreate && (
-                        <button className="btn btn-secondary btn-sm" disabled={pendingId === o.id}
+                        <button className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} disabled={pendingId === o.id}
                           onClick={() => run(o.id, async (id) => {
                             const order = props.orders.find((x) => x.id === id);
                             if (!order) return { ok: false, error: "Commande introuvable." };
@@ -272,6 +324,19 @@ export function AchatsClient(props: {
                           {pendingId === o.id ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Facturer
                         </button>
                       )}
+                      {(o.status === "PARTIALLY_RECEIVED" || o.status === "RECEIVED" || o.status === "INVOICED") &&
+                        (props.canEdit || props.canValidate) &&
+                        o.lines.some((l) => l.received > 0) && (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            style={{ marginLeft: 4 }}
+                            disabled={pendingId === o.id}
+                            onClick={() => openReturnModal(o)}
+                            title="Retourner des articles au fournisseur"
+                          >
+                            <RotateCcw size={13} /> Retour
+                          </button>
+                        )}
                     </td>
                   </tr>
                 ))}
@@ -356,6 +421,72 @@ export function AchatsClient(props: {
               <button className="btn btn-secondary" onClick={() => setPayFor(null)}>Annuler</button>
               <button className="btn btn-primary" onClick={submitPayment} disabled={pendingId === payFor.id || !(payAmount > 0)}>
                 {pendingId === payFor.id ? <><Spinner size={13} /> Paiement…</> : "Enregistrer le paiement"}
+              </button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {returnOrder && (
+        <div className="modal-backdrop" onClick={() => setReturnOrder(null)}>
+          <div className="modal-card" style={{ maxWidth: 620 }} onClick={(e) => e.stopPropagation()}>
+            <header className="modal-head">
+              <div>
+                <h3>Retour fournisseur — {returnOrder.reference}</h3>
+                <p>{returnOrder.supplier} · Les quantités retournées sortent du stock et créditent le compte fournisseur.</p>
+              </div>
+              <button className="icon-btn" onClick={() => setReturnOrder(null)} aria-label="Fermer"><X size={16} /></button>
+            </header>
+            <div className="modal-body">
+              <div className="table-wrap">
+                <table className="tbl">
+                  <thead>
+                    <tr>
+                      <th>Article</th>
+                      <th className="num" style={{ width: 90 }}>Reçu</th>
+                      <th className="num" style={{ width: 110 }}>Qté retour</th>
+                      <th className="num" style={{ width: 110 }}>P.U. HT</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {returnOrder.lines.filter((l) => l.received > 0).map((l) => (
+                      <tr key={l.id}>
+                        <td className="cell-strong">{l.item}</td>
+                        <td className="num cell-muted">{l.received}</td>
+                        <td>
+                          <input
+                            style={inputStyle}
+                            type="number"
+                            min={0}
+                            max={l.received}
+                            step="any"
+                            value={returnQty[l.id] ?? 0}
+                            onChange={(e) => {
+                              const q = Math.max(0, Math.min(l.received, Number(e.target.value) || 0));
+                              setReturnQty((prev) => ({ ...prev, [l.id]: q }));
+                            }}
+                          />
+                        </td>
+                        <td className="num">{amount(l.unitPrice)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <label className="field" style={{ marginTop: 12 }}>
+                <span>Motif du retour (optionnel)</span>
+                <input
+                  style={inputStyle}
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  placeholder="Marchandise défectueuse, non conforme, surplus…"
+                />
+              </label>
+            </div>
+            <footer className="modal-foot">
+              <button className="btn btn-secondary" onClick={() => setReturnOrder(null)}>Annuler</button>
+              <button className="btn btn-primary" onClick={submitReturn} disabled={pendingId === returnOrder.id}>
+                {pendingId === returnOrder.id ? <><Spinner size={13} /> Validation…</> : "Valider le retour"}
               </button>
             </footer>
           </div>

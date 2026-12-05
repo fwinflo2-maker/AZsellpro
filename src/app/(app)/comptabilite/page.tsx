@@ -8,6 +8,7 @@ import {
   listJournals,
   listAccounts,
   getGrandLivre,
+  listLettrageLines,
 } from "@/lib/compta";
 import { dateFr } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
@@ -51,8 +52,9 @@ export default async function ComptabilitePage({
 
   const accountId = str(params.compte);
   const journalCode = str(params.journal);
+  const lettrageAccountId = str(params.lettrageCompte);
 
-  const [fiscalYear, balance, entries, journals, accounts, livre, fluxLines] = await Promise.all([
+  const [fiscalYear, balance, entries, journals, accounts, livre, fluxLines, lettrageLines, extournes] = await Promise.all([
     getCurrentFiscalYear(companyId),
     getBalance(companyId, analyticIds),
     listJournalEntries(companyId, {
@@ -72,7 +74,16 @@ export default async function ComptabilitePage({
       },
       include: { account: { select: { code: true, label: true } } },
     }),
+    listLettrageLines(companyId, {
+      accountId: lettrageAccountId ?? undefined,
+      agencyIds: analyticIds,
+    }),
+    prisma.journalEntry.findMany({
+      where: { companyId, sourceType: "extourne", sourceId: { not: null } },
+      select: { sourceId: true },
+    }),
   ]);
+  const reversedIds = new Set(extournes.map((e) => e.sourceId!).filter(Boolean));
 
   const journalIdFilter = journalCode
     ? journals.find((j) => j.code === journalCode)?.id
@@ -108,6 +119,7 @@ export default async function ComptabilitePage({
         reference: e.reference,
         label: e.label,
         posted: e.isPosted,
+        isReversed: e.sourceType === "extourne" || reversedIds.has(e.id),
         debit: Math.round(e.lines.reduce((s, l) => s + Number(l.debit), 0) * 100) / 100,
         credit: Math.round(e.lines.reduce((s, l) => s + Number(l.credit), 0) * 100) / 100,
         lines: e.lines.map((l) => ({
@@ -141,11 +153,27 @@ export default async function ComptabilitePage({
       agencyFilter={agencyFilter?.code ?? "ALL"}
       journalFilter={journalCode}
       accountFilter={accountId}
+      lettrageAccountFilter={lettrageAccountId}
+      lettrageLines={lettrageLines.map((l) => ({
+        id: l.id,
+        accountId: l.account.id,
+        accountCode: l.account.code,
+        accountLabel: l.account.label,
+        date: dateFr(l.entry.entryDate),
+        journal: l.entry.journal.code,
+        reference: l.entry.reference,
+        label: l.entry.label,
+        debit: Number(l.debit),
+        credit: Number(l.credit),
+        lettrage: l.lettrage,
+      }))}
       query={new URLSearchParams(
         Object.entries(params).flatMap(([k, v]) =>
           typeof v === "string" ? [[k, v] as [string, string]] : [],
         ),
       ).toString()}
+      canEdit={ctx.can("accounting", "edit")}
+      canReverse={ctx.hasSpecial("EXTOURNER_ECRITURE")}
       canClose={ctx.can("accounting", "close")}
       canExport={ctx.can("accounting", "export")}
     />

@@ -1,36 +1,228 @@
-// Sauvegardes (PROMPT E §8) — export JSON horodaté de la base dans /backups,
+// Sauvegardes (PROMPT E §8) — export JSON horodaté par société dans /backups,
 // exécution manuelle, historique en base et test de restauration.
 
 import { mkdir, writeFile, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { assertBackupCompanyMatch, resolveBackupPath } from "@/lib/backup-guard";
 
-const BACKUP_DIR = path.join(process.cwd(), "backups");
+const BACKUP_DIR = path.resolve(process.cwd(), "backups");
 
-/** Tables exportées (ordre = cohérence approximative pour une restauration manuelle). */
-const TABLES = [
-  "company", "agency", "fiscalYear", "role", "rolePermission", "user", "userAgency",
-  "userPermissionOverride", "specialRight", "specialRightOverride", "itemCategory", "unit", "item",
-  "stockLevel", "customer", "supplier", "salesDocument", "documentLine", "customerPayment",
-  "purchaseOrder", "purchaseOrderLine", "supplierInvoice", "supplierPayment", "cashRegister",
-  "cashSession", "cashMovement", "bankAccount", "bankTransaction", "account", "journal",
-  "journalEntry", "journalEntryLine", "taxRate", "currency", "documentSequence", "approvalRule",
-  "fixedAsset", "fixedAssetDepreciation", "stockInventory", "stockInventoryLine", "stockTransfer",
-  "stockTransferLine", "notification", "auditLog", "approvalFlow", "approvalStep", "approvalRequest",
-  "approvalDecision", "delegation", "alertRule", "documentTemplate", "backupRun", "dataImport",
-  "companySetting", "stockMovement",
-] as const;
+async function dumpCompanyTables(companyId: string): Promise<Record<string, unknown[]>> {
+  const [
+    company,
+    agency,
+    fiscalYear,
+    role,
+    rolePermission,
+    user,
+    userAgency,
+    userPermissionOverride,
+    specialRight,
+    specialRightOverride,
+    itemCategory,
+    unit,
+    item,
+    stockLevel,
+    customer,
+    supplier,
+    salesDocument,
+    documentLine,
+    customerPayment,
+    purchaseOrder,
+    purchaseOrderLine,
+    supplierInvoice,
+    supplierPayment,
+    cashRegister,
+    cashSession,
+    cashMovement,
+    bankAccount,
+    bankTransaction,
+    account,
+    journal,
+    journalEntry,
+    journalEntryLine,
+    taxRate,
+    currency,
+    documentSequence,
+    approvalRule,
+    fixedAsset,
+    fixedAssetDepreciation,
+    stockInventory,
+    stockInventoryLine,
+    stockTransfer,
+    stockTransferLine,
+    notification,
+    auditLog,
+    approvalFlow,
+    approvalStep,
+    approvalRequest,
+    approvalDecision,
+    delegation,
+    alertRule,
+    documentTemplate,
+    backupRun,
+    dataImport,
+    companySetting,
+    stockMovement,
+    device,
+    syncOperation,
+    numberRange,
+  ] = await Promise.all([
+    prisma.company.findMany({ where: { id: companyId } }),
+    prisma.agency.findMany({ where: { companyId } }),
+    prisma.fiscalYear.findMany({ where: { companyId } }),
+    prisma.role.findMany({ where: { companyId } }),
+    prisma.rolePermission.findMany({ where: { role: { companyId } } }),
+    prisma.user.findMany({
+      where: { companyId },
+      select: {
+        id: true,
+        companyId: true,
+        roleId: true,
+        name: true,
+        email: true,
+        phone: true,
+        isActive: true,
+        mustChangePassword: true,
+        totpEnabled: true,
+        lastLoginAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.userAgency.findMany({ where: { user: { companyId } } }),
+    prisma.userPermissionOverride.findMany({ where: { user: { companyId } } }),
+    prisma.specialRight.findMany({ where: { role: { companyId } } }),
+    prisma.specialRightOverride.findMany({ where: { user: { companyId } } }),
+    prisma.itemCategory.findMany({ where: { companyId } }),
+    prisma.unit.findMany({ where: { companyId } }),
+    prisma.item.findMany({ where: { companyId } }),
+    prisma.stockLevel.findMany({ where: { agency: { companyId } } }),
+    prisma.customer.findMany({ where: { companyId } }),
+    prisma.supplier.findMany({ where: { companyId } }),
+    prisma.salesDocument.findMany({ where: { companyId } }),
+    prisma.documentLine.findMany({ where: { document: { companyId } } }),
+    prisma.customerPayment.findMany({ where: { companyId } }),
+    prisma.purchaseOrder.findMany({ where: { companyId } }),
+    prisma.purchaseOrderLine.findMany({ where: { order: { companyId } } }),
+    prisma.supplierInvoice.findMany({ where: { companyId } }),
+    prisma.supplierPayment.findMany({ where: { companyId } }),
+    prisma.cashRegister.findMany({ where: { agency: { companyId } } }),
+    prisma.cashSession.findMany({ where: { register: { agency: { companyId } } } }),
+    prisma.cashMovement.findMany({ where: { session: { register: { agency: { companyId } } } } }),
+    prisma.bankAccount.findMany({ where: { companyId } }),
+    prisma.bankTransaction.findMany({ where: { account: { companyId } } }),
+    prisma.account.findMany({ where: { companyId } }),
+    prisma.journal.findMany({ where: { companyId } }),
+    prisma.journalEntry.findMany({ where: { companyId } }),
+    prisma.journalEntryLine.findMany({ where: { entry: { companyId } } }),
+    prisma.taxRate.findMany({ where: { companyId } }),
+    prisma.currency.findMany({ where: { companyId } }),
+    prisma.documentSequence.findMany({ where: { companyId } }),
+    prisma.approvalRule.findMany({ where: { companyId } }),
+    prisma.fixedAsset.findMany({ where: { companyId } }),
+    prisma.fixedAssetDepreciation.findMany({ where: { asset: { companyId } } }),
+    prisma.stockInventory.findMany({ where: { companyId } }),
+    prisma.stockInventoryLine.findMany({ where: { inventory: { companyId } } }),
+    prisma.stockTransfer.findMany({ where: { companyId } }),
+    prisma.stockTransferLine.findMany({ where: { transfer: { companyId } } }),
+    prisma.notification.findMany({ where: { companyId } }),
+    prisma.auditLog.findMany({ where: { companyId } }),
+    prisma.approvalFlow.findMany({ where: { companyId } }),
+    prisma.approvalStep.findMany({ where: { flow: { companyId } } }),
+    prisma.approvalRequest.findMany({ where: { companyId } }),
+    prisma.approvalDecision.findMany({ where: { request: { companyId } } }),
+    prisma.delegation.findMany({ where: { companyId } }),
+    prisma.alertRule.findMany({ where: { companyId } }),
+    prisma.documentTemplate.findMany({ where: { companyId } }),
+    prisma.backupRun.findMany({ where: { companyId } }),
+    prisma.dataImport.findMany({ where: { companyId } }),
+    prisma.companySetting.findMany({ where: { companyId } }),
+    prisma.stockMovement.findMany({ where: { companyId } }),
+    prisma.device.findMany({
+      where: { companyId },
+      select: {
+        id: true,
+        companyId: true,
+        agencyId: true,
+        userId: true,
+        name: true,
+        platform: true,
+        fingerprintHash: true,
+        lastSyncAt: true,
+        lastSeenAt: true,
+        revokedAt: true,
+        createdAt: true,
+      },
+    }),
+    prisma.syncOperation.findMany({ where: { companyId } }),
+    prisma.numberRange.findMany({ where: { companyId } }),
+  ]);
 
-type TableName = (typeof TABLES)[number];
-
-async function dumpTable(name: TableName): Promise<unknown[]> {
-  const delegate = (prisma as unknown as Record<string, { findMany: (a?: unknown) => Promise<unknown[]> }>)[name];
-  if (!delegate) return [];
-  return delegate.findMany({});
+  return {
+    company,
+    agency,
+    fiscalYear,
+    role,
+    rolePermission,
+    user,
+    userAgency,
+    userPermissionOverride,
+    specialRight,
+    specialRightOverride,
+    itemCategory,
+    unit,
+    item,
+    stockLevel,
+    customer,
+    supplier,
+    salesDocument,
+    documentLine,
+    customerPayment,
+    purchaseOrder,
+    purchaseOrderLine,
+    supplierInvoice,
+    supplierPayment,
+    cashRegister,
+    cashSession,
+    cashMovement,
+    bankAccount,
+    bankTransaction,
+    account,
+    journal,
+    journalEntry,
+    journalEntryLine,
+    taxRate,
+    currency,
+    documentSequence,
+    approvalRule,
+    fixedAsset,
+    fixedAssetDepreciation,
+    stockInventory,
+    stockInventoryLine,
+    stockTransfer,
+    stockTransferLine,
+    notification,
+    auditLog,
+    approvalFlow,
+    approvalStep,
+    approvalRequest,
+    approvalDecision,
+    delegation,
+    alertRule,
+    documentTemplate,
+    backupRun,
+    dataImport,
+    companySetting,
+    stockMovement,
+    device,
+    syncOperation,
+    numberRange,
+  };
 }
 
-/** Exécute une sauvegarde complète et enregistre le BackupRun. */
+/** Exécute une sauvegarde strictement isolée à la société et enregistre le BackupRun. */
 export async function runBackup(
   ctx: { companyId: string; dbUser?: { id: string } | null },
   kind: "MANUAL" | "SCHEDULED" = "MANUAL",
@@ -41,31 +233,32 @@ export async function runBackup(
   try {
     await mkdir(BACKUP_DIR, { recursive: true });
     const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const fileName = `azsellpro-${stamp}.json`;
+    const shortCompany = ctx.companyId.replace(/[^a-zA-Z0-9_-]/g, "").slice(-6) || "tenant";
+    const fileName = `azsellpro-${shortCompany}-${stamp}.json`;
     const filePath = path.join(BACKUP_DIR, fileName);
 
-    const dump: Record<string, unknown> = {
-      meta: { app: "AZsellpro+", createdAt: new Date().toISOString(), version: 1 },
-      tables: {} as Record<string, unknown[]>,
+    const tables = await dumpCompanyTables(ctx.companyId);
+    const dump = {
+      meta: { app: "AZsellpro+", companyId: ctx.companyId, createdAt: new Date().toISOString(), version: 2 },
+      tables,
     };
-    const stats: Record<string, number> = {};
-    for (const t of TABLES) {
-      const rows = await dumpTable(t);
-      (dump.tables as Record<string, unknown[]>)[t] = rows;
-      stats[t] = rows.length;
-    }
-    // Sérialisation JSON : Decimal → string via toJSON de Prisma (déjà géré).
     await writeFile(filePath, JSON.stringify(dump), "utf8");
     const { size } = await stat(filePath);
+
+    const stats: Record<string, number> = {};
+    for (const [k, rows] of Object.entries(tables)) stats[k] = rows.length;
 
     const done = await prisma.backupRun.update({
       where: { id: run.id },
       data: { status: "SUCCESS", filePath: `backups/${fileName}`, sizeBytes: size, stats, finishedAt: new Date() },
     });
     await logAudit({
-      companyId: ctx.companyId, userId: ctx.dbUser?.id ?? null,
-      action: "backup", entity: "backup_run", entityId: run.id,
-      detail: `Sauvegarde ${fileName} — ${size} octets, ${TABLES.length} tables`,
+      companyId: ctx.companyId,
+      userId: ctx.dbUser?.id ?? null,
+      action: "backup",
+      entity: "backup_run",
+      entityId: run.id,
+      detail: `Sauvegarde ${fileName} — ${size} octets, ${Object.keys(tables).length} tables`,
     });
     return { ok: true as const, run: done };
   } catch (e) {
@@ -82,7 +275,7 @@ export async function listBackups(companyId: string, take = 50) {
   return prisma.backupRun.findMany({ where: { companyId }, orderBy: { startedAt: "desc" }, take });
 }
 
-/** Test de restauration : relit le fichier et vérifie qu'il est complet. */
+/** Test de restauration : relit le fichier et vérifie son appartenance et son intégrité. */
 export async function testRestore(
   ctx: { companyId: string; dbUser?: { id: string } | null },
   runId: string,
@@ -91,18 +284,22 @@ export async function testRestore(
   if (!run) return { ok: false, error: "Sauvegarde introuvable." };
   if (run.status !== "SUCCESS" || !run.filePath) return { ok: false, error: "Sauvegarde non exploitable." };
   try {
-    const abs = path.join(process.cwd(), run.filePath);
+    const abs = resolveBackupPath(BACKUP_DIR, run.filePath);
     const raw = await readFile(abs, "utf8");
-    const parsed = JSON.parse(raw) as { meta?: { app?: string }; tables?: Record<string, unknown[]> };
+    const parsed = JSON.parse(raw) as { meta?: { app?: string; companyId?: string }; tables?: Record<string, unknown[]> };
     if (parsed.meta?.app !== "AZsellpro+" || !parsed.tables) {
       return { ok: false, error: "Fichier invalide (format non reconnu)." };
     }
+    assertBackupCompanyMatch(parsed.meta.companyId, ctx.companyId);
     const stats: Record<string, number> = {};
     for (const [k, v] of Object.entries(parsed.tables)) stats[k] = Array.isArray(v) ? v.length : 0;
     const { size } = await stat(abs);
     await logAudit({
-      companyId: ctx.companyId, userId: ctx.dbUser?.id ?? null,
-      action: "test_restore", entity: "backup_run", entityId: run.id,
+      companyId: ctx.companyId,
+      userId: ctx.dbUser?.id ?? null,
+      action: "test_restore",
+      entity: "backup_run",
+      entityId: run.id,
       detail: `Test de restauration OK — ${run.filePath} (${size} octets, ${Object.keys(stats).length} tables)`,
     });
     return { ok: true, stats, sizeBytes: size };

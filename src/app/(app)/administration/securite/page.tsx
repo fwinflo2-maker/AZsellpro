@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
+import { listCompanyDevices } from "@/lib/sync-server";
 import { AdminTabs } from "../admin-tabs";
 import { SecuriteAdminClient } from "./securite-admin-client";
 
@@ -15,7 +16,7 @@ export default async function AdminSecuritePage() {
   if (!ctx.can("administration", "view")) redirect("/dashboard");
 
   const companyId = ctx.companyId!;
-  const [roles, settings, sessions] = await Promise.all([
+  const [roles, settings, sessions, devices] = await Promise.all([
     prisma.role.findMany({
       where: { OR: [{ companyId }, { companyId: null }] },
       select: { id: true, name: true, scope: true, isSystem: true, requiresTwoFactor: true, _count: { select: { users: true } } },
@@ -28,6 +29,7 @@ export default async function AdminSecuritePage() {
       take: 60,
       include: { user: { select: { id: true, name: true, email: true } } },
     }),
+    listCompanyDevices(companyId),
   ]);
 
   const get = (k: string) => settings.get(`security.${k}`)?.value;
@@ -63,6 +65,17 @@ export default async function AdminSecuritePage() {
           ip: s.ip ?? "—",
           userAgent: s.userAgent ?? "Appareil inconnu",
           lastSeenAt: s.lastSeenAt.toISOString().slice(0, 16).replace("T", " "),
+        }))}
+        devices={devices.map((d) => ({
+          id: d.id,
+          name: d.name,
+          platform: d.platform,
+          fingerprintPrefix: d.fingerprintPrefix,
+          user: `${d.userName}${d.userEmail ? ` (${d.userEmail})` : ""}`,
+          agencyLabel: d.agencyLabel,
+          lastSeenAt: d.lastSeenAt.toISOString().slice(0, 16).replace("T", " "),
+          lastSyncAt: d.lastSyncAt ? d.lastSyncAt.toISOString().slice(0, 16).replace("T", " ") : "Jamais",
+          revoked: Boolean(d.revokedAt),
         }))}
       />
     </div>

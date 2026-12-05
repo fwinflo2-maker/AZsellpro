@@ -12,6 +12,7 @@ import {
 } from "@/lib/security";
 import { verifyTotp, hashBackupCode } from "@/lib/totp";
 import { COOKIE_SUPERADMIN, createSuperAdminSession, signSuperAdminSession } from "@/lib/superadmin";
+import { checkRateLimit, peekRateLimit, resetRateLimit } from "@/lib/rate-limit";
 
 const USER_INCLUDE = {
   role: { include: { permissions: true, specialRights: true } },
@@ -128,6 +129,14 @@ export async function POST(request: Request) {
   const email = (body.email ?? "").trim().toLowerCase();
   const ip = clientIp(request);
   const ua = clientUa(request);
+  const limitKey = `login:${ip ?? "local"}:${email}`;
+  const precheck = peekRateLimit(limitKey, 8, 10 * 60_000);
+  if (!precheck.allowed) {
+    return NextResponse.json(
+      { error: `Trop de tentatives. Réessayez dans ${Math.ceil(precheck.retryAfterSeconds / 60)} min.` },
+      { status: 429, headers: { "Retry-After": String(precheck.retryAfterSeconds) } },
+    );
+  }
   const user = await prisma.user.findUnique({
     where: { email },
     include: { ...USER_INCLUDE, role: { include: { permissions: true, specialRights: true } } },
@@ -137,6 +146,7 @@ export async function POST(request: Request) {
   if (!user) {
     const superAdmin = await prisma.superAdmin.findUnique({ where: { email } });
     if (superAdmin?.isActive && (await bcrypt.compare(body.password ?? "", superAdmin.passwordHash))) {
+      resetRateLimit(limitKey);
       const session = await createSuperAdminSession(superAdmin.id, { ip, userAgent: ua });
       await prisma.superAdmin.update({ where: { id: superAdmin.id }, data: { lastLoginAt: new Date() } });
       const res = NextResponse.json({ ok: true, superadmin: true, admin: { name: superAdmin.name, email: superAdmin.email } });
@@ -152,6 +162,7 @@ export async function POST(request: Request) {
   }
 
   if (!user || !user.isActive || !(await bcrypt.compare(body.password ?? "", user.passwordHash))) {
+    checkRateLimit(limitKey, 8, 10 * 60_000);
     const company = user?.companyId ?? (await prisma.company.findFirst({ select: { id: true } }))?.id ?? null;
     if (company) {
       await auditLogin(company, email, false, !user ? "compte inconnu" : !user.isActive ? "compte suspendu" : "mot de passe incorrect", { ip, userAgent: ua });
@@ -166,6 +177,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Identifiants incorrects. Vérifiez votre email et votre mot de passe." }, { status: 401 });
   }
 
+  resetRateLimit(limitKey);
   // Restrictions horaires / IP (PROMPT D §4).
   const restriction = checkLoginRestrictions(user, ip);
   if (restriction) {

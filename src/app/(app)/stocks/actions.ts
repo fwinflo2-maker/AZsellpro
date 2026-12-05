@@ -9,7 +9,7 @@ import {
   receiveTransfer,
   cancelTransfer,
 } from "@/lib/transfers";
-import { adjustStock } from "@/lib/inventory";
+import { adjustStock, upsertCatalogItem, type CatalogItemInput } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
 import { maybeCreateApprovalRequest, assertNoPendingApproval } from "@/lib/approvals";
 
@@ -44,7 +44,7 @@ export async function createTransferAction(input: {
     const t = await createTransfer(s, input);
     // PROMPT B : circuit TRANSFERT éventuel — valorisation au coût d'achat.
     const itemIds = [...new Set(input.lines.map((l) => l.itemId))];
-    const items = await prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, purchasePrice: true } });
+    const items = await prisma.item.findMany({ where: { id: { in: itemIds }, companyId: ctx.companyId! }, select: { id: true, purchasePrice: true } });
     const priceOf = new Map(items.map((i) => [i.id, Number(i.purchasePrice)]));
     const amount = input.lines.reduce((sum, l) => sum + l.quantity * (priceOf.get(l.itemId) ?? 0), 0);
     const req = await maybeCreateApprovalRequest({
@@ -158,6 +158,35 @@ export async function cancelTransferAction(id: string): Promise<ActionResult> {
     await cancelTransfer(s, id);
     revalidatePath("/stocks");
     return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function upsertItemAction(
+  input: CatalogItemInput & { agencyId?: string },
+): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  const perm = input.id ? "edit" : "create";
+  if (!ctx.can("stock", perm)) {
+    return { ok: false, error: `Permission « ${input.id ? "modifier" : "créer"} » refusée sur les stocks.` };
+  }
+  const agencyIds = scopeAgencyIds(ctx);
+  if (!agencyIds.length) return { ok: false, error: "Aucune agence dans votre périmètre." };
+  const agencyId = input.agencyId && agencyIds.includes(input.agencyId)
+    ? input.agencyId
+    : (ctx.agency?.id ?? agencyIds[0]);
+  try {
+    const item = await upsertCatalogItem(
+      { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null },
+      input,
+    );
+    revalidatePath("/stocks");
+    revalidatePath("/ventes");
+    revalidatePath("/achats");
+    revalidatePath("/caisses/point-de-vente");
+    return { ok: true, reference: item.sku };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }

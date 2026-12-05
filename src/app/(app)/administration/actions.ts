@@ -432,33 +432,36 @@ export async function deleteUserAction(id: string): Promise<AdminResult> {
   const guard = await requireAdmin("delete");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const companyId = ctx.companyId!;
   try {
-    const user = await prisma.user.findFirst({ where: { id, companyId: ctx.companyId! } });
+    const user = await prisma.user.findFirst({ where: { id, companyId } });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
     if (user.id === ctx.dbUser?.id) return { ok: false, error: "Vous ne pouvez pas supprimer votre propre compte." };
-    const admins = await adminCapableUserIds(ctx.companyId!);
+    const admins = await adminCapableUserIds(companyId);
     if (admins.has(user.id) && admins.size <= 1) {
       return { ok: false, error: "Impossible de supprimer le dernier compte administrateur. Nommez d'abord un autre administrateur." };
     }
-    // Suppression définitive impossible si le compte a déjà produit des
-    // données métier (traçabilité comptable) — proposer la désactivation.
-    const [docs, managed] = await Promise.all([
-      prisma.salesDocument.count({ where: { createdById: user.id } }),
-      prisma.agency.count({ where: { managerId: user.id } }),
-    ]);
-    if (docs > 0 || managed > 0) {
-      return { ok: false, error: `Ce compte a déjà produit des données (${docs} document(s), ${managed} agence(s) gérée(s)) — désactivez-le plutôt que le supprimer pour conserver la traçabilité.` };
-    }
-    await prisma.user.delete({ where: { id: user.id } });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.agency.updateMany({ where: { companyId, managerId: user.id }, data: { managerId: null } });
+      await tx.salesDocument.updateMany({ where: { companyId, createdById: user.id }, data: { createdById: null } });
+      await tx.delegation.deleteMany({ where: { companyId, OR: [{ fromUserId: user.id }, { toUserId: user.id }] } });
+      await tx.user.delete({ where: { id: user.id } });
+    });
+
     await logAudit({
-      companyId: ctx.companyId!, userId: ctx.dbUser?.id,
-      action: "delete", entity: "user", entityId: id,
-      detail: `Utilisateur ${user.email} supprimé définitivement`,
+      companyId,
+      userId: ctx.dbUser?.id,
+      action: "delete",
+      entity: "user",
+      entityId: id,
+      detail: `Employé ${user.name} (${user.email}) supprimé définitivement`,
     });
     revalidateAdmin();
+    revalidatePath("/administration/utilisateurs");
     return { ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la suppression." };
   }
 }
 

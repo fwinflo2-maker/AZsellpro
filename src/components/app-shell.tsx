@@ -31,7 +31,13 @@ function readProfileCookie(): SessionProfile | null {
   }
 }
 
-export function AppShell({ children, profile: serverProfile, agencies = [], access }: {
+interface CompanyBadge {
+  name: string;
+  legalForm: string | null;
+  logoUrl: string | null;
+}
+
+export function AppShell({ children, profile: serverProfile, agencies = [], access, company }: {
   children: React.ReactNode;
   profile?: SessionProfile | null;
   /** Agences autorisées pour l'utilisateur connecté (vide = sélecteur minimal). */
@@ -40,6 +46,7 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
    *  Prioritaire sur le filtrage par permissions du cookie ; absent = repli
    *  sur les permissions du profil. */
   access?: string[];
+  company?: CompanyBadge | null;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -146,11 +153,22 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
   const nav = (
     <>
       <Link className="sidebar-brand" href="/espace" onClick={() => setMobileOpen(false)}>
-        <Image src="/logo.jpg" alt="AZsellpro+" width={46} height={32}
-          style={{ width: 46, height: 32, borderRadius: 9, objectFit: "contain", background: "#fff", padding: "3px 6px", boxShadow: "0 2px 8px rgb(13 21 38 / 8%)" }} />
-        <span>
+        {company?.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={company.logoUrl}
+            alt={company.name}
+            style={{ width: 46, height: 32, borderRadius: 9, objectFit: "contain", background: "#fff", padding: "3px 6px", boxShadow: "0 2px 8px rgb(13 21 38 / 8%)" }}
+          />
+        ) : (
+          <Image src="/logo.jpg" alt="AZsellpro+" width={46} height={32}
+            style={{ width: 46, height: 32, borderRadius: 9, objectFit: "contain", background: "#fff", padding: "3px 6px", boxShadow: "0 2px 8px rgb(13 21 38 / 8%)" }} />
+        )}
+        <span style={{ minWidth: 0 }}>
           <span className="brand-name">AZsellpro<span>+</span></span>
-          <span className="brand-tag" style={{ display: "block" }}>ERP Multi-agences</span>
+          <span className="brand-tag" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {company ? `${company.name}${company.legalForm ? ` · ${company.legalForm}` : ""}` : "ERP Multi-agences"}
+          </span>
         </span>
       </Link>
 
@@ -240,7 +258,10 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
               <Menu size={18} />
             </button>
             <div className="topbar-title">
-              <span className="eyebrow">{isCentral ? current.caption : `${displayAgency} · ${current.caption}`}</span>
+              <span className="eyebrow">
+                {company ? `${company.name} · ` : ""}
+                {isCentral ? current.caption : `${displayAgency} · ${current.caption}`}
+              </span>
               <b>{current.label}</b>
             </div>
           </div>

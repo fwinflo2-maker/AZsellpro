@@ -18,10 +18,14 @@ export default async function PointDeVentePage() {
   const agencyId = ctx.agency?.id ?? ctx.agencyIds[0];
   if (!agencyId) redirect("/espace");
 
-  const [catalog, agency, company, vatRate, session] = await Promise.all([
+  const [catalog, agency, company, docSettings, vatRate, session] = await Promise.all([
     posCatalog(ctx.companyId!, agencyId),
     prisma.agency.findUnique({ where: { id: agencyId }, select: { code: true, name: true } }),
-    prisma.company.findUnique({ where: { id: ctx.companyId! }, select: { name: true, address: true, phone: true, taxId: true } }),
+    prisma.company.findUnique({ where: { id: ctx.companyId! }, select: { name: true, address: true, phone: true, taxId: true, logoUrl: true } }),
+    prisma.companySetting.findMany({
+      where: { companyId: ctx.companyId!, key: { in: ["document.header", "document.footer"] } },
+      select: { key: true, value: true },
+    }),
     getDefaultVatRate(ctx.companyId!),
     prisma.cashSession.findFirst({
       where: { status: SessionStatus.OPEN, register: { agencyId } },
@@ -29,6 +33,7 @@ export default async function PointDeVentePage() {
       orderBy: { openedAt: "desc" },
     }),
   ]);
+  const docMap = new Map(docSettings.map((s) => [s.key, typeof s.value === "string" ? s.value.trim() : ""]));
 
   const cashier = session
     ? await prisma.user.findUnique({ where: { id: session.openedById }, select: { name: true } })
@@ -37,7 +42,15 @@ export default async function PointDeVentePage() {
   return (
     <PosScreen
       catalog={catalog}
-      company={company ?? { name: "AZsellpro+", address: null, phone: null, taxId: null }}
+      company={{
+        name: company?.name ?? "AZsellpro+",
+        address: company?.address ?? null,
+        phone: company?.phone ?? null,
+        taxId: company?.taxId ?? null,
+        logoUrl: company?.logoUrl ?? null,
+        documentHeader: docMap.get("document.header") || null,
+        documentFooter: docMap.get("document.footer") || null,
+      }}
       agencyLabel={agency ? `${agency.code} — ${agency.name}` : ""}
       registerLabel={session ? `${session.register.code} — ${session.register.name}` : "Aucune caisse ouverte"}
       cashierName={cashier?.name ?? ctx.profile.name ?? "—"}

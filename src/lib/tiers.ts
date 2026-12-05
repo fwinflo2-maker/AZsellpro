@@ -39,22 +39,22 @@ export async function upsertTiers(ctx: TiersContext, input: TiersInput, id?: str
   const name = input.name.trim();
   if (!name) throw new Error("Nom obligatoire.");
   let code = (input.code ?? "").trim().toUpperCase();
-  if (!code) {
-    if (id) {
-      // Modification sans nouveau code : on conserve l'existant.
-      const existing = input.kind === "customer"
-        ? await prisma.customer.findUnique({ where: { id }, select: { code: true } })
-        : await prisma.supplier.findUnique({ where: { id }, select: { code: true } });
-      code = existing?.code ?? "";
-      if (!code) throw new Error("Code obligatoire.");
-    } else {
-      code = await nextReference(prisma, ctx.companyId, input.kind === "customer" ? "CLI" : "FRN", null, "{prefix}-{number:4}");
-    }
-  }
 
   if (input.kind === "customer") {
+    if (id) {
+      const existing = await prisma.customer.findFirst({
+        where: { id, companyId: ctx.companyId },
+        select: { id: true, code: true },
+      });
+      if (!existing) throw new Error("Client introuvable.");
+      if (!code) code = existing.code;
+    } else if (!code) {
+      code = await nextReference(prisma, ctx.companyId, "CLI", null, "{prefix}-{number:4}");
+    }
+
     const data = {
-      code, name,
+      code,
+      name,
       type: input.type ?? "CUSTOMER",
       phone: input.phone ?? null,
       email: input.email ?? null,
@@ -69,8 +69,20 @@ export async function upsertTiers(ctx: TiersContext, input: TiersInput, id?: str
     return row;
   }
 
+  if (id) {
+    const existing = await prisma.supplier.findFirst({
+      where: { id, companyId: ctx.companyId },
+      select: { id: true, code: true },
+    });
+    if (!existing) throw new Error("Fournisseur introuvable.");
+    if (!code) code = existing.code;
+  } else if (!code) {
+    code = await nextReference(prisma, ctx.companyId, "FRN", null, "{prefix}-{number:4}");
+  }
+
   const data = {
-    code, name,
+    code,
+    name,
     phone: input.phone ?? null,
     email: input.email ?? null,
     address: input.address ?? null,
@@ -85,12 +97,16 @@ export async function upsertTiers(ctx: TiersContext, input: TiersInput, id?: str
 
 export async function setTiersActive(ctx: TiersContext, kind: "customer" | "supplier", id: string, isActive: boolean) {
   if (kind === "customer") {
-    const row = await prisma.customer.update({ where: { id }, data: { isActive } });
-    await audit(ctx, "customer", id, `Client ${row.code} ${isActive ? "réactivé" : "désactivé"}`);
+    const existing = await prisma.customer.findFirst({ where: { id, companyId: ctx.companyId }, select: { id: true, code: true } });
+    if (!existing) throw new Error("Client introuvable.");
+    const row = await prisma.customer.update({ where: { id: existing.id }, data: { isActive } });
+    await audit(ctx, "customer", existing.id, `Client ${row.code} ${isActive ? "réactivé" : "désactivé"}`);
     return row;
   }
-  const row = await prisma.supplier.update({ where: { id }, data: { isActive } });
-  await audit(ctx, "supplier", id, `Fournisseur ${row.code} ${isActive ? "réactivé" : "désactivé"}`);
+  const existing = await prisma.supplier.findFirst({ where: { id, companyId: ctx.companyId }, select: { id: true, code: true } });
+  if (!existing) throw new Error("Fournisseur introuvable.");
+  const row = await prisma.supplier.update({ where: { id: existing.id }, data: { isActive } });
+  await audit(ctx, "supplier", existing.id, `Fournisseur ${row.code} ${isActive ? "réactivé" : "désactivé"}`);
   return row;
 }
 

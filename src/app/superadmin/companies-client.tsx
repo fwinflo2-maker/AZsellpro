@@ -29,6 +29,8 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [editing, setEditing] = useState<CompanyRow | null>(null);
+  const [deleting, setDeleting] = useState<CompanyRow | null>(null);
+  const [confirmName, setConfirmName] = useState("");
   const [form, setForm] = useState({ name: "", legalForm: "", taxId: "", email: "", phone: "" });
 
   function toggle(c: CompanyRow) {
@@ -63,11 +65,22 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
   }
 
   function remove(c: CompanyRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'entreprise « ${c.name} » (${c.agencies} agence(s), ${c.users} utilisateur(s)) ?\n\nLa suppression n'est possible que pour une entreprise vide — sinon désactivez-la.`)) return;
+    setError(null);
+    setConfirmName("");
+    setDeleting(c);
+  }
+
+  function confirmDelete() {
+    if (!deleting) return;
     setError(null);
     startTransition(async () => {
-      const res = await deleteCompanyAction(c.id);
-      if (!res.ok) setError(res.error ?? "Erreur.");
+      const res = await deleteCompanyAction(deleting.id);
+      if (res.ok) {
+        setDeleting(null);
+        setConfirmName("");
+      } else {
+        setError(res.error ?? "Erreur.");
+      }
     });
   }
 
@@ -160,6 +173,47 @@ export function SuperadminCompanies({ companies }: { companies: CompanyRow[] }) 
             <footer className="modal-foot">
               <button className="btn btn-secondary" onClick={() => setEditing(null)}>Annuler</button>
               <button className="btn btn-primary" onClick={saveEdit} disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer"}</button>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {deleting && (
+        <div className="modal-backdrop" onClick={() => !pending && setDeleting(null)}>
+          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <header className="modal-head">
+              <div>
+                <h3 style={{ color: "var(--red)" }}>Supprimer l&apos;entreprise</h3>
+                <p>{deleting.name}</p>
+              </div>
+              <button className="icon-btn" onClick={() => !pending && setDeleting(null)} aria-label="Fermer"><X size={16} /></button>
+            </header>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5 }}>
+                Cette action supprime <b>définitivement</b> l&apos;entreprise <b>{deleting.name}</b> ainsi que ses{" "}
+                <b>{deleting.agencies} agence(s)</b>, ses <b>{deleting.users} utilisateur(s)</b>, ses documents, stocks et écritures comptables.
+              </p>
+              <label className="field">
+                <span>Tapez <b>{deleting.name}</b> pour confirmer</span>
+                <input
+                  style={inputStyle}
+                  value={confirmName}
+                  onChange={(e) => setConfirmName(e.target.value)}
+                  placeholder={deleting.name}
+                  autoFocus
+                />
+              </label>
+              {error && <p className="form-error">{error}</p>}
+            </div>
+            <footer className="modal-foot">
+              <button className="btn btn-secondary" onClick={() => setDeleting(null)} disabled={pending}>Annuler</button>
+              <button
+                className="btn btn-danger"
+                onClick={confirmDelete}
+                disabled={pending || confirmName.trim() !== deleting.name.trim()}
+              >
+                {pending ? <><Spinner size={13} /> Suppression…</> : "Supprimer définitivement"}
+              </button>
             </footer>
           </div>
         </div>

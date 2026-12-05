@@ -450,6 +450,175 @@ export async function paySupplierInvoice(
   });
 }
 
+// ─── Retour fournisseur : stock OUT + écriture AC inverse si facturée ──────
+
+export async function returnPurchaseOrder(
+  ctx: PurchaseContext,
+  orderId: string,
+  returnedLines: { lineId: string; quantity: number }[],
+  reason?: string,
+) {
+  const cleanLines = returnedLines.filter((l) => Number(l.quantity) > 0);
+  if (!cleanLines.length) throw new Error("Sélectionnez au moins une quantité à retourner.");
+
+  return prisma.$transaction(async (tx) => {
+    const order = await tx.purchaseOrder.findFirst({
+      where: { id: orderId, companyId: ctx.companyId },
+      include: { lines: true, supplier: true },
+    });
+    if (!order) throw new Error("Commande introuvable.");
+    if (order.agencyId !== ctx.agencyId) throw new Error("Commande hors de votre agence.");
+    if (
+      order.status !== PurchaseStatus.PARTIALLY_RECEIVED &&
+      order.status !== PurchaseStatus.RECEIVED &&
+      order.status !== PurchaseStatus.INVOICED
+    ) {
+      throw new Error(`Retour impossible sur une commande au statut ${STATUS_LABEL[order.status].toLowerCase()}.`);
+    }
+
+    const lineById = new Map(order.lines.map((l) => [l.id, l]));
+    const returnRef = await nextReference(tx, ctx.companyId, "BR", order.agencyId);
+    let returnHt = 0;
+
+    for (const r of cleanLines) {
+      const line = lineById.get(r.lineId);
+      if (!line) throw new Error("Ligne de commande introuvable.");
+      const qty = Number(r.quantity);
+      const alreadyReceived = Number(line.received);
+      if (!(qty > 0) || qty > alreadyReceived + 0.0005) {
+        throw new Error(`Quantité retournée invalide (${qty} > ${alreadyReceived} reçues).`);
+      }
+
+      const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId } });
+      if (!item) throw new Error(`Article introuvable (ligne ${line.id}).`);
+
+      const level = await tx.stockLevel.findUnique({
+        where: { agencyId_itemId: { agencyId: order.agencyId, itemId: item.id } },
+      });
+      const available = Number(level?.quantity ?? 0);
+      if (available < qty - 0.0005) {
+        throw new Error(`Stock insuffisant pour retourner ${item.name} (${available} < ${qty}).`);
+      }
+
+      await tx.stockLevel.update({
+        where: { agencyId_itemId: { agencyId: order.agencyId, itemId: item.id } },
+        data: { quantity: { decrement: qty } },
+      });
+      await tx.stockMovement.create({
+        data: {
+          companyId: ctx.companyId,
+          agencyId: order.agencyId,
+          itemId: item.id,
+          direction: "OUT",
+          quantity: qty,
+          unitCost: Number(line.unitPrice),
+          reason: "purchase_return",
+          reference: `${returnRef}${reason?.trim() ? ` · ${reason.trim().slice(0, 40)}` : ""}`,
+          createdById: ctx.userId ?? null,
+        },
+      });
+      await tx.purchaseOrderLine.update({
+        where: { id: line.id },
+        data: { received: { decrement: qty } },
+      });
+      returnHt += qty * Number(line.unitPrice);
+    }
+
+    returnHt = Math.round(returnHt * 100) / 100;
+
+    // Mise à jour du statut si non encore facturée
+    if (order.status !== PurchaseStatus.INVOICED) {
+      const fresh = await tx.purchaseOrder.findUniqueOrThrow({ where: { id: order.id }, include: { lines: true } });
+      const allReceived = fresh.lines.every((l) => Number(l.received) >= Number(l.quantity) - 0.0005);
+      const someReceived = fresh.lines.some((l) => Number(l.received) > 0.0005);
+      const nextStatus = allReceived
+        ? PurchaseStatus.RECEIVED
+        : someReceived
+          ? PurchaseStatus.PARTIALLY_RECEIVED
+          : PurchaseStatus.ORDERED;
+      await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: nextStatus } });
+    } else if (returnHt > 0) {
+      // Commande déjà facturée : extourne AC (401 débit / 601 crédit / 445 crédit) + imputation dette fournisseur
+      const vatRate = await defaultVat(tx, ctx.companyId);
+      const tax = Math.round(((returnHt * vatRate) / 100) * 100) / 100;
+      const total = Math.round((returnHt + tax) * 100) / 100;
+      const { expenseCode, supplierCode, vatCode } = await resolvePurchaseAccounts(tx, ctx.companyId);
+
+      await postJournalEntry(tx, {
+        companyId: ctx.companyId,
+        journalCode: "AC",
+        entryDate: new Date(),
+        reference: returnRef,
+        label: `Retour fournisseur ${returnRef} (${order.reference}) — ${order.supplier.name}`,
+        sourceType: "purchase_return",
+        sourceId: order.id,
+        agencyId: order.agencyId,
+        createdById: ctx.userId ?? null,
+        lines: [
+          { accountCode: supplierCode, debit: total, agencyId: order.agencyId },
+          { accountCode: expenseCode, credit: returnHt, agencyId: order.agencyId },
+          ...(tax > 0 ? [{ accountCode: vatCode, credit: tax, agencyId: order.agencyId }] : []),
+        ],
+      });
+
+      const openInvoice = await tx.supplierInvoice.findFirst({
+        where: {
+          companyId: ctx.companyId,
+          agencyId: order.agencyId,
+          supplierId: order.supplierId,
+          status: { in: ["UNPAID", "PARTIAL"] },
+        },
+        orderBy: { createdAt: "desc" },
+      });
+      if (openInvoice) {
+        const remaining = Number(openInvoice.total) - Number(openInvoice.paidAmount);
+        const applied = Math.min(total, Math.max(0, remaining));
+        if (applied > 0.005) {
+          await tx.supplierPayment.create({
+            data: {
+              companyId: ctx.companyId,
+              agencyId: order.agencyId,
+              supplierId: order.supplierId,
+              invoiceId: openInvoice.id,
+              method: "avoir_fournisseur",
+              amount: applied,
+              reference: returnRef,
+              paidAt: new Date(),
+            },
+          });
+          const paidAmount = Number(openInvoice.paidAmount) + applied;
+          const invStatus = paidAmount >= Number(openInvoice.total) - 0.005 ? "PAID" : "PARTIAL";
+          await tx.supplierInvoice.update({
+            where: { id: openInvoice.id },
+            data: { paidAmount, status: invStatus },
+          });
+        }
+      }
+    }
+
+    await logAudit({
+      companyId: ctx.companyId,
+      userId: ctx.userId ?? null,
+      agencyId: order.agencyId,
+      action: "return",
+      entity: "purchase_order",
+      entityId: order.id,
+      detail: `Retour fournisseur ${returnRef} sur ${order.reference} — ${returnHt} FCFA HT${reason?.trim() ? ` (${reason.trim()})` : ""}`,
+    }, tx);
+
+    await notify({
+      companyId: ctx.companyId,
+      audience: `agency:${order.agencyId}`,
+      type: "info",
+      title: `Retour fournisseur ${returnRef}`,
+      body: `${order.supplier.name} — ${returnHt.toLocaleString("fr-FR")} FCFA HT retournés depuis ${order.reference}`,
+      href: "/achats",
+    }, tx);
+
+    return { reference: returnRef, totalHt: returnHt };
+  });
+}
+
 // ─── Lectures ───────────────────────────────────────────────────────────────
 
 export async function listPurchaseOrders(companyId: string, opts: { agencyIds?: string[]; take?: number } = {}) {

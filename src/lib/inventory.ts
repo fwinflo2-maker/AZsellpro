@@ -282,4 +282,132 @@ export async function listInventoryLinesDetail(inventoryIds: string[]) {
   });
 }
 
+// ─── Catalogue articles ─────────────────────────────────────────────────────
+
+export interface CatalogItemInput {
+  id?: string;
+  sku?: string;
+  barcode?: string | null;
+  name: string;
+  description?: string | null;
+  type?: "PRODUCT" | "SERVICE";
+  categoryName?: string | null;
+  purchasePrice: number;
+  salePrice: number;
+  minStock?: number;
+  initialQty?: number;
+}
+
+export async function upsertCatalogItem(ctx: InventoryContext, input: CatalogItemInput) {
+  const name = input.name.trim();
+  if (!name) throw new Error("Le nom de l'article est obligatoire.");
+  const purchasePrice = Number(input.purchasePrice);
+  const salePrice = Number(input.salePrice);
+  const minStock = Math.max(0, Number(input.minStock ?? 0));
+  if (!(purchasePrice >= 0) || !(salePrice >= 0)) throw new Error("Prix invalide.");
+
+  return prisma.$transaction(async (tx) => {
+    let categoryId: string | null = null;
+    const catName = input.categoryName?.trim();
+    if (catName) {
+      const existingCat = await tx.itemCategory.findFirst({
+        where: { companyId: ctx.companyId, name: catName },
+      });
+      categoryId = existingCat
+        ? existingCat.id
+        : (await tx.itemCategory.create({ data: { companyId: ctx.companyId, name: catName } })).id;
+    }
+
+    let sku = (input.sku ?? "").trim().toUpperCase();
+    if (input.id) {
+      const existing = await tx.item.findFirst({ where: { id: input.id, companyId: ctx.companyId } });
+      if (!existing) throw new Error("Article introuvable.");
+      if (!sku) sku = existing.sku;
+      const dup = await tx.item.findFirst({ where: { companyId: ctx.companyId, sku, id: { not: existing.id } } });
+      if (dup) throw new Error(`Le SKU « ${sku} » est déjà utilisé.`);
+
+      const updated = await tx.item.update({
+        where: { id: existing.id },
+        data: {
+          sku,
+          barcode: input.barcode?.trim() || null,
+          name,
+          description: input.description?.trim() || null,
+          type: input.type === "SERVICE" ? "SERVICE" : "PRODUCT",
+          categoryId,
+          purchasePrice,
+          salePrice,
+          minStock,
+        },
+      });
+      await logAudit({
+        companyId: ctx.companyId,
+        userId: ctx.userId ?? null,
+        agencyId: ctx.agencyId,
+        action: "update",
+        entity: "item",
+        entityId: updated.id,
+        detail: `Article ${sku} « ${name} » modifié (PV ${salePrice} FCFA)`,
+      }, tx);
+      return updated;
+    }
+
+    if (!sku) {
+      sku = await nextReference(tx, ctx.companyId, "ART", null, "{prefix}-{number:5}");
+    }
+    const dup = await tx.item.findFirst({ where: { companyId: ctx.companyId, sku } });
+    if (dup) throw new Error(`Le SKU « ${sku} » existe déjà.`);
+
+    const created = await tx.item.create({
+      data: {
+        companyId: ctx.companyId,
+        sku,
+        barcode: input.barcode?.trim() || null,
+        name,
+        description: input.description?.trim() || null,
+        type: input.type === "SERVICE" ? "SERVICE" : "PRODUCT",
+        categoryId,
+        purchasePrice,
+        salePrice,
+        minStock,
+      },
+    });
+
+    const initialQty = Math.max(0, Number(input.initialQty ?? 0));
+    if (ctx.agencyId) {
+      await tx.stockLevel.upsert({
+        where: { agencyId_itemId: { agencyId: ctx.agencyId, itemId: created.id } },
+        update: { quantity: { increment: initialQty } },
+        create: { agencyId: ctx.agencyId, itemId: created.id, quantity: initialQty },
+      });
+      if (initialQty > 0) {
+        await tx.stockMovement.create({
+          data: {
+            companyId: ctx.companyId,
+            agencyId: ctx.agencyId,
+            itemId: created.id,
+            direction: "IN",
+            quantity: initialQty,
+            unitCost: purchasePrice,
+            reason: "initial",
+            reference: `INIT-${sku}`,
+            createdById: ctx.userId ?? null,
+          },
+        });
+      }
+    }
+
+    await logAudit({
+      companyId: ctx.companyId,
+      userId: ctx.userId ?? null,
+      agencyId: ctx.agencyId,
+      action: "create",
+      entity: "item",
+      entityId: created.id,
+      detail: `Article ${sku} « ${name} » créé${initialQty > 0 ? ` (stock initial ${initialQty})` : ""}`,
+    }, tx);
+    return created;
+  });
+}
+
 export { InventoryStatus };

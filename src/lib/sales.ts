@@ -53,7 +53,7 @@ const PAYMENT_ACCOUNT: Record<string, string> = {
 };
 
 /** Résout le compte de TVA facturée selon le paramétrage ou le plan SYSCOHADA révisé (443 / 4431). */
-async function resolveSalesAccounts(tx: Prisma.TransactionClient, companyId: string) {
+export async function resolveSalesAccounts(tx: Prisma.TransactionClient, companyId: string) {
   const settings = await tx.companySetting.findMany({
     where: { companyId, key: { in: ["account.sales.customer", "account.sales.revenue", "account.sales.vat"] } },
     select: { key: true, value: true },
@@ -87,7 +87,7 @@ interface ComputedLine {
   tax: number;
 }
 
-async function computeLines(
+export async function computeLines(
   tx: Prisma.TransactionClient,
   companyId: string,
   lines: SalesLineInput[],

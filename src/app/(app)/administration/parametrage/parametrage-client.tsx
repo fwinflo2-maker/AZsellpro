@@ -13,11 +13,13 @@ import { ImportsSection } from "./sections/imports";
 import type { ImportKind } from "@/lib/imports";
 
 interface Props {
+  initialTab?: string;
   canEdit: boolean; canDelete: boolean; canClose: boolean; canReopen: boolean; canExport: boolean;
   company: {
     name: string; legalForm: string; taxId: string; rccm: string;
     shareCapital: number | null; address: string; phone: string; email: string;
     country: string; currency: string; logoUrl: string;
+    documentHeader: string; documentFooter: string; quoteLabel: string;
   } | null;
   fiscalYears: { id: string; label: string; status: string; startDate: string; endDate: string }[];
   currencies: { id: string; code: string; name: string; symbol: string; rate: number; effectiveFrom: string; isActive: boolean }[];
@@ -47,7 +49,10 @@ const TABS = [
 type TabKey = (typeof TABS)[number]["key"];
 
 export function ParametrageClient(props: Props) {
-  const [tab, setTab] = useState<TabKey>("societe");
+  const validTabs = new Set<string>(TABS.map((t) => t.key));
+  const [tab, setTab] = useState<TabKey>(
+    props.initialTab && validTabs.has(props.initialTab) ? (props.initialTab as TabKey) : "societe",
+  );
   const { canEdit, canDelete, canClose, canReopen, canExport } = props;
 
   const companyForm = props.company
