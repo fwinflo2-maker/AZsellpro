@@ -3,14 +3,20 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
-  AlertTriangle, ArrowRight, Banknote, Landmark, PackageX,
+  AlertTriangle, ArrowRight, Banknote, Coins, Landmark, PackageX,
   ReceiptText, TrendingUp, Truck, Wallet, Percent,
 } from "lucide-react";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { getSupervision } from "@/lib/supervision";
+import { visibleLauncherTiles } from "@/lib/dashboard-launcher";
+import { visibleModules } from "@/lib/module-access";
+import { MODULES } from "@/lib/nav";
 import { SalesChart, DonutChart } from "@/components/charts";
 import { DashboardFilters } from "./dashboard-filters";
 import { DashboardExport } from "./dashboard-export";
+import { DashboardHeader } from "./dashboard-header";
+import { DashboardLauncher } from "./dashboard-launcher";
+import { DashboardRail, buildRail } from "./dashboard-rail";
 import { prisma } from "@/lib/prisma";
 import { fcfa } from "@/lib/format";
 import { Stat } from "@/components/ui";
@@ -85,8 +91,66 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     label: `${a.code} — ${a.name}`, value: a.value, share: a.share,
   }));
 
+  // Lanceur : tuiles filtrées par les droits effectifs de l'utilisateur.
+  const tiles = visibleLauncherTiles((module, action) => ctx.can(module, action));
+
+  // Barre de menu supérieure : mêmes raccourcis que la navigation latérale,
+  // limités aux écrans réellement accessibles (miroir des gardes serveur).
+  const access = await visibleModules(ctx);
+  const menu = MODULES
+    .filter((m) => m.key !== "espace" && access.has(m.key))
+    .map((m) => ({ href: m.href, label: m.label }));
+
+  const railItems = k ? buildRail({
+    ca: k.ca,
+    achats: k.achats,
+    encaissements: k.encaissements,
+    receivable: k.receivable,
+    payable: k.payable,
+    stockValue: k.stockValue,
+    treasury: k.treasury,
+    pending: k.pending,
+    marge: k.marge,
+    quantity: k.quantity,
+    expenses: k.expenses,
+  }) : [];
+
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      {/* Barre de menu + bandeau d'accueil (marque + recherche globale) */}
+      <DashboardHeader
+        brand={company?.name ?? "AZsellpro+"}
+        subtitle={company?.legalForm ? `${company.legalForm} · ERP multi-agences` : "ERP multi-agences"}
+        logoUrl={company?.logoUrl ?? null}
+        menu={menu}
+      />
+
+      {/* Accueil : rail d'indicateurs (gauche) + lanceur d'écrans (droite) */}
+      <section className="home-layout">
+        <DashboardRail
+          items={railItems}
+          footer={
+            <div className="kpi-rail-period">
+              <span>Période</span>
+              <b>{data?.period}</b>
+            </div>
+          }
+        />
+
+        <div className="home-launcher card">
+          <header className="card-head">
+            <div>
+              <h2>Accès rapides</h2>
+              <p>Tous les processus métier du périmètre</p>
+            </div>
+            <Link className="head-link" href="/espace">Mon espace →</Link>
+          </header>
+          <div className="card-body">
+            <DashboardLauncher tiles={tiles} />
+          </div>
+        </div>
+      </section>
+
       <header className="page-head">
         <div>
           <span className="eyebrow">Supervision centrale · {data?.period}</span>
@@ -131,6 +195,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
             <KpiTile label="Créances clients" value={fcfa(k.receivable, true)} sub="encours non soldé" icon={ReceiptText} />
             <KpiTile label="Dettes fournisseurs" value={fcfa(k.payable, true)} sub="factures non soldées" icon={Wallet} />
             <KpiTile label="Trésorerie" value={fcfa(k.treasury, true)} sub="soldes des comptes bancaires" icon={Landmark} />
+            <KpiTile label="Charges" value={fcfa(k.expenses.value, true)} sub={`${k.expenses.count} sortie(s) de caisse / banque`} icon={Coins} />
           </section>
 
           <section className="grid grid-main">

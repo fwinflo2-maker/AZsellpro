@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { DocStatus, DocType } from "@prisma/client";
+import { BankTxType, DocStatus, DocType } from "@prisma/client";
 
 export interface SupervisionFilters {
   /** IDs d'agences déjà bornés par les permissions. */
@@ -59,6 +59,7 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     pendingOrders,
     openSessions,
     bankAccounts,
+    expensesAgg,
     monthlySales,
     monthlyPurchases,
     recentDocs,
@@ -98,6 +99,21 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     prisma.purchaseOrder.count({ where: { companyId, status: { in: ["DRAFT", "ORDERED", "PARTIALLY_RECEIVED"] }, agencyId: { in: scopeIds } } }),
     prisma.cashSession.count({ where: { status: "OPEN", register: { agencyId: { in: scopeIds } } } }),
     prisma.bankAccount.findMany({ where: { companyId, isActive: true, OR: [{ agencyId: null }, { agencyId: { in: scopeIds } }] }, select: { balance: true, name: true } }),
+    // Charges de la période : sorties de caisse + retraits bancaires
+    Promise.all([
+      prisma.cashMovement.aggregate({
+        where: { direction: "OUT", session: { register: { agencyId: { in: scopeIds } } } },
+        _sum: { amount: true }, _count: true,
+      }),
+      prisma.bankTransaction.aggregate({
+        where: {
+          type: { in: [BankTxType.WITHDRAWAL, BankTxType.FEE] },
+          transactionDate: inPeriod,
+          account: { companyId, OR: [{ agencyId: null }, { agencyId: { in: scopeIds } }] },
+        },
+        _sum: { amount: true }, _count: true,
+      }),
+    ]),
     // 6 derniers mois : ventes
     prisma.salesDocument.groupBy({
       by: ["issueDate"],
@@ -274,6 +290,8 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
   };
   const cur = sumLines(invoiceLines);
   const prev = sumLines(prevInvoiceLines);
+  // Quantité totale vendue sur la période (toutes lignes de facture).
+  const soldQuantity = Math.round(invoiceLines.reduce((s, l) => s + Number(l.quantity), 0) * 100) / 100;
 
   const margeByAgencyRows = new Map<string, { ca: number; marge: number }>();
   const topByItem = new Map<string, { qty: number; total: number; cost: number }>();
@@ -321,6 +339,11 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
       treasury,
       pending: pendingTotal,
       marge: Math.round(cur.marge),
+      quantity: soldQuantity,
+      expenses: {
+        value: Number(expensesAgg[0]._sum.amount ?? 0) + Number(expensesAgg[1]._sum.amount ?? 0),
+        count: expensesAgg[0]._count + expensesAgg[1]._count,
+      },
     },
     variations: {
       ca: variation(caNow, prev.ca),
