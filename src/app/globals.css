@@ -1521,3 +1521,47 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   .stat:hover { transform: none; }
   .live-dot::after { animation: none; opacity: 0; }
 }
+
+/* ─── Micro-interactions modernes ─────────────────────────────────────────
+   Entrée douce des écrans, feedback tactile sur les contrôles et chargement
+   horizontal déjà porté par .route-progress. Respecte le réglage système.
+*/
+@keyframes screen-enter {
+  from { opacity: 0; transform: translate3d(0, 9px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes slide-in-inline {
+  from { opacity: 0; transform: translate3d(-8px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.content {
+  animation: screen-enter .34s cubic-bezier(.2, .7, .25, 1) both;
+}
+.page-head { animation: slide-in-inline .38s cubic-bezier(.2, .7, .25, 1) both; }
+.btn, .icon-btn, .avatar-btn, .scope-select, .nav-link, .seg button, .seg a {
+  transition: transform .16s cubic-bezier(.2, .7, .25, 1),
+    background-color .18s ease, border-color .18s ease, color .18s ease,
+    box-shadow .18s ease;
+}
+.btn:not(:disabled):active, .icon-btn:active, .avatar-btn:active,
+.seg button:active, .seg a:active { transform: scale(.97); }
+.btn:not(:disabled):hover, .icon-btn:hover, .avatar-btn:hover { transform: translateY(-1px); }
+.nav-link:hover { transform: translateX(3px); }
+.card, .stat, .insight, .feature-tile {
+  transition: transform .2s cubic-bezier(.2, .7, .25, 1),
+    box-shadow .2s ease, border-color .2s ease;
+}
+.card:hover, .feature-tile:hover { transform: translateY(-2px); box-shadow: var(--shadow-pop); }
+.tbl tbody tr { transition: background-color .16s ease; }
+.tbl tbody tr:hover { background-color: rgb(79 70 229 / 3%); }
+.route-progress-bar { will-change: width; }
+
+@media (prefers-reduced-motion: reduce) {
+  .content, .page-head { animation: none !important; }
+  .btn, .icon-btn, .avatar-btn, .scope-select, .nav-link, .seg button, .seg a,
+  .card, .stat, .insight, .feature-tile, .tbl tbody tr { transition: none !important; }
+  .btn:not(:disabled):hover, .icon-btn:hover, .avatar-btn:hover,
+  .nav-link:hover, .card:hover, .feature-tile:hover,
+  .btn:not(:disabled):active, .icon-btn:active, .avatar-btn:active { transform: none; }
+  .route-progress-bar { animation: none; }
+}
