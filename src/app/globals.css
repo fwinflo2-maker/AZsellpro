@@ -1702,3 +1702,93 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .launcher-item[data-module="direction"] { --launcher-color: #5368c7; }
 .launcher-item[data-module="rapports"] { --launcher-color: #168e80; }
 .launcher-item[data-module="administration"] { --launcher-color: #68758d; }
+
+/* Accueil ERP universel : raccourcis métier, sans référence à une industrie. */
+.erp-home { gap: 18px !important; }
+.erp-home-head { margin-bottom: 0; }
+.erp-home-head h1 { font-size: 25px; }
+.erp-home-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.erp-stat {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-xs);
+}
+.erp-stat-icon {
+  display: grid;
+  width: 39px;
+  height: 39px;
+  flex: 0 0 39px;
+  place-items: center;
+  border-radius: 10px;
+}
+.erp-stat-icon.green { color: #15845c; background: #e8f6ee; }
+.erp-stat-icon.blue { color: #3977d5; background: #edf3ff; }
+.erp-stat-icon.violet { color: #7052bb; background: #f1edfb; }
+.erp-stat-icon.amber { color: #b87612; background: #fff4df; }
+.erp-stat-copy { display: flex; min-width: 0; flex-direction: column; }
+.erp-stat-copy small { overflow: hidden; color: var(--muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.erp-stat-copy b { overflow: hidden; color: var(--ink-2); font-size: 15px; font-weight: 750; text-overflow: ellipsis; white-space: nowrap; }
+.erp-stat-copy em { overflow: hidden; color: var(--faint); font-size: 9px; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+.erp-launch-group { padding: 3px 0 12px; border-bottom: 1px solid var(--line); }
+.erp-launch-group:last-child { border-bottom: 0; }
+.erp-launch-group h2 {
+  margin: 0 0 8px;
+  color: #64738a;
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 1.15px;
+  text-transform: uppercase;
+}
+.erp-launch-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+.erp-launch-item {
+  display: flex;
+  width: 112px;
+  min-height: 105px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 6px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  color: var(--ink-2);
+  text-align: center;
+  font-size: 11px;
+  font-weight: 620;
+  transition: transform .16s ease, border-color .16s ease, background .16s ease;
+}
+.erp-launch-item:hover { transform: translateY(-2px); border-color: var(--line); background: var(--surface); }
+.erp-launch-icon {
+  display: grid;
+  width: 51px;
+  height: 51px;
+  place-items: center;
+  border: 1px solid #e2e7f0;
+  border-radius: 13px;
+  color: var(--accent-strong);
+  background: linear-gradient(145deg, #f0f1ff, #f8f9ff);
+  box-shadow: 0 2px 5px rgb(79 70 229 / 8%), inset 0 1px 0 #fff;
+}
+.erp-launch-item:nth-child(4n + 1) .erp-launch-icon { color: #0e9384; background: linear-gradient(145deg, #e4f7f2, #f3fbf9); }
+.erp-launch-item:nth-child(4n + 2) .erp-launch-icon { color: #d08a1d; background: linear-gradient(145deg, #fff2dc, #fffbf4); }
+.erp-launch-item:nth-child(4n + 3) .erp-launch-icon { color: #4f70d4; background: linear-gradient(145deg, #eaf0ff, #f6f8ff); }
+.erp-launch-item:nth-child(4n) .erp-launch-icon { color: #7958bd; background: linear-gradient(145deg, #f0ebfb, #f8f5ff); }
+@media (max-width: 1200px) { .erp-home-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 700px) {
+  .erp-home-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .erp-stat { gap: 8px; padding: 10px; }
+  .erp-stat-icon { width: 33px; height: 33px; flex-basis: 33px; }
+  .erp-launch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .erp-launch-item { width: auto; min-height: 94px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .erp-launch-item { transition: none; } .erp-launch-item:hover { transform: none; } }
