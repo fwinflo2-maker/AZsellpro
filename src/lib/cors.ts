@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 const DEFAULT_ORIGINS = [
+  "app://azsellpro",
   "tauri://localhost",
   "http://tauri.localhost",
   "https://tauri.localhost",

@@ -1,15 +1,27 @@
 import { splashConfig } from "@/splash.config";
 
 /**
- * Couche d'abstraction plateforme — SEUL fichier autorisé à connaître Tauri.
+ * Couche d'abstraction plateforme — SEUL fichier autorisé à connaître Electron / Tauri.
  *
- * - Dans Tauri (application Windows) : écoute l'événement `app://boot-step`
- *   émis par le noyau Rust, au format `{ id, label, status }`.
+ * - Dans Electron (application Windows) : écoute le pont preload `window.azElectron.onBootStep`
+ *   émis par le processus principal Electron au format `{ id, label, status, detail }`.
+ * - Dans Tauri : écoute l'événement `app://boot-step` émis par le noyau Rust.
  * - Dans le navigateur : exécute une séquence de démarrage simulée avec des
  *   délais réalistes, pilotable via `setBootScenario()` (page /dev/splash).
  *
- * Les composants ne doivent JAMAIS importer `@tauri-apps/api` directement.
+ * Les composants ne doivent JAMAIS importer `electron` ou `@tauri-apps/api` directement.
  */
+
+export interface ElectronBootBridge {
+  onBootStep?: (callback: (event: BootStepEvent) => void) => (() => void) | void;
+  getBootInfo?: () => Promise<{ platform?: string; appVersion?: string }>;
+}
+
+declare global {
+  interface Window {
+    azElectron?: ElectronBootBridge;
+  }
+}
 
 export type BootStepStatus = "running" | "ok" | "warning" | "error";
 
@@ -32,9 +44,18 @@ export interface AgencyBranding {
 
 /* ── Détection d'environnement ─────────────────────────────────────────── */
 
+export function isElectron(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.azElectron);
+}
+
 export function isTauri(): boolean {
   if (typeof window === "undefined") return false;
   return "__TAURI_INTERNALS__" in window || "__TAURI__" in window;
+}
+
+export function isDesktop(): boolean {
+  return isElectron() || isTauri();
 }
 
 /* ── Scénario de démonstration (navigateur uniquement) ─────────────────── */
@@ -82,6 +103,10 @@ function scenarioOutcome(stepId: string): { status: BootStepStatus; detail?: str
  * Retourne une fonction de désabonnement (nettoie timers et écoute Tauri).
  */
 export function onBootStep(callback: (event: BootStepEvent) => void): () => void {
+  if (isElectron() && typeof window.azElectron?.onBootStep === "function") {
+    const unsub = window.azElectron.onBootStep(callback);
+    return typeof unsub === "function" ? unsub : () => undefined;
+  }
   if (isTauri()) {
     let cancelled = false;
     let unlisten: (() => void) | undefined;

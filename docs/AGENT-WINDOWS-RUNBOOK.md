@@ -1,30 +1,29 @@
-# Runbook d'exécution — Agent de codage local Windows (Tauri 2)
+# Runbook d'exécution — Agent de codage local Windows (Electron + Hostinger)
 
-Ce document est le guide opérationnel étape par étape destiné à l'agent de codage travaillant sur un poste **Windows** (ou CI `windows-latest`) pour finaliser le client Desktop **AZsellpro+** et générer les installateurs `.exe` (NSIS) / `.msi`.
+Ce runbook guide étape par étape l'agent de codage local sur **Windows** pour construire l'application Desktop **AZsellpro+** avec **Electron**, en conservant **toutes les données hébergées sur Hostinger** (MariaDB/MySQL derrière l'API HTTPS Next.js Hostinger).
 
-Il complète `docs/TAURI-WINDOWS-GUIDE.md` (spécifications techniques exactes : `tauri.conf.json`, `Cargo.toml`, DDL SQLite, contrat `app://boot-step`, contrats API `/api/auth/*` et `/api/sync/*`).
+Références techniques :
+- `docs/ELECTRON-WINDOWS-GUIDE.md` (architecture Electron, `preload.ts`, `electron-builder.yml`, `safeStorage`, SQLite)
+- `docs/TAURI-WINDOWS-GUIDE.md` (contrats JSON détaillés du Lot 1 `/api/auth/*` et `/api/sync/*`)
+- `docs/AUDIT-2026-12-04.md` (état d'audit complet ERP)
+- `.env.example` (variables serveur Hostinger)
 
 ---
 
 ## Règles impératives
 
-1. **Branche Git unique** : travailler sur `arena/15501bb3-azsellpro` (ne pas créer de branche parallèle sans consigne explicite).
-2. **Isolation réseau stricte** : l'application Windows **ne se connecte jamais** à MySQL (`3306`). Toute communication passe en **HTTPS** vers le serveur Next.js Hostinger (`127.0.0.1:3306` côté serveur uniquement).
-3. **Zéro secret dans Git** : ne jamais commiter `.env`, mots de passe, jetons, clés privées ou certificats `.pfx`. Utiliser `.env.example`.
-4. **Isolation Tauri côté frontend** : tout import `@tauri-apps/api` doit rester encapsulé dans `src/lib/platform.ts` (ou import dynamique dédié) et respecter le contrat `app://boot-step`.
-5. **Preuve obligatoire** : chaque étape doit être validée par commande réelle (build, tests, vérifications).
+1. **Branche Git** : travailler sur `arena/15501bb3-azsellpro`.
+2. **Données sur Hostinger uniquement** : Electron ne se connecte **jamais** au port `3306` MySQL ; toute communication passe en **HTTPS** vers le serveur Next.js Hostinger (`127.0.0.1:3306` côté serveur).
+3. **Zéro secret dans Git** : jamais de `.env`, mots de passe, jetons, ou `.pfx` commité.
+4. **Pont UI unique** : `src/lib/platform.ts` (`isElectron()`, `onBootStep()`, `window.azElectron`) est déjà prêt. Aucun composant React ne doit importer `electron`.
+5. **Preuve obligatoire** : chaque étape se termine par des commandes réelles (`tsc`, `lint`, `build`, tests, packaging Electron).
 
 ---
 
-## Étape 0 — Préparer le poste Windows & récupérer le dépôt
+## Étape 0 — Préparer le poste Windows & synchroniser le dépôt
 
-1. Vérifier les prérequis :
-   - **Node.js 22 LTS** + **npm 10+**
-   - **Git**
-   - **Rustup + MSVC** (`rustup target add x86_64-pc-windows-msvc`)
-   - **Visual Studio Build Tools 2022** (*Développement Desktop en C++* + Windows 10/11 SDK)
-   - **WebView2 Runtime**
-2. Synchroniser le dépôt :
+1. Vérifier **Node.js 22 LTS**, **npm 10+**, **Git**.
+2. Synchroniser la branche :
    ```powershell
    git fetch origin
    git checkout arena/15501bb3-azsellpro
@@ -32,92 +31,71 @@ Il complète `docs/TAURI-WINDOWS-GUIDE.md` (spécifications techniques exactes :
    npm ci
    npx prisma generate
    ```
-3. Lire avant toute modification :
-   - `AGENTS.md`
-   - `docs/AUDIT-2026-12-04.md`
-   - `docs/TAURI-WINDOWS-GUIDE.md`
-   - `.env.example`
 
 ---
 
-## Étape 1 — Déployer & vérifier l'API centrale Hostinger (Lot 1 déjà dans le dépôt)
+## Étape 1 — Préparer et vérifier le serveur Hostinger (Lot 1 déjà prêt)
 
-1. Copier `.env.example` vers `.env` sur l'environnement serveur Hostinger et générer des secrets aléatoires `>= 64` caractères hexadécimaux :
-   ```powershell
-   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
-   Variables critiques :
-   - `DATABASE_URL="mysql://USER:PASSWORD@127.0.0.1:3306/azsellpro_prod"`
-   - `SESSION_SECRET`, `CRON_SECRET`, `JWT_SECRET`, `JWT_REFRESH_SECRET`
-   - `CORS_ORIGINS="tauri://localhost,http://tauri.localhost,https://votre-domaine.exemple"`
-2. Appliquer le schéma Prisma (crée `devices`, `sync_operations`, `number_ranges`) :
+1. Sur Hostinger, renseigner `.env` à partir de `.env.example` (avec `DATABASE_URL` sur `127.0.0.1:3306`, `SESSION_SECRET`, `JWT_SECRET`, `JWT_REFRESH_SECRET`, `CORS_ORIGINS="app://azsellpro,https://votre-domaine.exemple"`).
+2. Appliquer le schéma Prisma sur MySQL Hostinger :
    ```powershell
    npx prisma db push
    ```
-3. Builder et vérifier le serveur API :
+3. Vérifier `npm run build` et `npm run start` côté serveur Hostinger.
+4. Confirmer l'accès HTTPS sur :
+   - `POST /api/auth/token` & `POST /api/auth/refresh`
+   - `GET /api/sync/pull` & `POST /api/sync/push` & `POST /api/sync/ranges`
+   - `GET /api/devices` & `POST /api/devices/[id]/revoke` (écran `/administration/securite`).
+
+---
+
+## Étape 2 — Créer le socle Electron (Option 1 : connecté Hostinger + natif Windows)
+
+1. Installer les dépendances Electron :
    ```powershell
-   npm run build
-   npm run start
+   npm install -D electron electron-builder @types/node
+   npm install electron-updater
    ```
-4. Contrôler le bon fonctionnement des endpoints Lot 1 déjà présents :
-   - `POST /api/auth/token`
-   - `POST /api/auth/refresh`
-   - `GET /api/sync/pull?since=...&limit=200`
-   - `POST /api/sync/push`
-   - `POST /api/sync/ranges`
-   - `GET /api/devices` & `POST /api/devices/[id]/revoke` (interface `/administration/securite`).
+2. Créer le dossier `electron/` (`tsconfig.electron.json`, `electron/main.ts`, `electron/preload.ts`, `electron/splash.html`) et `electron-builder.yml` selon `docs/ELECTRON-WINDOWS-GUIDE.md` (§ 3).
+3. Configurer `BrowserWindow` avec :
+   - `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, `webSecurity: true` ;
+   - Filtrage strict `will-navigate` / `setWindowOpenHandler` sur le domaine HTTPS Hostinger configuré ;
+   - Fenêtre splash + fenêtre principale cachée jusqu'à confirmation de disponibilité Hostinger ;
+   - Stockage de l'URL serveur et des jetons via `electron.safeStorage` (Windows DPAPI).
+4. Brancher le pont `window.azElectron` dans `electron/preload.ts` (déjà reconnu par `src/lib/platform.ts`).
+5. Ajouter l'impression POS silencieuse (`webContents.print({ silent: true })`), l'export PDF natif (`dialog.showSaveDialog`), et le verrouillage instance unique (`requestSingleInstanceLock`).
+6. Ajouter les scripts dans `package.json` (`electron:dev`, `electron:build`, `dist:win`) et tester en local contre Hostinger.
 
 ---
 
-## Étape 2 — Découpler le frontend pour l'export statique Tauri (`output: "export"`)
+## Étape 3 — Ajouter le mode hors ligne POS SQLite (Option 2, si coupures Internet en agence)
 
-Le dépôt contient actuellement **21** fichiers `"use server"`, **14** `route.ts` et **59** `page.tsx` App Router liés à Prisma.
-
-1. Exposer sous `src/app/api/erp/**` les opérations et lectures métier nécessaires à l'interface client, en utilisant `getApiContext(req)` (`src/lib/api-auth.ts`) pour supporter indifféremment cookies web et `Authorization: Bearer <jwt>`.
-2. Créer `src/lib/api-client.ts` :
-   - Mode Web : appels HTTP relatifs `/api/...` avec cookies.
-   - Mode Desktop (`isTauri()`) : lecture URL serveur + `accessToken` via Rust (`invoke("get_tokens")`), appels HTTPS vers le serveur Hostinger, rafraîchissement automatique sur `401` via `POST /api/auth/refresh`, et repli sur SQLite local (`invoke("sqlite_...")`) hors ligne (POS, encaissements, catalogue/stock/clients).
-3. Configurer le build dual dans `next.config.ts` (`output: "export"` activé uniquement lorsque `process.env.BUILD_TARGET === "tauri"`) et ajouter `scripts/build-tauri-ui.mjs` afin de générer `out/` sans embarquer `src/app/api/**`, `mysql2` ni `DATABASE_URL`.
+1. Installer `better-sqlite3` (`npm install better-sqlite3 && npm install -D @types/better-sqlite3`).
+2. Créer `electron/sqlite-db.ts` (les 7 tables définies dans `docs/ELECTRON-WINDOWS-GUIDE.md` § 3.5) et `electron/sync-worker.ts` :
+   - Authentification sur Hostinger via `POST /api/auth/token` (`platform: "electron-windows"`) et rotation via `POST /api/auth/refresh`.
+   - En cas de `403 DEVICE_REVOKED` ou `TOKEN_REUSE_REVOKED` : purger SQLite local + jetons `safeStorage` et rouvrir la connexion.
+   - Pull incrémental via `GET /api/sync/pull` et allocation de plages anti-collision via `POST /api/sync/ranges`.
+   - File hors ligne `sync_queue` vidée par lots via `POST /api/sync/push` avec `idempotencyKey` UUID v4.
 
 ---
 
-## Étape 3 — Initialiser et implémenter `src-tauri/` (Tauri 2 + Rust)
+## Étape 4 — Générer l'installateur Windows (`.exe` / `.msi`)
 
-1. Initialiser Tauri 2 :
+1. Compiler TypeScript Electron + packager Windows :
    ```powershell
-   npx @tauri-apps/cli@2 init
+   npm run dist:win
    ```
-2. Appliquer les configurations exactes de `docs/TAURI-WINDOWS-GUIDE.md` (§ 6.2 & § 6.3) dans `src-tauri/tauri.conf.json` et `src-tauri/Cargo.toml`.
-3. Implémenter dans `src-tauri/src/` :
-   - **Coffre Windows (`keyring`)** : stocker `server_url`, `access_token`, `refresh_token`, `device_id`, `sqlite_key` dans Windows Credential Manager.
-   - **SQLite chiffré (`rusqlite` + `bundled-sqlcipher`)** : créer les 7 tables du DDL défini dans `docs/TAURI-WINDOWS-GUIDE.md` (§ 6.4).
-   - **Splash & Boot (`app://boot-step`)** : émettre `kernel` → `sqlite` → `migrations` → `session` → `api` → `sync` → `plan` → `ready` selon `docs/TAURI-WINDOWS-GUIDE.md` (§ 6.5) et `src/lib/platform.ts`.
-     - Coupure réseau : `status: "warning"` sur `api` (`api-unreachable`) et `sync` (`offline-queue`) → démarrage hors ligne non bloquant.
-     - Révocation serveur (`403 DEVICE_REVOKED` / `TOKEN_REUSE_REVOKED`) : effacement immédiat de SQLite local + `keyring`, retour à l'écran de connexion.
-   - **Commandes Tauri** : `set_server_url`, `test_server_connection`, `save_tokens`, `get_tokens`, `clear_tokens`, `sqlite_sync_pull`, `sqlite_queue_op`, `sqlite_pending_count`, `sqlite_list_conflicts`, `sqlite_wipe_on_revoke`, `print_pos_receipt`, `open_cash_drawer`, `save_exported_file`, `network_status`.
-   - **Worker de synchro** : vidage de `sync_queue` via `POST /api/sync/push`, pull incrémental via `GET /api/sync/pull`, renouvellement de plage via `POST /api/sync/ranges` dès qu'il reste `< 20` numéros.
+   Sorties attendues dans `dist-desktop/` :
+   - `AZsellpro+ Setup 1.0.0.exe` (NSIS)
+   - `AZsellpro+ 1.0.0.msi` (MSI)
+2. (Production) Signer avec certificat Authenticode (EV Code Signing / Azure Trusted Signing) et configurer `electron-updater` — sans jamais commiter de clé privée.
 
 ---
 
-## Étape 4 — Compiler & signer l'installateur Windows
+## Étape 5 — Recette obligatoire avant déploiement en agence
 
-1. Générer les installateurs NSIS (`.exe`) et WiX (`.msi`) :
-   ```powershell
-   npm run tauri -- build --bundles nsis,msi
-   ```
-   Sorties attendues :
-   - `src-tauri/target/release/bundle/nsis/*.exe`
-   - `src-tauri/target/release/bundle/msi/*.msi`
-2. (Production) Configurer la signature Authenticode (EV Code Signing / Azure Trusted Signing) et la clé publique `tauri-plugin-updater` via secrets CI uniquement.
-3. Optionnel : ajouter `.github/workflows/desktop-windows.yml` (`windows-latest`).
-
----
-
-## Étape 5 — Recette de validation obligatoire
-
-1. **Boot online & offline** : splash complet fluide, puis démarrage sans réseau sans blocage.
-2. **Zéro fuite MySQL** : aucune chaîne `mysql://`, `3306` ou `DATABASE_URL` dans `out/` ni dans `src-tauri/`.
-3. **Vente POS hors ligne + Idempotence** : vente effectuée hors ligne, push rejoué 2 fois → 1 seule facture et 1 seul encaissement en base serveur.
-4. **Anti-collision multi-postes** : 2 postes Windows hors ligne génèrent des numéros strictement distincts via `NumberRange`.
-5. **Révocation à distance** : bouton **Révoquer** dans `/administration/securite` → blocage `403 DEVICE_REVOKED` + purge SQLite locale côté poste.
-6. **Sécurité Hostinger** : aucun accès MySQL distant `%`, secrets de production renouvelés.
+1. **Démarrage & connexion Hostinger** : splash fluide, connexion compte réel, consultation données Hostinger.
+2. **Zéro accès MySQL direct** : vérifier l'absence de port `3306` / `DATABASE_URL` dans l'application Electron.
+3. **Impression & PDF** : ticket POS 80 mm et facture A4 PDF fonctionnels sous Windows.
+4. **(Si Option 2 activée) Coupure réseau POS** : vente encaissée hors ligne, push rejoué 2 fois -> 1 seule facture sur Hostinger ; 2 PC hors ligne -> numéros distincts via `NumberRange`.
+5. **Révocation depuis Hostinger** : révoquer le poste dans `/administration/securite` -> blocage immédiat du poste Windows (`403 DEVICE_REVOKED`).

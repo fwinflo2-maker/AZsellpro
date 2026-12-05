@@ -214,13 +214,13 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
         </div>
       </section>
 
-      {/* Appareils Desktop / Tauri enregistrés */}
+      {/* Appareils Desktop Windows enregistrés */}
       <section className="card">
         <header className="card-head">
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <MonitorSmartphone size={17} style={{ color: "var(--muted)" }} />
             <div>
-              <h2>Postes Desktop (Tauri 2)</h2>
+              <h2>Postes Desktop (Electron / Windows)</h2>
               <p>{devices.length} appareil(s) enregistré(s) pour la synchronisation hors ligne et l&apos;accès API JWT.</p>
             </div>
           </div>

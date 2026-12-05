@@ -61,8 +61,9 @@ test("JWT: signature & vérification access/refresh + rejet altération, mauvais
   assert.equal(hashToken(refresh), hashToken(refresh));
 });
 
-test("CORS: autorise Tauri et les origines configurées, bloque * et origines inconnues", () => {
-  const allowedProd = parseAllowedOrigins("tauri://localhost,https://erp.exemple.cg", "production");
+test("CORS: autorise Electron, Tauri et les origines configurées, bloque * et origines inconnues", () => {
+  const allowedProd = parseAllowedOrigins("app://azsellpro,tauri://localhost,https://erp.exemple.cg", "production");
+  assert.equal(resolveCorsOrigin("app://azsellpro", allowedProd), "app://azsellpro");
   assert.equal(resolveCorsOrigin("tauri://localhost", allowedProd), "tauri://localhost");
   assert.equal(resolveCorsOrigin("https://erp.exemple.cg", allowedProd), "https://erp.exemple.cg");
   assert.equal(resolveCorsOrigin("*", allowedProd), null);
