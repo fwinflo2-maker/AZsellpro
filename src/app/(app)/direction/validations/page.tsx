@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { canAccessDirection } from "@/lib/direction";
+import { canAccessDirection, isAgencyDirector } from "@/lib/direction";
 import { allRequests, listDelegations, APPROVAL_DOC_TYPE_LABELS, APPROVAL_STATUS_LABELS } from "@/lib/approvals";
 import { DirectionTabs } from "../direction-tabs";
 import { DirectionValidationsClient } from "./validations-client";
@@ -76,7 +76,7 @@ export default async function DirectionValidationsPage() {
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <DirectionTabs />
+      <DirectionTabs showTeam={isAgencyDirector(ctx)} />
       <header className="page-head">
         <div>
           <span className="eyebrow">Direction générale · validations</span>

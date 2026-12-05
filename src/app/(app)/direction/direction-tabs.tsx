@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Building2, ClipboardCheck, Wallet, Scale, Boxes, BellRing, FileBarChart } from "lucide-react";
+import { LayoutDashboard, Building2, ClipboardCheck, Wallet, Scale, Boxes, BellRing, FileBarChart, Users } from "lucide-react";
 
 const TABS = [
   { href: "/direction/synthese", label: "Synthèse", icon: LayoutDashboard },
@@ -15,11 +15,12 @@ const TABS = [
   { href: "/direction/rapports", label: "Rapports", icon: FileBarChart },
 ];
 
-export function DirectionTabs() {
+export function DirectionTabs({ showTeam = false }: { showTeam?: boolean }) {
   const pathname = usePathname();
+  const tabs = showTeam ? [...TABS.slice(0, 2), { href: "/direction/equipe", label: "Équipe", icon: Users }, ...TABS.slice(2)] : TABS;
   return (
     <nav className="admin-tabs" aria-label="Direction générale">
-      {TABS.map((t) => {
+      {tabs.map((t) => {
         const active = pathname.startsWith(t.href);
         const Icon = t.icon;
         return (

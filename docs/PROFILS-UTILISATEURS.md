@@ -3,6 +3,13 @@
 Les 8 prompts métier définissant l'espace de travail de chaque profil utilisateur.
 Référence : PROMPT MAÎTRE §5 (8 profils + matrice des droits) et §12 (3 lots).
 
+> **Profils système créés à l'inscription (onboarding)** : toute nouvelle entreprise démarre avec trois profils —
+> **Utilisateur d'agence** (interface opérationnelle commune, agence uniquement), **Directeur d'agence**
+> (supervision de son agence : espace `/direction/equipe`, comptes et activité des utilisateurs de l'agence)
+> et **Coordinateur d'entreprise** (tous modules + espace direction consolidé multi-agences).
+> Les 8 profils ci-dessous restent le référentiel fonctionnel cible ; les profils personnalisés
+> peuvent être créés depuis `/administration/permissions`.
+
 | # | Profil | Périmètre | Modules visibles (matrice) |
 |---|--------|-----------|----------------------------|
 | 1 | Administrateur | Toute la plateforme | Tous + administration |

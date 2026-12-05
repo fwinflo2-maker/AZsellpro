@@ -2,17 +2,17 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { AGENCY_DIRECTOR_ROLES } from "@/lib/direction";
+import { DirectionTabs } from "../direction-tabs";
 import { AgencyTeamClient } from "./team-client";
 
 export const instant = false;
-
-const DIRECTOR_ROLES = ["Directeur d’agence", "Directeur d'agence", "Responsable d'agence"];
 
 export default async function AgencyTeamPage() {
   await connection();
   const ctx = await getSessionContext();
   if (!ctx?.dbUser || !ctx.companyId) redirect("/connexion");
-  if (!DIRECTOR_ROLES.includes(ctx.dbUser.role.name)) redirect("/direction/synthese");
+  if (!AGENCY_DIRECTOR_ROLES.has(ctx.dbUser.role.name)) redirect("/direction/synthese");
   const agency = ctx.agency;
   if (!agency || !ctx.agencyIds.includes(agency.id)) redirect("/direction/synthese");
 
@@ -43,6 +43,7 @@ export default async function AgencyTeamPage() {
           <p>Comptes et dernières opérations enregistrées dans {agency.name}.</p>
         </div>
       </header>
+      <DirectionTabs showTeam />
       <AgencyTeamClient
         agencyName={agency.name}
         currentUserId={ctx.dbUser.id}

@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Artefacts locaux non versionnés (build desktop, archives de déploiement) :
+    "electron/**",
+    "dist-desktop/**",
+    "*.zip",
   ]),
 ]);
 

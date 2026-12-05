@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { canAccessDirection, directionTreasury } from "@/lib/direction";
+import { canAccessDirection, directionTreasury, isAgencyDirector } from "@/lib/direction";
 import { DirectionTabs } from "../direction-tabs";
 import { fcfa, dateFr } from "@/lib/format";
 
@@ -18,7 +18,7 @@ export default async function DirectionTresoreriePage() {
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <DirectionTabs />
+      <DirectionTabs showTeam={isAgencyDirector(ctx)} />
       <header className="page-head">
         <div>
           <span className="eyebrow">Direction générale · trésorerie</span>

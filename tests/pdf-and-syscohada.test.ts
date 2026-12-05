@@ -126,13 +126,13 @@ async function run() {
     assert.equal(byCode.get("511")?.label, "Effets à encaisser");
   });
 
-  await check("prisma/seed.ts OHADA_ACCOUNTS uses SYSCOHADA révisé accounts", () => {
-    const seedSrc = fs.readFileSync(path.join(process.cwd(), "prisma/seed.ts"), "utf8");
-    assert.match(seedSrc, /\["443", "État, TVA facturée", 4\]/);
-    assert.match(seedSrc, /\["444", "État, TVA due ou crédit de TVA", 4\]/);
-    assert.match(seedSrc, /\["511", "Effets à encaisser", 5\]/);
-    assert.match(seedSrc, /\["131", "Résultat net : bénéfice", 1\]/);
-    assert.match(seedSrc, /\["139", "Résultat net : perte", 1\]/);
+  await check("src/lib/ohada-plan.ts OHADA_STANDARD uses SYSCOHADA révisé accounts", () => {
+    const planSrc = fs.readFileSync(path.join(process.cwd(), "src/lib/ohada-plan.ts"), "utf8");
+    assert.match(planSrc, /\["443", "État, TVA facturée", 4\]/);
+    assert.match(planSrc, /\["444", "État, TVA due ou crédit de TVA", 4\]/);
+    assert.match(planSrc, /\["511", "Effets à encaisser", 5\]/);
+    assert.match(planSrc, /\["131", "Résultat net : bénéfice", 1\]/);
+    assert.match(planSrc, /\["139", "Résultat net : perte", 1\]/);
   });
 
   await check("amountInWords & template helpers", () => {

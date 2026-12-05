@@ -1,7 +1,7 @@
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { canAccessDirection, listAlertRules, evaluateDirectionAlerts } from "@/lib/direction";
+import { canAccessDirection, listAlertRules, evaluateDirectionAlerts, isAgencyDirector } from "@/lib/direction";
 import { DirectionTabs } from "../direction-tabs";
 import { AlertesClient } from "./alertes-client";
 
@@ -21,7 +21,7 @@ export default async function DirectionAlertesPage() {
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <DirectionTabs />
+      <DirectionTabs showTeam={isAgencyDirector(ctx)} />
       <header className="page-head">
         <div>
           <span className="eyebrow">Direction générale · alertes</span>

@@ -6,12 +6,11 @@ import { prisma } from "@/lib/prisma";
 import { getSessionContext } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { revokeAllUserSessions } from "@/lib/security";
-
-const DIRECTOR_ROLES = new Set(["Directeur d’agence", "Directeur d'agence", "Responsable d'agence"]);
+import { AGENCY_DIRECTOR_ROLES } from "@/lib/direction";
 
 async function directorAgency() {
   const ctx = await getSessionContext();
-  if (!ctx?.dbUser || !ctx.companyId || !DIRECTOR_ROLES.has(ctx.dbUser.role.name)) return null;
+  if (!ctx?.dbUser || !ctx.companyId || !AGENCY_DIRECTOR_ROLES.has(ctx.dbUser.role.name)) return null;
   const agencyId = ctx.agency?.id;
   if (!agencyId || !ctx.agencyIds.includes(agencyId)) return null;
   const agency = await prisma.agency.findFirst({ where: { id: agencyId, companyId: ctx.companyId, isActive: true } });

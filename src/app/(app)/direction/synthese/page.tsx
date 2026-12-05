@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { canAccessDirection, directionSynthesis } from "@/lib/direction";
+import { canAccessDirection, directionSynthesis, isAgencyDirector } from "@/lib/direction";
 import { getSupervision } from "@/lib/supervision";
 import { DirectionTabs } from "../direction-tabs";
 import { SalesChart, ShareBars } from "@/components/charts";
@@ -43,7 +43,7 @@ export default async function DirectionSynthesePage({ searchParams }: { searchPa
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <DirectionTabs />
+      <DirectionTabs showTeam={isAgencyDirector(ctx)} />
       <header className="page-head">
         <div>
           <span className="eyebrow">Direction générale · {synth.period}</span>

@@ -31,6 +31,19 @@ export function canAccessDirection(ctx: SessionContext): boolean {
   return DIRECTION_ROLES.has(roleName);
 }
 
+// Profils autorisés à gérer l'équipe de leur agence (/direction/equipe).
+// Le coordinateur et le DG supervisent via les autres onglets direction.
+export const AGENCY_DIRECTOR_ROLES = new Set([
+  "Directeur d’agence",
+  "Directeur d'agence",
+  "Responsable d'agence",
+]);
+
+export function isAgencyDirector(ctx: SessionContext): boolean {
+  const roleName = ctx.dbUser?.role.name ?? ctx.profile.roleLabel.split(" · ")[0];
+  return AGENCY_DIRECTOR_ROLES.has(roleName);
+}
+
 // ─── Synthèse consolidée ────────────────────────────────────────────────────
 
 const OPEN_INVOICE = [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID] as const;

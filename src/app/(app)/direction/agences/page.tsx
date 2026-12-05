@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { canAccessDirection, agencyComparison, directionSynthesis } from "@/lib/direction";
+import { canAccessDirection, agencyComparison, directionSynthesis, isAgencyDirector } from "@/lib/direction";
 import { DirectionTabs } from "../direction-tabs";
 import { fcfa } from "@/lib/format";
 
@@ -32,7 +32,7 @@ export default async function DirectionAgencesPage({ searchParams }: { searchPar
 
   return (
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <DirectionTabs />
+      <DirectionTabs showTeam={isAgencyDirector(ctx)} />
       <header className="page-head">
         <div>
           <span className="eyebrow">Direction générale · comparaison</span>
