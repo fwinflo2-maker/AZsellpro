@@ -145,9 +145,14 @@ export function AppShell({ children, profile: serverProfile, agencies = [], acce
 
   async function logout() {
     setLoggingOut(true);
-    await fetch("/api/auth/logout", { method: "POST" });
-    router.replace("/connexion");
-    router.refresh();
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+    } catch {
+      // la déconnexion aboutit quand même vers la page de connexion
+    }
+    // Rechargement complet : purge les caches client (RSC/router) qui
+    // pouvaient maintenir l'écran « Chargement de votre espace… ».
+    window.location.assign("/connexion");
   }
 
   const nav = (

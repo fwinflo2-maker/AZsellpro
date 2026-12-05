@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Activity, LayoutDashboard, LogOut, Settings, ShieldCheck } from "lucide-react";
 
@@ -11,14 +11,18 @@ export function SuperadminShell({ admin, children }: {
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
-  const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
 
   async function logout() {
     setLoggingOut(true);
-    await fetch("/api/auth/superadmin/logout", { method: "POST" });
-    router.replace("/connexion");
-    router.refresh();
+    try {
+      await fetch("/api/auth/superadmin/logout", { method: "POST" });
+    } catch {
+      // la déconnexion aboutit quand même vers la page de connexion
+    }
+    // Rechargement complet : purge les caches client (RSC/router) qui
+    // pouvaient maintenir l'écran « Chargement de votre espace… ».
+    window.location.assign("/connexion");
   }
 
   const avatarText = admin.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "S";

@@ -886,6 +886,14 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
   box-shadow: 0 0 0 4px rgb(79 70 229 / 10%);
 }
 .f-plain select { cursor: pointer; }
+.f-pwd-wrap { position: relative; display: block; }
+.f-plain .f-eye {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  display: grid; width: 34px; height: 34px; place-items: center;
+  border: 0; border-radius: 9px; color: var(--muted); background: transparent; cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.f-plain .f-eye:hover { color: var(--ink); background: var(--surface-3); }
 
 .onboard-section { margin-top: 18px; }
 .onboard-section h3 { margin: 0 0 10px; font-size: 13px; font-weight: 750; color: var(--ink-2); }

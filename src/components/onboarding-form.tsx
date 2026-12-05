@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Building2, CheckCircle2, Loader2 } from "lucide-react";
+import { ArrowRight, Building2, CheckCircle2, Eye, EyeOff, Loader2 } from "lucide-react";
 
 export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
   const [form, setForm] = useState({
@@ -20,6 +20,8 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showPwd, setShowPwd] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [done, setDone] = useState<{ email: string } | null>(null);
   const [step, setStep] = useState<1 | 2>(1);
 
@@ -146,8 +148,22 @@ export function OnboardingForm({ onGoLogin }: { onGoLogin: () => void }) {
             <div className="onboard-grid">
               <label className="f-plain"><span>Nom complet *</span><input style={input} required value={form.adminName} onChange={(e) => setForm({ ...form, adminName: e.target.value })} placeholder="Prénom Nom" /></label>
               <label className="f-plain"><span>Email de connexion *</span><input style={input} required type="email" value={form.adminEmail} onChange={(e) => setForm({ ...form, adminEmail: e.target.value })} placeholder="admin@entreprise.cg" /></label>
-              <label className="f-plain"><span>Mot de passe *</span><input style={input} required type="password" minLength={12} autoComplete="new-password" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="12 caractères minimum" /></label>
-              <label className="f-plain"><span>Confirmation *</span><input style={input} required type="password" minLength={8} autoComplete="new-password" value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Répéter le mot de passe" /></label>
+              <label className="f-plain"><span>Mot de passe *</span>
+                <span className="f-pwd-wrap">
+                  <input style={{ ...input, paddingRight: 42 }} required type={showPwd ? "text" : "password"} minLength={12} autoComplete="new-password" value={form.adminPassword} onChange={(e) => setForm({ ...form, adminPassword: e.target.value })} placeholder="12 caractères minimum" />
+                  <button type="button" className="f-eye" onClick={() => setShowPwd((v) => !v)} aria-label={showPwd ? "Masquer le mot de passe" : "Afficher le mot de passe"}>
+                    {showPwd ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </span>
+              </label>
+              <label className="f-plain"><span>Confirmation *</span>
+                <span className="f-pwd-wrap">
+                  <input style={{ ...input, paddingRight: 42 }} required type={showConfirm ? "text" : "password"} minLength={8} autoComplete="new-password" value={form.confirmPassword} onChange={(e) => setForm({ ...form, confirmPassword: e.target.value })} placeholder="Répéter le mot de passe" />
+                  <button type="button" className="f-eye" onClick={() => setShowConfirm((v) => !v)} aria-label={showConfirm ? "Masquer le mot de passe" : "Afficher le mot de passe"}>
+                    {showConfirm ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </span>
+              </label>
             </div>
           </section>
 
