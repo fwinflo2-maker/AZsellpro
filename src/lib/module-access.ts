@@ -21,10 +21,11 @@ const VALIDATE_MODULES = ["sales", "purchases", "stock", "cash", "accounting"] a
  * Retourne l'ensemble des clés visibles : `ModuleKey` pour les modules de
  * MODULES (src/lib/nav.ts) et le `href` pour les accès rapides (EXTRA_NAV).
  */
-export async function visibleModules(ctx: SessionContext): Promise<Set<string>> {
+export async function visibleModules(ctx: SessionContext, opts: { includeValidation?: boolean } = {}): Promise<Set<string>> {
   const visible = new Set<string>(["espace"]);
   const can = (m: Parameters<SessionContext["can"]>[0], a: Parameters<SessionContext["can"]>[1]) =>
     ctx.can(m, a);
+  const includeValidation = opts.includeValidation !== false;
 
   // Vue d'ensemble
   if (can("reports", "view")) {
@@ -34,11 +35,13 @@ export async function visibleModules(ctx: SessionContext): Promise<Set<string>> 
 
   // Centre de validation : droit « validate » sur un module, ou des demandes
   // de circuit de validation en cours (habilitation propre au circuit).
-  if (VALIDATE_MODULES.some((m) => can(m, "validate"))) {
-    visible.add("validation");
-  } else {
-    const [pending, mine] = await Promise.all([pendingForUser(ctx), myRequests(ctx)]);
-    if (pending.length > 0 || mine.length > 0) visible.add("validation");
+  if (includeValidation) {
+    if (VALIDATE_MODULES.some((m) => can(m, "validate"))) {
+      visible.add("validation");
+    } else {
+      const [pending, mine] = await Promise.all([pendingForUser(ctx), myRequests(ctx)]);
+      if (pending.length > 0 || mine.length > 0) visible.add("validation");
+    }
   }
 
   // Modules de gestion / finance — miroir des gardes `ctx.can(x, "view")`.
