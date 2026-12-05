@@ -4,7 +4,7 @@
  */
 export const splashConfig = {
   /** Durée minimale d'affichage du splash (ms), même si tout est prêt. */
-  minDurationMs: 2500,
+  minDurationMs: 5000,
   /** Densité des particules canvas (0.5 = sobre, 1 = standard, 1.5 = dense). */
   particleDensity: 1,
   /** Nombre max de particules "données" en cascade. */
