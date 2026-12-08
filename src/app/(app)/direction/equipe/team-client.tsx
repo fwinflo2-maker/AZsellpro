@@ -1,20 +1,23 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition } from "react";
 import { Plus, Power, UserRound } from "lucide-react";
+import { UserAvatar } from "@/components/user-avatar";
 import { createAgencyUserAction, toggleAgencyUserAction } from "./actions";
 
 interface TeamUser {
-  id: string; name: string; email: string; active: boolean; roleName: string; isAgencyEmployee: boolean; lastLoginAt: string | null;
+  id: string; name: string; email: string; active: boolean; avatar: string | null; roleName: string; isAgencyEmployee: boolean; lastLoginAt: string | null;
 }
 interface Activity { id: string; date: string; user: string; action: string; entity: string; detail: string }
 
-export function AgencyTeamClient({ agencyName, currentUserId, users, activity }: {
-  agencyName: string; currentUserId: string; users: TeamUser[]; activity: Activity[];
+export function AgencyTeamClient({ agencyName, currentUserId, roles, users, activity }: {
+  agencyName: string; currentUserId: string; roles: { id: string; name: string; description: string }[]; users: TeamUser[]; activity: Activity[];
 }) {
   const [rows, setRows] = useState(users);
   const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const defaultRole = roles.find((r) => r.name === "Caissier")?.id ?? roles[0]?.id ?? "";
+  const [form, setForm] = useState({ name: "", email: "", password: "", roleId: defaultRole });
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [pending, startTransition] = useTransition();
@@ -24,7 +27,7 @@ export function AgencyTeamClient({ agencyName, currentUserId, users, activity }:
     startTransition(async () => {
       const result = await createAgencyUserAction(form);
       if (!result.ok) { setError(result.error ?? "Création impossible."); return; }
-      setForm({ name: "", email: "", password: "" }); setFormOpen(false);
+      setForm({ name: "", email: "", password: "", roleId: defaultRole }); setFormOpen(false);
       setSuccess("Compte créé. Communiquez les identifiants au nouvel utilisateur.");
       window.location.reload();
     });
@@ -45,13 +48,19 @@ export function AgencyTeamClient({ agencyName, currentUserId, users, activity }:
     <div className="page-stack" style={{ gap: 18 }}>
       <section className="card">
         <header className="card-head">
-          <div><h2>Utilisateurs de {agencyName}</h2><p>Le directeur ne peut gérer que les comptes de cette agence.</p></div>
+          <div><h2>Utilisateurs de {agencyName}</h2><p>Créez les comptes de votre équipe par métier : caissier, commercial, gestionnaire de stock, acheteur, comptable d’agence.</p></div>
           <button className="btn btn-primary btn-sm" onClick={() => setFormOpen((open) => !open)}><Plus size={14} /> Nouveau compte</button>
         </header>
         {formOpen && <form className="card-body team-user-form" onSubmit={submit}>
           <label className="field"><span>Nom complet</span><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label className="field"><span>Email</span><input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
-          <label className="field"><span>Mot de passe initial (12 caractères minimum)</span><input required type="password" minLength={12} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
+          <label className="field"><span>Email</span><input required type="text" autoCapitalize="none" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+          <label className="field"><span>Métier / profil</span>
+            <select required value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
+              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            {roles.find((r) => r.id === form.roleId)?.description && <small className="cell-muted">{roles.find((r) => r.id === form.roleId)?.description}</small>}
+          </label>
+          <label className="field"><span>Mot de passe initial (12 caractères minimum)</span><PasswordInput required minLength={12} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
           <button className="btn btn-primary btn-sm" disabled={pending}>Créer le compte</button>
         </form>}
         {error && <p className="form-error" role="alert" style={{ margin: "0 20px 12px" }}>{error}</p>}
@@ -59,7 +68,7 @@ export function AgencyTeamClient({ agencyName, currentUserId, users, activity }:
         <div className="table-wrap"><table className="tbl">
           <thead><tr><th>Utilisateur</th><th>Profil</th><th>Dernière connexion</th><th>État</th><th /></tr></thead>
           <tbody>{rows.map((user) => <tr key={user.id}>
-            <td><b>{user.name}</b><div className="cell-muted">{user.email}</div></td>
+            <td><div style={{ display: "flex", gap: 10, alignItems: "center" }}><UserAvatar name={user.name} src={user.avatar} size={34} /><div><b>{user.name}</b><div className="cell-muted">{user.email}</div></div></div></td>
             <td>{user.roleName}</td>
             <td className="cell-muted">{user.lastLoginAt ? new Date(user.lastLoginAt).toLocaleString("fr-FR") : "Jamais"}</td>
             <td><span className={`pill ${user.active ? "green" : "gray"}`}><i />{user.active ? "Actif" : "Désactivé"}</span></td>

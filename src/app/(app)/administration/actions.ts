@@ -35,6 +35,26 @@ async function requireAdmin(action: PermissionAction) {
   return { ctx };
 }
 
+/**
+ * Périmètre « entreprise » : les réglages nationaux (profils, droits, circuits
+ * génériques, délégations) sont réservés aux profils COMPANY. Un acteur à
+ * périmètre agence ne peut gérer que les agences et comptes de ses agences.
+ */
+function companyScopeError(ctx: { profile: { scope: string } }): string | null {
+  return ctx.profile.scope === "agency"
+    ? "Cette action est réservée au coordinateur de l'entreprise."
+    : null;
+}
+
+/** Vrai si l'utilisateur visé est rattaché à au moins une agence du périmètre. */
+async function userInAgencyScope(ctx: { companyId: string | null; agencyIds: string[] }, userId: string): Promise<boolean> {
+  const link = await prisma.userAgency.findFirst({
+    where: { userId, agencyId: { in: ctx.agencyIds } },
+    select: { id: true },
+  });
+  return Boolean(link);
+}
+
 // ─── Garde « dernier administrateur » ────────────────────────────────────────
 
 const ADMIN_MODULE: PermModule = "administration";
@@ -123,25 +143,37 @@ export async function saveAgencyAction(input: {
   phone?: string;
   parentId?: string | null;
   managerId?: string | null;
+  /** Utilisateurs existants à rattacher à l'agence (ajout uniquement). */
+  userIds?: string[];
 }): Promise<AdminResult> {
   const guard = await requireAdmin(input.id ? "edit" : "create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
   const companyId = ctx.companyId!;
+  const agencyScope = ctx.profile.scope === "agency";
   const name = input.name.trim();
   const code = input.code.trim().toUpperCase();
   if (!name || !code) return { ok: false, error: "Nom et code requis." };
   if (input.parentId === input.id) return { ok: false, error: "Une agence ne peut pas être sa propre agence mère." };
+  if (agencyScope && !input.id) {
+    return { ok: false, error: "La création d'agence est réservée au coordinateur de l'entreprise." };
+  }
 
   try {
     // La mère et le responsable doivent appartenir à la société.
     if (input.parentId) {
       const parent = await prisma.agency.findFirst({ where: { id: input.parentId, companyId } });
       if (!parent) return { ok: false, error: "Agence mère introuvable." };
+      if (agencyScope && !ctx.agencyIds.includes(parent.id)) {
+        return { ok: false, error: "L'agence mère est hors de votre périmètre." };
+      }
     }
     if (input.managerId) {
       const mgr = await prisma.user.findFirst({ where: { id: input.managerId, companyId, isActive: true } });
       if (!mgr) return { ok: false, error: "Responsable introuvable ou inactif." };
+      if (agencyScope && !(await userInAgencyScope(ctx, mgr.id))) {
+        return { ok: false, error: "Le responsable doit appartenir à votre périmètre d'agences." };
+      }
     }
     const data = {
       name,
@@ -152,13 +184,35 @@ export async function saveAgencyAction(input: {
       parentId: input.parentId || null,
       managerId: input.managerId || null,
     };
+    let teamIds: string[] = [];
+    if (input.userIds?.length) {
+      const team = await prisma.user.findMany({ where: { id: { in: input.userIds }, companyId, isActive: true, role: { scope: "AGENCY" } }, select: { id: true } });
+      teamIds = team.map((u) => u.id);
+      if (agencyScope) {
+        for (const uid of teamIds) {
+          if (!(await userInAgencyScope(ctx, uid))) return { ok: false, error: "Un utilisateur choisi est hors de votre périmètre d'agences." };
+        }
+      }
+    }
+    const attachTeam = async (agencyId: string) => {
+      if (!teamIds.length) return;
+      await prisma.userAgency.createMany({ data: teamIds.map((userId) => ({ userId, agencyId })), skipDuplicates: true });
+    };
     if (input.id) {
       const agency = await prisma.agency.findFirst({ where: { id: input.id, companyId } });
       if (!agency) return { ok: false, error: "Agence introuvable." };
+      if (agencyScope && !ctx.agencyIds.includes(agency.id)) {
+        return { ok: false, error: "Cette agence est hors de votre périmètre." };
+      }
       await prisma.agency.update({ where: { id: agency.id }, data });
+      await attachTeam(agency.id);
       await logAudit({ companyId, userId: ctx.dbUser?.id, agencyId: agency.id, action: "update", entity: "agency", entityId: agency.id, detail: `Agence ${code} modifiée` });
     } else {
       const created = await prisma.agency.create({ data: { ...data, companyId } });
+      await attachTeam(created.id);
+      if (created.type !== "DEPOT") {
+        await prisma.cashRegister.create({ data: { agencyId: created.id, code: "CA-01", name: `Caisse ${created.code}` } });
+      }
       await logAudit({ companyId, userId: ctx.dbUser?.id, agencyId: created.id, action: "create", entity: "agency", entityId: created.id, detail: `Agence ${code} « ${name} » créée` });
     }
     revalidateAdmin();
@@ -175,6 +229,9 @@ export async function toggleAgencyAction(id: string, activate: boolean): Promise
   try {
     const agency = await prisma.agency.findFirst({ where: { id, companyId: ctx.companyId! } });
     if (!agency) return { ok: false, error: "Agence introuvable." };
+    if (ctx.profile.scope === "agency" && !ctx.agencyIds.includes(agency.id)) {
+      return { ok: false, error: "Cette agence est hors de votre périmètre." };
+    }
     await prisma.agency.update({ where: { id }, data: { isActive: activate } });
     await logAudit({
       companyId: ctx.companyId!, userId: ctx.dbUser?.id, agencyId: id,
@@ -224,6 +281,41 @@ export async function saveUserAction(input: {
   try {
     const role = await prisma.role.findFirst({ where: { id: input.roleId, OR: [{ companyId }, { companyId: null }] } });
     if (!role) return { ok: false, error: "Profil introuvable." };
+
+    if (role.scope === "AGENCY" && !input.agencyIds.length) {
+      return { ok: false, error: "Ce profil est limité à des agences : rattachez au moins une agence." };
+    }
+
+    // Un seul compte de direction générale par entreprise : l'administrateur.
+    const { DIRECTOR_ROLE_NAMES } = await import("@/lib/job-profiles");
+    if (role.companyId && DIRECTOR_ROLE_NAMES.includes(role.name)) {
+      const other = await prisma.user.findFirst({
+        where: { companyId, id: input.id ? { not: input.id } : undefined, role: { name: { in: DIRECTOR_ROLE_NAMES } } },
+        select: { name: true },
+      });
+      if (other) return { ok: false, error: `Il ne peut y avoir qu'un seul directeur général : ce profil est déjà attribué à ${other.name}.` };
+    }
+
+    // Périmètre agence : seuls des comptes « Utilisateur d'agence » rattachés
+    // aux agences autorisées peuvent être gérés depuis ce niveau.
+    const agencyScope = ctx.profile.scope === "agency";
+    if (agencyScope) {
+      if (role.scope !== "AGENCY") {
+        return { ok: false, error: "Vous ne pouvez gérer que des comptes à périmètre agence." };
+      }
+      if (!input.agencyIds.length || input.agencyIds.some((aid) => !ctx.agencyIds.includes(aid))) {
+        return { ok: false, error: "Les agences attribuées doivent appartenir à votre périmètre." };
+      }
+      if (Object.keys(input.agencyRoles ?? {}).some((aid) => aid !== "" && !ctx.agencyIds.includes(aid))) {
+        return { ok: false, error: "Rattachement d'agence hors de votre périmètre." };
+      }
+      if ((input.overrides ?? []).some((o) => o.agencyId === "")) {
+        return { ok: false, error: "Les surcharges de droits globales sont réservées au coordinateur." };
+      }
+      if ((input.specialRights ?? []).some((s) => s.agencyId === "")) {
+        return { ok: false, error: "Les droits spéciaux globaux sont réservés au coordinateur." };
+      }
+    }
 
     // Valide les rôles spécifiques par agence et les surcharges.
     const agencyRoles = input.agencyRoles ?? {};
@@ -285,9 +377,14 @@ export async function saveUserAction(input: {
     if (input.id) {
       const user = await prisma.user.findFirst({
         where: { id: input.id, companyId },
-        include: { overrides: true, specialRightOverrides: true },
+        include: { overrides: true, specialRightOverrides: true, role: { select: { scope: true } } },
       });
       if (!user) return { ok: false, error: "Utilisateur introuvable." };
+      if (agencyScope) {
+        if (user.role.scope !== "AGENCY" || !(await userInAgencyScope(ctx, user.id))) {
+          return { ok: false, error: "Ce compte est hors de votre périmètre d'agences." };
+        }
+      }
 
       // Garde dernier administrateur : si l'utilisateur est le seul capable
       // d'administrer, la nouvelle configuration doit conserver ce droit.
@@ -406,9 +503,15 @@ export async function toggleUserAction(id: string, activate: boolean): Promise<A
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
   try {
-    const user = await prisma.user.findFirst({ where: { id, companyId: ctx.companyId! } });
+    const user = await prisma.user.findFirst({
+      where: { id, companyId: ctx.companyId! },
+      include: { role: { select: { scope: true } } },
+    });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
     if (user.id === ctx.dbUser?.id) return { ok: false, error: "Vous ne pouvez pas suspendre votre propre compte." };
+    if (ctx.profile.scope === "agency" && (user.role.scope !== "AGENCY" || !(await userInAgencyScope(ctx, user.id)))) {
+      return { ok: false, error: "Ce compte est hors de votre périmètre d'agences." };
+    }
     if (!activate) {
       const admins = await adminCapableUserIds(ctx.companyId!);
       if (admins.has(user.id) && admins.size <= 1) {
@@ -434,9 +537,15 @@ export async function deleteUserAction(id: string): Promise<AdminResult> {
   const { ctx } = guard;
   const companyId = ctx.companyId!;
   try {
-    const user = await prisma.user.findFirst({ where: { id, companyId } });
+    const user = await prisma.user.findFirst({
+      where: { id, companyId },
+      include: { role: { select: { scope: true } } },
+    });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
     if (user.id === ctx.dbUser?.id) return { ok: false, error: "Vous ne pouvez pas supprimer votre propre compte." };
+    if (ctx.profile.scope === "agency" && (user.role.scope !== "AGENCY" || !(await userInAgencyScope(ctx, user.id)))) {
+      return { ok: false, error: "Ce compte est hors de votre périmètre d'agences." };
+    }
     const admins = await adminCapableUserIds(companyId);
     if (admins.has(user.id) && admins.size <= 1) {
       return { ok: false, error: "Impossible de supprimer le dernier compte administrateur. Nommez d'abord un autre administrateur." };
@@ -470,8 +579,14 @@ export async function resetPasswordAction(id: string, password: string): Promise
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
   try {
-    const user = await prisma.user.findFirst({ where: { id, companyId: ctx.companyId! } });
+    const user = await prisma.user.findFirst({
+      where: { id, companyId: ctx.companyId! },
+      include: { role: { select: { scope: true } } },
+    });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
+    if (ctx.profile.scope === "agency" && (user.role.scope !== "AGENCY" || !(await userInAgencyScope(ctx, user.id)))) {
+      return { ok: false, error: "Ce compte est hors de votre périmètre d'agences." };
+    }
     const policy = await getPasswordPolicy(ctx.companyId!);
     const perr = validatePassword(password, policy);
     if (perr) return { ok: false, error: perr };
@@ -501,6 +616,8 @@ export async function saveRolePermissionsAction(roleId: string, grants: { module
   const guard = await requireAdmin("edit");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
 
   const validModules = new Set<string>(PERM_MODULES);
   const validActions = new Set<string>(PERMISSION_ACTIONS);
@@ -549,6 +666,8 @@ export async function toggleRoleGrantsAction(
   const guard = await requireAdmin("edit");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
 
   const validModules = new Set<string>(PERM_MODULES);
   const validActions = new Set<string>(PERMISSION_ACTIONS);
@@ -611,6 +730,8 @@ export async function saveRoleAction(input: {
   const guard = await requireAdmin(input.id ? "edit" : "create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const companyId = ctx.companyId!;
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Le nom du profil est obligatoire." };
@@ -648,6 +769,8 @@ export async function duplicateRoleAction(roleId: string, name?: string): Promis
   const guard = await requireAdmin("create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const companyId = ctx.companyId!;
 
   try {
@@ -687,6 +810,8 @@ export async function deleteRoleAction(roleId: string): Promise<AdminResult> {
   const guard = await requireAdmin("delete");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const companyId = ctx.companyId!;
 
   try {
@@ -731,6 +856,8 @@ export async function saveRoleSpecialRightsAction(
   const guard = await requireAdmin("edit");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
 
   const clean = rights.filter((r) => isSpecialRightCode(r.code));
   for (const r of clean) {
@@ -805,6 +932,8 @@ export async function saveApprovalFlowAction(input: {
   const guard = await requireAdmin(input.id ? "edit" : "create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const companyId = ctx.companyId!;
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Le nom du circuit est obligatoire." };
@@ -890,6 +1019,8 @@ export async function toggleApprovalFlowAction(id: string, active: boolean): Pro
   const guard = await requireAdmin(active ? "edit" : "delete");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   try {
     const flow = await prisma.approvalFlow.findFirst({ where: { id, companyId: ctx.companyId! } });
     if (!flow) return { ok: false, error: "Circuit introuvable." };
@@ -910,6 +1041,8 @@ export async function deleteApprovalFlowAction(id: string): Promise<AdminResult>
   const guard = await requireAdmin("delete");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   try {
     const flow = await prisma.approvalFlow.findFirst({
       where: { id, companyId: ctx.companyId! },
@@ -956,6 +1089,8 @@ export async function saveDelegationAction(input: {
   const guard = await requireAdmin("create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const { createDelegation } = await import("@/lib/approvals");
   const res = await createDelegation(ctx, input);
   if (res.ok) revalidateAdmin();
@@ -966,6 +1101,8 @@ export async function deleteDelegationAction(id: string): Promise<AdminResult> {
   const guard = await requireAdmin("delete");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  const scopeErr = companyScopeError(ctx);
+  if (scopeErr) return { ok: false, error: scopeErr };
   const { deleteDelegation } = await import("@/lib/approvals");
   const res = await deleteDelegation(ctx, id);
   if (res.ok) revalidateAdmin();

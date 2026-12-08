@@ -42,6 +42,8 @@ export interface UserSpecialRightRow {
 
 export interface UserRow {
   id: string;
+  /** Photo de profil (data-URI) — null si aucune. */
+  avatar?: string | null;
   name: string;
   email: string;
   roleId: string;

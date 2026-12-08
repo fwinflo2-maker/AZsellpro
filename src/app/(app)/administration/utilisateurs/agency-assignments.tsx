@@ -1,10 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { Globe, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
-import { OverrideMatrix } from "./override-matrix";
+import Link from "next/link";
+import { Globe, Trash2 } from "lucide-react";
 import { SCOPE_LABEL } from "./labels";
-import type { AccessDraft, AgencyOption, PermissionOverrideRow, RoleRow } from "./types";
+import type { AccessDraft, AgencyOption, RoleRow } from "./types";
 
 const inputStyle = {
   padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)",
@@ -28,19 +27,9 @@ export function AgencyAssignments({
   roles: RoleRow[];
   disabled?: boolean;
 }) {
-  const [expanded, setExpanded] = useState<string | null>(null);
-  const [pickAgency, setPickAgency] = useState("");
 
   const allAgencies = draft.agencyIds.length === 0;
   const agencyById = new Map(agencies.map((a) => [a.id, a]));
-
-  const overridesFor = (agencyId: string) => draft.overrides.filter((o) => o.agencyId === agencyId);
-  const setOverridesFor = (agencyId: string, next: PermissionOverrideRow[]) => {
-    onChange({
-      ...draft,
-      overrides: [...draft.overrides.filter((o) => o.agencyId !== agencyId), ...next],
-    });
-  };
 
   function toggleAgency(agencyId: string) {
     const has = draft.agencyIds.includes(agencyId);
@@ -52,14 +41,6 @@ export function AgencyAssignments({
     onChange({ ...draft, agencyIds, agencyRoles, overrides });
   }
 
-  function addAgency() {
-    if (!pickAgency || draft.agencyIds.includes(pickAgency)) return;
-    onChange({ ...draft, agencyIds: [...draft.agencyIds, pickAgency] });
-    setPickAgency("");
-  }
-
-  const available = agencies.filter((a) => !draft.agencyIds.includes(a.id));
-
   return (
     <div className="field" style={{ marginBottom: 0 }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
@@ -69,23 +50,32 @@ export function AgencyAssignments({
         </small>
       </div>
 
-      {/* Basculer toutes agences ↔ agences dédiées */}
-      <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-        <button type="button" disabled={disabled} onClick={() => onChange({ ...draft, agencyIds: [] })}
-          style={{ ...chipStyle(allAgencies), display: "inline-flex", alignItems: "center", gap: 6 }}>
-          <Globe size={12} /> Toutes les agences
-        </button>
-        {!allAgencies && draft.agencyIds.map((aid) => {
-          const a = agencyById.get(aid);
-          if (!a) return null;
-          const on = draft.agencyIds.includes(aid);
-          return (
-            <button key={aid} type="button" disabled={disabled} onClick={() => toggleAgency(aid)}
-              style={chipStyle(on)}>
-              {a.code} — {a.name}
-            </button>
-          );
-        })}
+      {/* Liste des agences existantes : cocher celles à associer à l'utilisateur */}
+      <div style={{ marginTop: 8, border: "1px solid var(--line)", borderRadius: 10, overflow: "hidden" }}>
+        <label style={{ display: "flex", alignItems: "center", gap: 9, padding: "9px 12px", cursor: disabled ? "default" : "pointer", background: allAgencies ? "var(--accent-soft)" : "var(--surface)", borderBottom: "1px solid var(--line)", fontSize: 12.5, fontWeight: 650 }}>
+          <input type="radio" name="agency-scope" checked={allAgencies} disabled={disabled}
+            onChange={() => onChange({ ...draft, agencyIds: [], agencyRoles: {}, overrides: draft.overrides.filter((o) => o.agencyId === "") })} />
+          <Globe size={13} /> Toutes les agences
+          <small style={{ marginLeft: "auto", color: "var(--faint)", fontWeight: 500 }}>accès consolidé</small>
+        </label>
+        {agencies.length === 0 ? (
+          <div style={{ padding: "12px", fontSize: 12, color: "var(--muted)" }}>
+            Aucune agence n’existe encore. <Link href="/administration/agences" style={{ color: "var(--accent-strong)", fontWeight: 650 }}>Créer une agence</Link> (le responsable est facultatif), puis revenez rattacher cet utilisateur.
+          </div>
+        ) : (
+          <div style={{ maxHeight: 220, overflowY: "auto" }}>
+            {agencies.map((a) => {
+              const on = draft.agencyIds.includes(a.id);
+              return (
+                <label key={a.id} style={{ display: "flex", alignItems: "center", gap: 9, padding: "8px 12px", cursor: disabled ? "default" : "pointer", background: on ? "var(--accent-soft)" : "var(--surface)", borderTop: "1px solid var(--line)", fontSize: 12.5 }}>
+                  <input type="checkbox" checked={on} disabled={disabled} onChange={() => toggleAgency(a.id)} />
+                  <span className="pill blue" style={{ fontSize: 10.5 }}><i />{a.code}</span>
+                  <span style={{ fontWeight: 600 }}>{a.name}</span>
+                </label>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Lignes agence + profil */}
@@ -95,8 +85,6 @@ export function AgencyAssignments({
             const a = agencyById.get(aid);
             if (!a) return null;
             const roleId = draft.agencyRoles[aid] ?? "";
-            const ovCount = overridesFor(aid).length;
-            const isOpen = expanded === aid;
             return (
               <div key={aid} style={{ border: "1px solid var(--line)", borderRadius: 10, padding: "10px 12px", background: "var(--canvas, #fbfcfe)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -119,72 +107,23 @@ export function AgencyAssignments({
                       </option>
                     ))}
                   </select>
-                  <button type="button" disabled={disabled}
-                    onClick={() => setExpanded(isOpen ? null : aid)}
-                    style={{ ...chipStyle(ovCount > 0 || isOpen), display: "inline-flex", alignItems: "center", gap: 5 }}>
-                    <SlidersHorizontal size={12} />
-                    Ajuster les droits{ovCount ? ` (${ovCount})` : ""}
-                  </button>
                   <button type="button" disabled={disabled} onClick={() => toggleAgency(aid)}
                     className="icon-btn" title="Retirer ce rattachement" style={{ marginLeft: "auto" }}>
                     <Trash2 size={14} />
                   </button>
                 </div>
-                {isOpen && (
-                  <div style={{ marginTop: 10 }}>
-                    <OverrideMatrix
-                      agencyId={aid}
-                      overrides={overridesFor(aid)}
-                      onChange={(next) => setOverridesFor(aid, next)}
-                      disabled={disabled}
-                      title={`Surcharges sur ${a.code} — base : ${roleId ? roleLabel(roleId, roles) : roleLabel(draft.roleId, roles)}`}
-                    />
-                  </div>
-                )}
               </div>
             );
           })}
 
-          {available.length > 0 && !disabled && (
-            <div style={{ display: "flex", gap: 8 }}>
-              <select value={pickAgency} onChange={(e) => setPickAgency(e.target.value)} style={{ ...inputStyle, flex: "1 1 200px" }}>
-                <option value="">Ajouter une agence…</option>
-                {available.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
-              </select>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={addAgency} disabled={!pickAgency}>
-                <Plus size={13} /> Ajouter
-              </button>
-            </div>
-          )}
         </div>
       )}
 
-      {/* Surcharges « toutes agences » (profil principal) */}
-      <div style={{ marginTop: 12 }}>
-        <OverrideMatrix
-          agencyId=""
-          overrides={overridesFor("")}
-          onChange={(next) => setOverridesFor("", next)}
-          disabled={disabled}
-          title="Surcharges sur toutes les agences — base : profil principal"
-        />
-      </div>
-
       <small style={{ color: "var(--faint)", fontSize: 11, marginTop: 8, display: "block" }}>
-        Profil « consolidé » sans agence dédiée = toutes les agences. Chaque agence peut avoir son propre profil et ses propres ajustements de droits.
+        Les droits sont déjà définis par le profil : aucun ajustement manuel n’est nécessaire. Une agence peut avoir son propre profil si besoin.
       </small>
     </div>
   );
-}
-
-function chipStyle(on: boolean) {
-  return {
-    padding: "7px 12px", borderRadius: 999, fontSize: 12, fontWeight: 650,
-    cursor: "pointer" as const,
-    border: `1px solid ${on ? "var(--accent)" : "var(--line)"}`,
-    background: on ? "var(--accent-soft)" : "var(--surface)",
-    color: on ? "var(--accent-strong)" : "var(--ink-3)",
-  };
 }
 
 function roleLabel(roleId: string, roles: RoleRow[]): string {

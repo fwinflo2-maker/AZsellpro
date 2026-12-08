@@ -1,0 +1,191 @@
+"use client";
+
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
+import { Window, Flash, fieldInput } from "@/components/window";
+import { Spinner } from "@/components/spinner";
+import { amount, dateFr } from "@/lib/format";
+import { addMovementAction, refundReturnAction } from "./actions";
+import type { PendingRefund } from "@/lib/counter-refunds";
+import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt, expenseAccount, receiptAccount } from "@/lib/expense-accounts";
+import type { CashSession } from "./data";
+
+// Formatage déterministe (pas de fuseau navigateur → pas d'écart serveur / client).
+const time = (iso: string) => iso.slice(11, 16);
+
+export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number }) {
+  const isIn = props.direction === "IN";
+  const router = useRouter();
+  const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
+  const [amountV, setAmountV] = useState("");
+  const [reason, setReason] = useState("");
+  // "" = compte détecté automatiquement à partir du motif.
+  const [chosen, setChosen] = useState("");
+  const accounts = isIn ? RECEIPT_ACCOUNTS : EXPENSE_ACCOUNTS;
+  const accountOf = isIn ? receiptAccount : expenseAccount;
+  const detected = (isIn ? detectReceipt : detectExpense)(reason);
+  const account = chosen ? accountOf(chosen) : detected.account;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
+  const moves = session?.movements.filter((m) => m.direction === props.direction) ?? [];
+
+  const refunds = props.refunds ?? [];
+
+  function refund(r: PendingRefund) {
+    setError(null);
+    setNotice(null);
+    // La caisse choisie si elle est de l'agence du retour, sinon la première ouverte de cette agence.
+    const from = session?.agencyId === r.agencyId ? session : props.openSessions.find((s) => s.agencyId === r.agencyId);
+    if (!from) return setError(`Ouvrez une caisse dans l'agence du retour ${r.reference} pour le rembourser.`);
+    if (!window.confirm(`Rendre ${amount(r.amount)} FCFA à ${r.buyer} depuis ${from.register} ?`)) return;
+    startTransition(async () => {
+      const res = await refundReturnAction({ creditNoteId: r.id, sessionId: from.id });
+      if (!res.ok) return setError(res.error ?? "Erreur.");
+      setNotice(`Retour ${r.reference} remboursé : ${amount(r.amount)} FCFA sortis de ${from.register}.`);
+      router.refresh();
+    });
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const a = Number(amountV);
+    if (!session) return setError("Aucune caisse ouverte.");
+    if (!(a > 0)) return setError("Saisissez un montant positif.");
+    if (!isIn && !reason.trim()) return setError("Le motif est obligatoire pour un décaissement.");
+    if (!account) return setError(detected.elsewhere ?? "Motif non reconnu : choisissez le compte SYSCOHADA.");
+    if (!isIn && a > session.theoretical) return setError(`Montant supérieur au solde de la caisse (${amount(session.theoretical)} FCFA).`);
+    startTransition(async () => {
+      const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code });
+      if (!res.ok) return setError(res.error ?? "Erreur.");
+      setNotice(`${isIn ? "Encaissement" : "Décaissement"} de ${amount(a)} FCFA enregistré au compte ${account.code} — ${account.label}.`);
+      setChosen("");
+      setAmountV("");
+      setReason("");
+      router.refresh();
+    });
+  }
+
+  return (
+    <Window
+      domain="caisses"
+      eyebrow="Caisse"
+      title={isIn ? "Encaissement espèces" : "Décaissement espèces"}
+      subtitle={isIn ? "Entrée d'espèces dans la caisse ouverte (apport, remboursement, recette diverse)." : "Sortie d'espèces de la caisse ouverte (dépense, avance) — motif obligatoire."}
+      icon={isIn ? ArrowDownToLine : ArrowUpFromLine}
+    >
+      <Flash notice={notice} error={error} />
+      {props.transfer && (
+        <nav aria-label="Type de sortie de caisse" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
+          <Link className={`btn btn-sm ${props.showTransfer ? "btn-secondary" : "btn-primary"}`} aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
+          <Link className={`btn btn-sm ${props.showTransfer ? "btn-primary" : "btn-secondary"}`} aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
+            Versement banque / siège (585){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
+          </Link>
+        </nav>
+      )}
+      {props.showTransfer ? props.transfer : (<>
+      {refunds.length > 0 && (
+        <section className="card" style={{ marginBottom: 14 }}>
+          <header className="card-head"><div><h2>Retours comptoir à rembourser</h2><p>{refunds.length} avoir(s) validé(s) : rendez l&apos;argent à l&apos;acheteur.</p></div></header>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Avoir</th><th>Facture</th><th>Acheteur</th><th>Date</th><th className="num">À rendre</th><th /></tr></thead>
+              <tbody>
+                {refunds.map((r) => (
+                  <tr key={r.id}>
+                    <td className="cell-strong num"><Link href={`/documents/${r.id}`}>{r.reference}</Link></td>
+                    <td className="cell-muted num">{r.invoiceReference ?? "—"}</td>
+                    <td>{r.buyer}</td>
+                    <td className="cell-muted">{dateFr(r.date)}</td>
+                    <td className="num cell-strong">{amount(r.amount)}</td>
+                    <td style={{ textAlign: "right" }}>
+                      {props.canCreate && <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => refund(r)}>Rembourser</button>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      {props.openSessions.length === 0 ? (
+        <section className="card" style={{ padding: 28, textAlign: "center", color: "var(--muted)" }}>
+          Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session de caisse</Link> pour enregistrer des mouvements.
+        </section>
+      ) : (
+        <div className={props.canCreate ? "win-split" : undefined}>
+          {props.canCreate && (
+            <form className="card win-form" onSubmit={submit}>
+              <header className="card-head"><div><h2>{isIn ? "Nouvel encaissement" : "Nouveau décaissement"}</h2><p>Mouvement tracé dans la session de caisse.</p></div></header>
+              <div className="card-body">
+                <div className="form-grid-2">
+                  {props.openSessions.length > 1 && (
+                    <label className="field" style={{ gridColumn: "1 / -1" }}><span>Caisse</span>
+                      <select style={fieldInput} value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+                        {props.openSessions.map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                      </select>
+                    </label>
+                  )}
+                  <label className="field"><span>Montant (FCFA) *</span>
+                    <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} autoFocus />
+                  </label>
+                  <label className="field"><span>Motif{isIn ? "" : " *"}</span>
+                    <input style={fieldInput} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={isIn ? "Apport, prestation, recette diverse…" : "Carburant, loyer, électricité, taxi…"} />
+                  </label>
+                  {(
+                    <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
+                      <select style={fieldInput} value={chosen} onChange={(e) => setChosen(e.target.value)}>
+                        <option value="">{detected.account ? `Détecté : ${detected.account.code} — ${detected.account.label}` : "Automatique (selon le motif)"}</option>
+                        {accounts.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.label}</option>)}
+                      </select>
+                    </label>
+                  )}
+                </div>
+                {reason.trim() && (
+                  <p role="status" style={{ margin: "0 0 6px", fontSize: 12.5, fontWeight: 600, color: account ? "var(--green)" : "var(--red)" }}>
+                    {account
+                      ? isIn ? `Écriture : débit caisse / crédit ${account.code} ${account.label}` : `Écriture : débit ${account.code} ${account.label} / crédit caisse`
+                      : detected.elsewhere ?? "Motif non reconnu : choisissez le compte dans la liste."}
+                  </p>
+                )}
+                {session && <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>Solde actuel de {session.register} : <b className="num">{amount(session.theoretical)} FCFA</b></p>}
+              </div>
+              <footer className="win-form-foot">
+                <button type="submit" className="btn btn-primary" disabled={pending}>
+                  {pending ? <><Spinner size={13} /> Enregistrement…</> : isIn ? "Enregistrer l'encaissement" : "Enregistrer le décaissement"}
+                </button>
+              </footer>
+            </form>
+          )}
+          <section className="card">
+            <header className="card-head"><div><h2>{isIn ? "Encaissements" : "Décaissements"} de la session</h2><p>{session ? `${session.register} — ouverte le ${dateFr(session.openedAt)}` : ""}</p></div></header>
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead><tr><th>Heure</th><th>Motif</th><th>Compte</th><th className="num">Montant</th></tr></thead>
+                <tbody>
+                  {moves.map((m) => (
+                    <tr key={m.id}>
+                      <td className="cell-muted">{time(m.time)}</td>
+                      <td>{m.reason ?? m.reference ?? "—"}</td>
+                      <td className="cell-muted">
+                        {m.reference?.startsWith("Cpte ") ? `${m.reference.slice(5)} — ${accountOf(m.reference.slice(5))?.label ?? ""}` : m.reference ?? "—"}
+                      </td>
+                      <td className="num cell-strong" style={{ color: isIn ? "var(--green)" : "var(--red)" }}>{isIn ? "+" : "−"}{amount(m.amount)}</td>
+                    </tr>
+                  ))}
+                  {moves.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+      </>)}
+    </Window>
+  );
+}

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:">
+<title>AZsellpro+ — Mode hors ligne</title>
+<style>
+  :root { --ink:#0d1526; --muted:#64708a; --line:#dfe5ef; --acc:#4f46e5; --amber:#b45309; --green:#0e9384; --red:#c0392b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 "Segoe UI",system-ui,sans-serif; color:var(--ink); background:#eef2f8; height:100vh; display:flex; flex-direction:column; }
+  header { display:flex; align-items:center; gap:14px; padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); }
+  header h1 { margin:0; font-size:16px; }
+  .badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:700; background:#fef3c7; color:var(--amber); }
+  .badge.on { background:#d1fae5; color:var(--green); }
+  .grow { flex:1; }
+  button { font:inherit; cursor:pointer; border:1px solid var(--line); background:#fff; border-radius:9px; padding:8px 14px; font-weight:650; }
+  button.primary { background:var(--acc); border-color:var(--acc); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  main { flex:1; display:grid; grid-template-columns: 1.4fr 1fr; gap:16px; padding:16px 20px; min-height:0; }
+  section { background:#fff; border:1px solid var(--line); border-radius:14px; padding:14px; display:flex; flex-direction:column; min-height:0; }
+  h2 { margin:0 0 10px; font-size:14px; }
+  input, select { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:9px; width:100%; }
+  .list { overflow:auto; margin-top:10px; flex:1; }
+  .row { display:flex; align-items:center; gap:10px; padding:8px 4px; border-bottom:1px solid var(--line); }
+  .row b { flex:1; font-weight:650; } .row small { color:var(--muted); }
+  .row.item { cursor:pointer; } .row.item:hover { background:#f5f7fb; }
+  .qty { width:62px; padding:5px 6px; text-align:center; }
+  .total { display:flex; justify-content:space-between; font-size:18px; font-weight:800; margin:10px 0; }
+  .msg { padding:8px 10px; border-radius:9px; font-size:12.5px; margin-top:8px; }
+  .msg.ok { background:#d1fae5; color:#065f46; } .msg.err { background:#fee2e2; color:#991b1b; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  label { font-size:11.5px; color:var(--muted); font-weight:650; display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AZsellpro+ · Mode hors ligne</h1>
+  <span id="net" class="badge">Serveur injoignable</span>
+  <span id="pend" class="badge on" style="display:none"></span>
+  <span class="grow"></span>
+  <button id="retry">Réessayer la connexion</button>
+</header>
+<main>
+  <section>
+    <h2>Catalogue local</h2>
+    <input id="q" placeholder="Rechercher un article (nom, code, code-barres)…" autofocus>
+    <div id="items" class="list"></div>
+  </section>
+  <section>
+    <h2>Vente comptoir</h2>
+    <div id="cart" class="list"></div>
+    <div class="total"><span>Total</span><span id="total">0</span></div>
+    <div class="grid2">
+      <div><label>Client</label><select id="cust"><option value="">Client comptoir</option></select></div>
+      <div><label>Mode de paiement</label>
+        <select id="method"><option value="cash">Espèces</option><option value="mobile_money">Mobile money</option><option value="bank">Banque</option><option value="check">Chèque</option></select></div>
+    </div>
+    <button id="pay" class="primary" style="margin-top:10px" disabled>Encaisser</button>
+    <div id="msg"></div>
+    <p style="color:var(--muted);font-size:12px;margin:10px 0 0">Les ventes sont enregistrées dans la base locale SQLite et envoyées automatiquement au serveur dès que la connexion revient.</p>
+  </section>
+</main>
+<script>
+  const az = window.azElectron;
+  const fmt = (n) => new Intl.NumberFormat("fr-FR").format(Math.round(n)) + " FCFA";
+  let catalog = [], cart = new Map(), online = false, syncing = false, serverUrl = "";
+  const $ = (id) => document.getElementById(id);
+
+  function msg(text, ok) { $("msg").innerHTML = text ? `<div class="msg ${ok ? "ok" : "err"}">${text}</div>` : ""; }
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+  function renderItems() {
+    const q = $("q").value.trim().toLowerCase();
+    const rows = catalog.filter((i) => !q || [i.name, i.sku, i.barcode].some((v) => String(v ?? "").toLowerCase().includes(q))).slice(0, 80);
+    $("items").innerHTML = rows.map((i) => `<div class="row item" data-id="${esc(i.id)}"><b>${esc(i.name)}</b><small>${esc(i.sku)} · stock ${i.stock}</small><span>${fmt(i.price)}</span></div>`).join("")
+      || `<p style="color:var(--muted)">Aucun article local. Connectez-vous une fois au serveur pour télécharger le catalogue.</p>`;
+  }
+  function renderCart() {
+    let total = 0;
+    $("cart").innerHTML = [...cart.values()].map((l) => {
+      total += l.qty * l.item.price;
+      return `<div class="row"><b>${esc(l.item.name)}</b><input class="qty" type="number" min="1" value="${l.qty}" data-q="${esc(l.item.id)}"><span>${fmt(l.qty * l.item.price)}</span><button data-rm="${esc(l.item.id)}">✕</button></div>`;
+    }).join("") || `<p style="color:var(--muted)">Panier vide — cliquez sur un article.</p>`;
+    $("total").textContent = fmt(total);
+    $("pay").disabled = cart.size === 0;
+  }
+
+  $("items").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-id]"); if (!row) return;
+    const item = catalog.find((i) => i.id === row.dataset.id); if (!item) return;
+    const cur = cart.get(item.id); cart.set(item.id, { item, qty: (cur?.qty ?? 0) + 1 }); renderCart();
+  });
+  $("cart").addEventListener("input", (e) => { const id = e.target.dataset.q; if (id && cart.has(id)) { cart.get(id).qty = Math.max(1, Number(e.target.value) || 1); renderCart(); } });
+  $("cart").addEventListener("click", (e) => { const id = e.target.dataset.rm; if (id) { cart.delete(id); renderCart(); } });
+  $("q").addEventListener("input", renderItems);
+
+  $("pay").addEventListener("click", async () => {
+    msg("");
+    let ref = "";
+    try { const r = await az.allocateLocalReceiptRef("POS"); if (r.ok) ref = r.reference; else msg(r.error, false); } catch (e) { msg(String(e), false); }
+    const lines = [...cart.values()].map((l) => ({ itemId: l.item.id, quantity: l.qty, unitPrice: l.item.price, discount: 0, taxRate: 0 }));
+    const res = await az.queueOfflineOp({ entity: "pos_sale", payload: { lines, customerId: $("cust").value || undefined, method: $("method").value, clientRef: ref || undefined } });
+    if (!res.ok) { msg(esc(res.error || "Enregistrement impossible."), false); return; }
+    msg(`Vente enregistrée localement${ref ? " — " + esc(ref) : ""}.`, true);
+    cart.clear(); await load(); renderCart(); refreshStats();
+  });
+
+  async function load() {
+    const c = await az.getOfflineCatalog(); catalog = c.items || []; renderItems();
+    const cu = await az.getOfflineCustomers();
+    $("cust").innerHTML = `<option value="">Client comptoir</option>` + (cu.customers || []).map((x) => `<option value="${esc(x.id)}">${esc(x.name)}</option>`).join("");
+  }
+
+  async function refreshStats() {
+    try {
+      const s = await az.getOfflineStats();
+      online = s.online;
+      $("net").textContent = online ? "Serveur joignable" : "Serveur injoignable";
+      $("net").className = "badge" + (online ? " on" : "");
+      $("pend").style.display = s.pending || s.conflicts ? "" : "none";
+      $("pend").textContent = `${s.pending} en attente` + (s.conflicts ? ` · ${s.conflicts} conflit(s)` : "");
+    } catch {}
+  }
+
+  /** Retour du réseau : on envoie la file locale puis on rouvre l'application. */
+  async function reconnect() {
+    if (syncing) return; syncing = true;
+    $("net").textContent = "Reconnexion…";
+    try {
+      const s = await az.getOfflineStats();
+      if (!s.online) { await refreshStats(); return; }
+      if (s.authenticated) await az.syncNow();
+      location.href = (serverUrl || await az.getServerUrl()) + "/espace";
+    } finally { syncing = false; }
+  }
+  $("retry").addEventListener("click", reconnect);
+
+  (async function init() {
+    if (!az) { document.body.innerHTML = "<p style='padding:30px'>Pont Electron indisponible.</p>"; return; }
+    serverUrl = await az.getServerUrl();
+    await load(); renderCart(); await refreshStats();
+    setInterval(async () => { await refreshStats(); if (online) reconnect(); }, 8000);
+  })();
+</script>
+</body>
+</html>

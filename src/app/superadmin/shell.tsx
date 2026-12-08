@@ -4,7 +4,10 @@ import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Activity, LayoutDashboard, LogOut, Settings, ShieldCheck } from "lucide-react";
+import { LogOut, ShieldCheck } from "lucide-react";
+import { ClassicGlyph } from "@/components/classic/icons";
+import type { ClassicIcon } from "@/lib/classic-home";
+import "@/components/classic/classic.css";
 
 export function SuperadminShell({ admin, children }: {
   admin: { name: string; email: string };
@@ -27,14 +30,16 @@ export function SuperadminShell({ admin, children }: {
 
   const avatarText = admin.name.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join("").toUpperCase() || "S";
 
-  const NAV = [
-    { href: "/superadmin", label: "Vue d'ensemble", icon: LayoutDashboard, exact: true },
-    { href: "/superadmin/activite", label: "Activité", icon: Activity, exact: false },
-    { href: "/superadmin/parametres", label: "Paramètres", icon: Settings, exact: false },
+  const NAV: { href: string; label: string; icon: ClassicIcon; exact: boolean }[] = [
+    { href: "/superadmin", label: "Tableau de bord", icon: "dashboard", exact: true },
+    { href: "/superadmin/entreprises/nouvelle", label: "Créer une entreprise", icon: "company", exact: true },
+    { href: "/superadmin/activite", label: "Activité", icon: "activity", exact: false },
+    { href: "/superadmin/postes", label: "Postes desktop", icon: "desktop", exact: false },
+    { href: "/superadmin/parametres", label: "Paramètres", icon: "settings", exact: false },
   ];
 
   return (
-    <div className="shell">
+    <div className="shell sa-shell">
       <aside className="sidebar">
         <Link className="sidebar-brand" href="/superadmin">
           <Image src="/logo.jpg" alt="AZsellpro+" width={46} height={32}
@@ -50,11 +55,10 @@ export function SuperadminShell({ admin, children }: {
             <div className="nav-caption">Plateforme</div>
             <div className="nav">
               {NAV.map((item) => {
-                const Icon = item.icon;
                 const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
                 return (
                   <Link key={item.href} href={item.href} className={`nav-link ${active ? "is-active" : ""}`} aria-current={active ? "page" : undefined}>
-                    <Icon size={17} strokeWidth={1.8} />
+                    <ClassicGlyph icon={item.icon} size={15} />
                     <span>{item.label}</span>
                   </Link>
                 );

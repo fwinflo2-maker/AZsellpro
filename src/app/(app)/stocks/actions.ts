@@ -9,7 +9,7 @@ import {
   receiveTransfer,
   cancelTransfer,
 } from "@/lib/transfers";
-import { adjustStock, upsertCatalogItem, type CatalogItemInput } from "@/lib/inventory";
+import { adjustStock, updateItemPrices, upsertCatalogItem, type CatalogItemInput } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
 import { maybeCreateApprovalRequest, assertNoPendingApproval } from "@/lib/approvals";
 
@@ -19,6 +19,11 @@ export interface ActionResult {
   reference?: string;
   /** true = soumis à un circuit de validation (PROMPT B). */
   pending?: boolean;
+}
+
+/** Toutes les fenêtres du domaine Stock lisent les mêmes données. */
+function revalidateStock() {
+  for (const p of ["/stocks", "/articles", "/transferts", "/prix", "/ajustements"]) revalidatePath(p);
 }
 
 function ctxScope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, sourceId?: string) {
@@ -51,7 +56,7 @@ export async function createTransferAction(input: {
       companyId: ctx.companyId!, documentType: "TRANSFERT", documentId: t.id,
       requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount,
     });
-    revalidatePath("/stocks");
+    revalidateStock();
     revalidatePath("/validation");
     return { ok: true, reference: t.reference, pending: !!req };
   } catch (e) {
@@ -68,7 +73,7 @@ export async function validateTransferAction(id: string): Promise<ActionResult> 
   try {
     await assertNoPendingApproval(ctx.companyId!, "TRANSFERT", id);
     await validateTransfer(s, id);
-    revalidatePath("/stocks");
+    revalidateStock();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -83,7 +88,7 @@ export async function shipTransferAction(id: string): Promise<ActionResult> {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await shipTransfer(s, id);
-    revalidatePath("/stocks");
+    revalidateStock();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -98,7 +103,7 @@ export async function receiveTransferAction(id: string): Promise<ActionResult> {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await receiveTransfer(s, id);
-    revalidatePath("/stocks");
+    revalidateStock();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -133,7 +138,7 @@ export async function adjustStockAction(input: {
       payload: { itemId: input.itemId, delta: input.delta, reason: input.reason },
     });
     if (req) {
-      revalidatePath("/stocks");
+      revalidateStock();
       revalidatePath("/validation");
       return { ok: true, pending: true };
     }
@@ -141,7 +146,7 @@ export async function adjustStockAction(input: {
       { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null },
       { itemId: input.itemId, delta: input.delta, reason: input.reason },
     );
-    revalidatePath("/stocks");
+    revalidateStock();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -156,7 +161,7 @@ export async function cancelTransferAction(id: string): Promise<ActionResult> {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await cancelTransfer(s, id);
-    revalidatePath("/stocks");
+    revalidateStock();
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -178,15 +183,43 @@ export async function upsertItemAction(
     ? input.agencyId
     : (ctx.agency?.id ?? agencyIds[0]);
   try {
+    // Sans droit de voir le prix d'achat, le formulaire ne l'affiche pas :
+    // on conserve la valeur existante au lieu de l'écraser par 0.
+    if (input.id && !(ctx.hasSpecial("VOIR_PRIX_ACHAT") || ctx.hasSpecial("VOIR_MARGES"))) {
+      const existing = await prisma.item.findFirst({ where: { id: input.id, companyId: ctx.companyId! }, select: { purchasePrice: true } });
+      if (existing) input = { ...input, purchasePrice: Number(existing.purchasePrice) };
+    }
     const item = await upsertCatalogItem(
       { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null },
       input,
     );
-    revalidatePath("/stocks");
+    revalidateStock();
     revalidatePath("/ventes");
     revalidatePath("/achats");
     revalidatePath("/caisses/point-de-vente");
     return { ok: true, reference: item.sku };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+/** Mise à jour groupée des prix (fenêtre « Mise à jour des prix »). */
+export async function updatePricesAction(changes: { id: string; salePrice: number; purchasePrice?: number }[]): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("stock", "edit")) return { ok: false, error: "Permission « modifier » refusée sur les stocks." };
+  const canCost = ctx.hasSpecial("VOIR_PRIX_ACHAT") || ctx.hasSpecial("VOIR_MARGES");
+  const clean = changes.filter((c) => c.id && Number(c.salePrice) >= 0 && (c.purchasePrice == null || Number(c.purchasePrice) >= 0));
+  if (!clean.length) return { ok: false, error: "Aucun prix modifié." };
+  try {
+    await updateItemPrices(
+      { companyId: ctx.companyId!, agencyId: ctx.agency?.id ?? null, userId: ctx.dbUser?.id ?? null },
+      clean.map((c) => ({ id: c.id, salePrice: Number(c.salePrice), purchasePrice: canCost && c.purchasePrice != null ? Number(c.purchasePrice) : undefined })),
+    );
+    revalidateStock();
+    revalidatePath("/ventes");
+    revalidatePath("/caisses/point-de-vente");
+    return { ok: true, reference: String(clean.length) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }

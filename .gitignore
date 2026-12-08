@@ -43,3 +43,13 @@ next-env.d.ts
 
 # sauvegardes SQL locales (volumineuses, ne pas versionner)
 backups/db/
+
+# sauvegardes de données (jamais dans le dépôt)
+/backups/
+
+# application de bureau : fichiers générés
+/dist-desktop/
+/electron/dist/
+
+# archives de déploiement
+*.zip

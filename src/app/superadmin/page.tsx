@@ -1,167 +1,156 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
+import { Download, UserPlus } from "lucide-react";
 import { getSuperAdminContext } from "@/lib/superadmin";
 import { prisma } from "@/lib/prisma";
-import { SuperadminCompanies } from "./companies-client";
-import { PendingRequests } from "./pending-requests";
+import { companyOverviews, platformActivity, type Bucket } from "@/lib/superadmin-overview";
+import { getAnnouncement } from "@/lib/announcement";
+import { SuperadminCompanies, type CompanyFilter } from "./companies-client";
+import { AnnouncementForm } from "./announcement-form";
+import { ClassicGlyph } from "@/components/classic/icons";
+import type { ClassicIcon } from "@/lib/classic-home";
 
 export const instant = false;
 
-function fmtDateTime(d: Date) {
-  return d.toISOString().slice(0, 16).replace("T", " ");
+const FILTER_KEYS: CompanyFilter[] = ["toutes", "actives", "configurer", "inactives", "abonnement", "suspendues"];
+
+/** Histogramme d'effectifs (une seule série, valeur au survol). */
+function Bars({ data, unit, every }: { data: Bucket[]; unit: string; every: number }) {
+  const max = Math.max(1, ...data.map((d) => d.value));
+  return (
+    <div className="sa-chart">
+      <span className="sa-chart-max">max. {max}</span>
+      <ul>
+        {data.map((d, i) => (
+          <li key={d.title} title={`${d.title} : ${d.value} ${unit}`} aria-label={`${d.title} : ${d.value} ${unit}`}>
+            <span className="sa-bar"><i style={{ height: `${(d.value / max) * 100}%` }} /></span>
+            <small aria-hidden>{(data.length - 1 - i) % every === 0 ? d.label : ""}</small>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
-export default async function SuperadminPage() {
+export default async function SuperadminPage({ searchParams }: { searchParams: Promise<{ filtre?: string }> }) {
   await connection();
   const ctx = await getSuperAdminContext();
   if (!ctx) redirect("/connexion");
 
-  const companies = await prisma.company.findMany({
-    orderBy: { createdAt: "desc" },
-    include: {
-      agencies: { select: { id: true, isActive: true } },
-      _count: { select: { users: true } },
-    },
-  });
-
-  const rows = companies.map((c) => ({
-    id: c.id,
-    name: c.name,
-    legalForm: c.legalForm ?? "",
-    taxId: c.taxId ?? "",
-    email: c.email ?? "",
-    phone: c.phone ?? "",
-    isActive: c.isActive,
-    onboardingStatus: c.onboardingStatus,
-    createdAt: c.createdAt.toISOString().slice(0, 10),
-    agencies: c.agencies.length,
-    agenciesActive: c.agencies.filter((a) => a.isActive).length,
-    users: c._count.users,
-  }));
-
-  const pendingRequests = rows
-    .filter((r) => r.onboardingStatus === "PENDING")
-    .map((r) => ({ id: r.id, name: r.name, legalForm: r.legalForm, email: r.email, createdAt: r.createdAt }));
-
-  const totalAgencies = rows.reduce((s, r) => s + r.agencies, 0);
-  const totalUsers = rows.reduce((s, r) => s + r.users, 0);
-  const activeCompanies = rows.filter((r) => r.isActive).length;
-  const since30d = new Date(new Date().getTime() - 30 * 24 * 3600 * 1000);
-
-  const [activeUsers30d, recentLogs] = await Promise.all([
-    prisma.user.count({ where: { lastLoginAt: { gte: since30d } } }),
+  const { filtre } = await searchParams;
+  const filter = FILTER_KEYS.find((k) => k === filtre) ?? "toutes";
+  const now = new Date();
+  const companies = await companyOverviews(now);
+  const [activity, announcement, activeUsers30d, devices, devicesSeen7d, recentLogs] = await Promise.all([
+    platformActivity(now, companies),
+    getAnnouncement(),
+    prisma.user.count({ where: { lastLoginAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } }),
+    prisma.device.count({ where: { revokedAt: null } }),
+    prisma.device.count({ where: { revokedAt: null, lastSeenAt: { gte: new Date(now.getTime() - 7 * 86_400_000) } } }),
     prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),
   ]);
-  const logCompanyIds = [...new Set(recentLogs.map((l) => l.companyId))];
-  const logUserIds = [...new Set(recentLogs.map((l) => l.userId).filter((x): x is string => Boolean(x)))];
-  const [logCompanies, logUsers] = await Promise.all([
-    prisma.company.findMany({ where: { id: { in: logCompanyIds } }, select: { id: true, name: true } }),
-    prisma.user.findMany({ where: { id: { in: logUserIds } }, select: { id: true, name: true } }),
-  ]);
-  const logCompanyName = new Map(logCompanies.map((c) => [c.id, c.name]));
-  const logUserName = new Map(logUsers.map((u) => [u.id, u.name]));
+  const logUsers = await prisma.user.findMany({
+    where: { id: { in: recentLogs.map((l) => l.userId).filter((x): x is string => Boolean(x)) } },
+    select: { id: true, name: true },
+  });
+  const userName = new Map(logUsers.map((u) => [u.id, u.name]));
+  const companyName = new Map(companies.map((c) => [c.id, c.name]));
 
-  const recentCompanies = [...companies]
-    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    .slice(0, 5);
+  const totalUsers = companies.reduce((s, c) => s + c.users, 0);
+  const newThisMonth = activity.created.at(-1)?.value ?? 0;
+  const logins30 = activity.logins.reduce((s, d) => s + d.value, 0);
 
-  const kpis = [
-    { label: "Entreprises", value: rows.length, hint: `${activeCompanies} active(s)` },
-    { label: "Agences & sites", value: totalAgencies, hint: "tous tenants" },
-    { label: "Utilisateurs", value: totalUsers, hint: "comptes métier" },
-    { label: "Actifs (30 j)", value: activeUsers30d, hint: "dernière connexion" },
-    { label: "Entreprises inactives", value: rows.length - activeCompanies, hint: "accès suspendu" },
+  const kpis: { label: string; value: number; hint: string; icon: ClassicIcon }[] = [
+    { label: "Entreprises", value: companies.length, hint: `${companies.filter((c) => c.isActive).length} active(s) · ${newThisMonth} ce mois`, icon: "company" },
+    { label: "Utilisateurs", value: totalUsers, hint: `${activeUsers30d} connecté(s) sur 30 j`, icon: "users" },
+    { label: "Agences & sites", value: companies.reduce((s, c) => s + c.agencies, 0), hint: "toutes entreprises", icon: "admin" },
+    { label: "Connexions (30 j)", value: logins30, hint: `${activity.failed7d} échec(s) sur 7 j`, icon: "activity" },
+    { label: "Postes desktop", value: devices, hint: `${devicesSeen7d} vu(s) sur 7 j`, icon: "desktop" },
   ];
 
+  const todo: { key: CompanyFilter; label: string; count: number }[] = [
+    { key: "configurer" as const, label: "Comptes en attente de première configuration", count: companies.filter((c) => c.setupPending).length },
+    { key: "abonnement" as const, label: "Abonnements expirés ou échus sous 15 jours", count: companies.filter((c) => c.subscriptionState === "soon" || c.subscriptionState === "expired").length },
+    { key: "inactives" as const, label: "Entreprises sans connexion depuis 30 jours", count: companies.filter((c) => c.idle).length },
+    { key: "suspendues" as const, label: "Entreprises suspendues", count: companies.filter((c) => !c.isActive).length },
+  ].filter((t) => t.count > 0);
+
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="sa-home">
       <div className="page-head">
         <div>
           <span className="eyebrow">Supervision plateforme</span>
-          <h1>Entreprises &amp; agences</h1>
-          <p>Vue consolidée des tenants enregistrés. Le superadmin supervise et active les espaces sans accéder aux données métier.</p>
+          <h1>Tableau de bord superadmin</h1>
+          <p>Comptes, abonnements et activité. Le superadmin n’accède pas aux données métier.</p>
         </div>
-        <div className="head-actions">
-          <Link className="btn btn-secondary" href="/connexion">Retour connexion</Link>
+        <div className="sa-actions">
+          <a className="btn btn-secondary" href="/superadmin/export" download><Download size={14} /> Exporter (CSV)</a>
+          <Link className="btn btn-primary" href="/superadmin/entreprises/nouvelle"><UserPlus size={14} /> Nouveau compte</Link>
         </div>
       </div>
 
-      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
+      <section className="sa-kpis" aria-label="Indicateurs plateforme">
         {kpis.map((k) => (
-          <div className="card" key={k.label} style={{ padding: "16px 18px" }}>
-            <div style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600 }}>{k.label}</div>
-            <div className="num" style={{ fontSize: 24, fontWeight: 800, color: "var(--ink)", marginTop: 6, letterSpacing: "-0.02em" }}>{k.value}</div>
-            <div style={{ fontSize: 10.5, color: "var(--faint)", marginTop: 3 }}>{k.hint}</div>
-          </div>
+          <article className="sa-kpi" key={k.label}>
+            <ClassicGlyph icon={k.icon} size={20} />
+            <span><small>{k.label}</small><b>{k.value.toLocaleString("fr-FR")}</b><em>{k.hint}</em></span>
+          </article>
         ))}
       </section>
 
-      <PendingRequests companies={pendingRequests} />
+      <div className="sa-grid">
+        <section className="card">
+          <header className="card-head"><div><h2>Connexions par jour</h2><p>30 derniers jours, toutes entreprises.</p></div></header>
+          <div className="card-body"><Bars data={activity.logins} unit="connexion(s)" every={7} /></div>
+        </section>
+        <section className="card">
+          <header className="card-head"><div><h2>Comptes ouverts par mois</h2><p>12 derniers mois.</p></div></header>
+          <div className="card-body"><Bars data={activity.created} unit="entreprise(s)" every={2} /></div>
+        </section>
+      </div>
 
-      <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 20 }}>
-        <div className="card">
-          <header className="card-head">
-            <div>
-              <h2>Dernières inscriptions</h2>
-              <p>Entreprises enregistrées le plus récemment.</p>
-            </div>
-            <Link className="btn btn-secondary btn-sm" href="/superadmin/activite">Voir l’activité</Link>
-          </header>
-          <div className="table-wrap">
-            <table className="tbl">
-              <tbody>
-                {recentCompanies.map((c) => (
-                  <tr key={c.id}>
-                    <td>
-                      <Link href={`/superadmin/entreprises/${c.id}`} className="cell-strong" style={{ color: "var(--accent-strong)" }}>{c.name}</Link>
-                      <div className="cell-muted">{c.createdAt.toISOString().slice(0, 10)}</div>
-                    </td>
-                    <td className="num cell-muted">{c.agencies.length} agence(s)</td>
-                    <td className="num cell-muted">{c._count.users} user(s)</td>
-                    <td><span className={`pill ${c.isActive ? "green" : "gray"}`}><i />{c.isActive ? "Active" : "Inactive"}</span></td>
-                  </tr>
-                ))}
-                {recentCompanies.length === 0 && (
-                  <tr><td style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune entreprise.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+      <div className="sa-grid">
+        <section className="card">
+          <header className="card-head"><div><h2>À traiter</h2><p>Cliquez pour filtrer la liste.</p></div></header>
+          <ul className="sa-todo">
+            {todo.map((t) => (
+              <li key={t.key}><Link href={`/superadmin?filtre=${t.key}#entreprises`}><b>{t.count}</b><span>{t.label}</span></Link></li>
+            ))}
+            {todo.length === 0 && <li className="cell-muted">Rien à signaler.</li>}
+          </ul>
+        </section>
+        <AnnouncementForm text={announcement?.text ?? ""} level={announcement?.level ?? "info"} />
+      </div>
 
-        <div className="card">
-          <header className="card-head">
-            <div>
-              <h2>Activité récente</h2>
-              <p>Dernières actions tracées toutes entreprises confondues.</p>
-            </div>
-            <Link className="btn btn-secondary btn-sm" href="/superadmin/activite">Tout voir</Link>
-          </header>
-          <div className="table-wrap">
-            <table className="tbl">
-              <tbody>
-                {recentLogs.map((l) => (
-                  <tr key={l.id}>
-                    <td className="cell-muted num" style={{ whiteSpace: "nowrap" }}>{fmtDateTime(l.createdAt)}</td>
-                    <td>
-                      <span className="cell-strong">{logCompanyName.get(l.companyId) ?? "—"}</span>
-                      <div className="cell-muted">
-                        {l.action} · {l.entity} · {l.userId ? logUserName.get(l.userId) ?? "—" : "système"}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-                {recentLogs.length === 0 && (
-                  <tr><td style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune activité.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+      <div id="entreprises">
+        <SuperadminCompanies key={filter} companies={companies} initialFilter={filter} />
+      </div>
+
+      <section className="card">
+        <header className="card-head">
+          <div><h2>Activité récente</h2><p>Dernières actions tracées toutes entreprises confondues.</p></div>
+          <Link className="btn btn-secondary btn-sm" href="/superadmin/activite">Tout voir</Link>
+        </header>
+        <div className="table-wrap">
+          <table className="tbl">
+            <tbody>
+              {recentLogs.map((l) => (
+                <tr key={l.id}>
+                  <td className="cell-muted num" style={{ whiteSpace: "nowrap" }}>
+                    {l.createdAt.toLocaleString("fr-FR", { timeZone: "Africa/Brazzaville", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                  </td>
+                  <td>
+                    <span className="cell-strong">{companyName.get(l.companyId) ?? "—"}</span>
+                    <div className="cell-muted">{l.detail || `${l.action} · ${l.entity}`} · {l.userId ? userName.get(l.userId) ?? "—" : "système"}</div>
+                  </td>
+                </tr>
+              ))}
+              {recentLogs.length === 0 && <tr><td style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune activité.</td></tr>}
+            </tbody>
+          </table>
         </div>
       </section>
-
-      <SuperadminCompanies companies={rows} />
     </div>
   );
 }

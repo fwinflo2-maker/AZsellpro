@@ -2,6 +2,8 @@ import { Prisma, SessionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
+import { postJournalEntry } from "@/lib/accounting";
+import { detectExpense, detectReceipt, expenseAccount, receiptAccount, type ExpenseAccount } from "@/lib/expense-accounts";
 
 export interface CashContext {
   companyId: string;
@@ -63,6 +65,45 @@ export async function openCashSession(
   });
 }
 
+/** Crée le compte s'il manque au plan de l'entreprise. */
+export async function ensureAccount(tx: Prisma.TransactionClient, companyId: string, code: string, label: string) {
+  const exists = await tx.account.findFirst({ where: { companyId, code }, select: { id: true } });
+  if (exists) return;
+  const parent = await tx.account.findFirst({
+    where: { companyId, code: { in: [code.slice(0, 3), code.slice(0, 2)] } },
+    orderBy: { code: "desc" },
+    select: { id: true },
+  });
+  await tx.account.create({ data: { companyId, code, label, class: Number(code[0]), parentId: parent?.id ?? null } });
+}
+
+/**
+ * Écriture d'un mouvement de caisse : sortie = débit du compte / crédit caisse,
+ * entrée = débit caisse / crédit du compte.
+ */
+async function postCashEntry(
+  tx: Prisma.TransactionClient, ctx: CashContext,
+  input: { direction: "IN" | "OUT"; account: { code: string; label: string }; amount: number; label: string; sourceType: string; sourceId: string },
+) {
+  await ensureAccount(tx, ctx.companyId, input.account.code, input.account.label);
+  const setting = await tx.companySetting.findFirst({ where: { companyId: ctx.companyId, key: "account.sales.cash" }, select: { value: true } });
+  const cashCode = typeof setting?.value === "string" && setting.value.trim() ? setting.value.trim() : "571";
+  const out = input.direction === "OUT";
+  await postJournalEntry(tx, {
+    companyId: ctx.companyId,
+    journalCode: "CA",
+    label: input.label.slice(0, 190),
+    sourceType: input.sourceType,
+    sourceId: input.sourceId,
+    agencyId: ctx.agencyId,
+    createdById: ctx.userId ?? null,
+    lines: [
+      { accountCode: out ? input.account.code : cashCode, debit: input.amount },
+      { accountCode: out ? cashCode : input.account.code, credit: input.amount },
+    ],
+  });
+}
+
 // ─── Mouvement de caisse (décaissement autorisé, entrée manuelle) ───────────
 
 export async function addCashMovement(
@@ -73,12 +114,19 @@ export async function addCashMovement(
     amount: number;
     reason?: string;
     reference?: string;
+    /** Compte SYSCOHADA choisi à l'écran ; à défaut, déduit du motif. */
+    accountCode?: string;
   },
 ) {
   if (!(input.amount > 0)) throw new Error("Montant invalide.");
   if (input.direction === "OUT" && !input.reason?.trim()) {
     throw new Error("Un motif est obligatoire pour un décaissement.");
   }
+  // Tout mouvement manuel est comptabilisé : le compte SYSCOHADA est obligatoire.
+  const out = input.direction === "OUT";
+  const detected = (out ? detectExpense : detectReceipt)(input.reason ?? "");
+  const account: ExpenseAccount | null = input.accountCode ? (out ? expenseAccount : receiptAccount)(input.accountCode) : detected.account;
+  if (!account) throw new Error(detected.elsewhere ?? "Motif non reconnu : choisissez le compte SYSCOHADA.");
 
   return prisma.$transaction(async (tx) => {
     const session = await tx.cashSession.findFirst({
@@ -95,9 +143,14 @@ export async function addCashMovement(
         direction: input.direction,
         amount: input.amount,
         reason: input.reason ?? null,
-        reference: input.reference ?? null,
+        reference: input.reference ?? `Cpte ${account.code}`,
         createdById: ctx.userId ?? null,
       },
+    });
+    await postCashEntry(tx, ctx, {
+      direction: input.direction, account, amount: input.amount, sourceId: movement.id,
+      sourceType: out ? "cash_expense" : "cash_receipt",
+      label: `${out ? "Dépense" : "Recette"} caisse — ${input.reason?.trim() || account.label}`,
     });
     await logAudit({
         companyId: ctx.companyId,
@@ -193,6 +246,14 @@ export async function closeCashSession(
       }, tx);
 
     if (Math.abs(variance) > 0.005) {
+      // Écart de caisse : manquant en charge (658), excédent en produit (758).
+      const short = variance < 0;
+      await postCashEntry(tx, ctx, {
+        direction: short ? "OUT" : "IN",
+        account: short ? { code: "658", label: "Charges diverses" } : { code: "758", label: "Produits divers" },
+        amount: Math.abs(variance), sourceType: "cash_variance", sourceId: session.id,
+        label: `Écart de caisse (${short ? "manquant" : "excédent"}) — ${session.register.name}`,
+      });
       await notify(
         {
           companyId: ctx.companyId,
@@ -212,6 +273,14 @@ export async function closeCashSession(
 // ─── Lectures ───────────────────────────────────────────────────────────────
 
 export async function listRegisters(companyId: string, agencyIds: string[]) {
+  // Rattrapage : une agence (hors dépôt) créée sans caisse reçoit sa caisse CA-01.
+  const bare = await prisma.agency.findMany({
+    where: { id: { in: agencyIds }, companyId, isActive: true, type: { not: "DEPOT" }, cashRegisters: { none: {} } },
+    select: { id: true, code: true },
+  });
+  for (const a of bare) {
+    await prisma.cashRegister.create({ data: { agencyId: a.id, code: "CA-01", name: `Caisse ${a.code}` } });
+  }
   return prisma.cashRegister.findMany({
     where: { agencyId: { in: agencyIds }, isActive: true },
     include: { agency: true },

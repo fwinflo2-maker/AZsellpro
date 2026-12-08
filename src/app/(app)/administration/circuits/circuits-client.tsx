@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Plus, Save, Trash2, X, GitBranch, FlaskConical } from "lucide-react";
+import { Plus, Save, Trash2, GitBranch, FlaskConical } from "lucide-react";
 import {
   saveApprovalFlowAction, toggleApprovalFlowAction, deleteApprovalFlowAction,
   previewApprovalFlowAction, saveDelegationAction, deleteDelegationAction,
 } from "../actions";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
+import { Popup, rowEdit } from "@/components/popup";
 
 interface StepRow { order: number; minAmount: number; maxAmount: number | null; approverRoleId: string; approverRoleName: string; requiredCount: number }
 interface FlowRow {
@@ -135,7 +136,7 @@ export function CircuitsClient(props: {
             </thead>
             <tbody>
               {props.flows.map((f) => (
-                <tr key={f.id}>
+                <tr key={f.id} {...rowEdit(props.canEdit && (() => openEditor(f)))}>
                   <td className="cell-strong">{f.name}</td>
                   <td className="cell-muted">{f.documentTypeLabel}</td>
                   <td className="cell-muted">{f.agencyLabel}</td>
@@ -181,18 +182,19 @@ export function CircuitsClient(props: {
 
       {/* ─── Éditeur de circuit ─────────────────────────────────────────── */}
       {editing && (
+        <Popup wide label="Circuit de validation" onClose={() => setEditing(null)}>
         <section className="card">
           <header className="card-head">
             <div>
               <h2>{editing === "new" ? "Nouveau circuit" : `Modifier — ${editing.name}`}</h2>
               <p>Les étapes s&apos;enchaînent par ordre ; la bande de montant détermine lesquelles s&apos;appliquent.</p>
             </div>
-            <button className="icon-btn" onClick={() => setEditing(null)} aria-label="Fermer"><X size={16} /></button>
           </header>
+          {error && <p className="form-error" style={{ margin: "0 16px 10px" }}>{error}</p>}
           <div style={{ padding: "0 16px 16px", display: "flex", flexDirection: "column", gap: 14 }}>
             <div className="form-grid-2">
               <label className="field"><span>Nom du circuit</span>
-                <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Achats > 2 M FCFA" />
+                <input style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex. Achats > 2 000 000 FCFA" />
               </label>
               <label className="field"><span>Type de document</span>
                 <select style={inputStyle} value={docType} onChange={(e) => setDocType(e.target.value)}>
@@ -249,6 +251,7 @@ export function CircuitsClient(props: {
             </div>
           </div>
         </section>
+        </Popup>
       )}
 
       {/* ─── Test à blanc ───────────────────────────────────────────────── */}

@@ -73,7 +73,7 @@ export default async function ValidationPage() {
       author: t.requestedById ? `utilisateur ${t.requestedById.slice(-4)}` : "—",
       date: t.createdAt.toISOString().slice(0, 10),
       detail: t.lines.length ? `${t.lines.length} ligne(s)` : "",
-      href: "/stocks",
+      href: "/transferts",
     });
   }
   for (const o of orders.filter((o) => o.status === "DRAFT" || o.status === "ORDERED")) {

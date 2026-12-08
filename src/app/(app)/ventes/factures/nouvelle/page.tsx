@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DocStatus, DocType } from "@prisma/client";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
-import { listCustomers, listItems, getDefaultVatRate } from "@/lib/sales";
+import { listCustomers, listItems, getDefaultVatRate, getItemTaxRates, ensureCounterCustomer, isCounterCustomer } from "@/lib/sales";
 import { peekReference } from "@/lib/refs";
 import { prisma } from "@/lib/prisma";
 import { NewInvoiceForm } from "./new-invoice-form";
@@ -25,7 +25,8 @@ const STATUS_LABEL: Record<DocStatus, string> = {
   CANCELLED: "Annulée",
 };
 
-export default async function NouvelleFacturePage() {
+export default async function NouvelleFacturePage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
+  const { client: clientParam } = await searchParams;
   await connection();
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
@@ -34,6 +35,8 @@ export default async function NouvelleFacturePage() {
   const companyId = ctx.companyId!;
   const agencyIds = scopeAgencyIds(ctx);
 
+  const itemTax = await getItemTaxRates(companyId);
+  await ensureCounterCustomer(companyId);
   const [customers, items, docs, stockLevels, openBalances, agencies, vatRate, company, docSettings] = await Promise.all([
     listCustomers(companyId),
     listItems(companyId),
@@ -91,12 +94,17 @@ export default async function NouvelleFacturePage() {
   }
 
   const nextRef = await peekReference(companyId, "FAC");
+  const { listSalesReps } = await import("@/lib/sales-reps");
+  const salesReps = await listSalesReps(companyId, { activeOnly: true, agencyIds });
+  const { listCounterBuyers } = await import("@/lib/counter-buyers");
+  const counterBuyers = await listCounterBuyers(companyId);
 
   const defaultAgencyId = ctx.agency?.id ?? agencies[0]?.id ?? "";
 
   return (
     <NewInvoiceForm
-      customers={customers.map((c) => ({
+      initialCustomerId={customers.some((c) => c.id === clientParam) ? clientParam : undefined}
+      customers={[...customers].sort((a, b) => Number(isCounterCustomer(b)) - Number(isCounterCustomer(a))).map((c) => ({
         id: c.id,
         code: c.code,
         name: c.name,
@@ -105,6 +113,7 @@ export default async function NouvelleFacturePage() {
         address: c.address,
         creditLimit: Number(c.creditLimit),
         paymentTermsDays: c.paymentTermsDays,
+        isCounter: isCounterCustomer(c),
       }))}
       items={items.map((i) => ({
         id: i.id,
@@ -113,6 +122,7 @@ export default async function NouvelleFacturePage() {
         name: i.name,
         type: i.type,
         salePrice: Number(i.salePrice),
+        taxRate: itemTax.get(i.id) ?? null,
       }))}
       agencies={agencies}
       defaultAgencyId={defaultAgencyId}
@@ -132,6 +142,8 @@ export default async function NouvelleFacturePage() {
             }
       }
       creditUsed={creditUsed}
+      salesReps={salesReps.map((r) => ({ id: r.id, name: r.name, agencyId: r.agencyId }))}
+      counterBuyers={counterBuyers.map((b) => ({ id: b.id, name: b.name, phone: b.phone }))}
       stock={stock}
       documents={docs.map((d) => ({
         id: d.id,

@@ -1,4 +1,5 @@
 import { DocStatus, DocType, Prisma } from "@prisma/client";
+import { auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken, REFRESH_TTL_SECONDS } from "@/lib/jwt";
 import { logAudit } from "@/lib/audit";
@@ -632,7 +633,7 @@ async function applyPosSaleOp(params: {
       agencyId,
       createdById: params.userId,
       lines: [
-        { accountCode: customerCode, debit: total, agencyId },
+        { accountCode: await auxAccountCode(tx, params.companyId, "customer", doc.customerId, customerCode), debit: total, agencyId },
         { accountCode: revenueCode, credit: netSubtotal, agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, credit: taxTotal, agencyId }] : []),
       ],

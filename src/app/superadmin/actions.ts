@@ -2,9 +2,13 @@
 
 import { revalidatePath } from "next/cache";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
+import { SUBSCRIPTION_KEY, type Subscription } from "@/lib/subscription";
+import { ANNOUNCEMENT_KEY } from "@/lib/announcement";
 import { getSuperAdminContext } from "@/lib/superadmin";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
+import { loginError, normalizeLogin } from "@/lib/login-id";
 import { setPlatformSettings, type PlatformSettings } from "@/lib/platform-settings";
 
 export interface SuperadminResult {
@@ -28,16 +32,16 @@ export async function toggleCompanyAction(id: string, activate: boolean): Promis
       where: { id },
       data: {
         isActive: activate,
-        ...(activate && (company.onboardingStatus === "PENDING" || company.onboardingStatus === "REJECTED") ? { onboardingStatus: "APPROVED" } : {}),
-        ...(!activate && company.onboardingStatus === "PENDING" ? { onboardingStatus: "REJECTED" } : {}),
+        // Une activation régularise aussi les anciens statuts d'inscription.
+        ...(activate ? { onboardingStatus: "APPROVED" } : {}),
       },
     });
     await logAudit({
       companyId: company.id,
-      action: !activate && company.onboardingStatus === "PENDING" ? "reject" : activate && company.onboardingStatus !== "APPROVED" ? "approve" : activate ? "reactivate" : "deactivate",
+      action: activate ? "reactivate" : "deactivate",
       entity: "company",
       entityId: company.id,
-      detail: `Entreprise « ${company.name} » ${!activate && company.onboardingStatus === "PENDING" ? "refusée" : activate && company.onboardingStatus !== "APPROVED" ? "approuvée et activée" : activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
+      detail: `Entreprise « ${company.name} » ${activate ? "réactivée" : "désactivée"} par ${ctx.admin.email}`,
     });
     revalidatePath("/superadmin");
     revalidatePath(`/superadmin/entreprises/${company.id}`);
@@ -165,6 +169,9 @@ export async function deleteCompanyAction(id: string): Promise<SuperadminResult>
     });
     if (!company) return { ok: false, error: "Entreprise introuvable." };
 
+    // Les tables créées au démarrage doivent exister avant d'y supprimer.
+    await (await import("@/lib/sales-reps")).ensureSalesRepTables();
+
     await prisma.$transaction(
       async (tx) => {
         // 1. Détacher les relations auto-référencées avant suppression
@@ -254,9 +261,17 @@ export async function deleteCompanyAction(id: string): Promise<SuperadminResult>
         await tx.role.deleteMany({ where: { companyId: id } });
         await tx.agency.deleteMany({ where: { companyId: id } });
         await tx.auditLog.deleteMany({ where: { companyId: id } });
+        await tx.chatRoom.deleteMany({ where: { companyId: id } });
+        await tx.$executeRaw`DELETE t FROM sales_rep_targets t JOIN sales_reps r ON r.id = t.rep_id WHERE r.company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM sales_rep_product_targets WHERE company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM sales_rep_documents WHERE company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM sales_rep_customers WHERE company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM sales_reps WHERE company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM counter_buyer_documents WHERE company_id = ${id}`;
+        await tx.$executeRaw`DELETE FROM counter_buyers WHERE company_id = ${id}`;
         await tx.company.delete({ where: { id } });
       },
-      { timeout: 30000 },
+      { timeout: 120000 },
     );
 
     revalidatePath("/superadmin");
@@ -344,7 +359,7 @@ export async function updateCompanyUserAction(
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   if (!name) return { ok: false, error: "Le nom est obligatoire." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  if (loginError(email)) return { ok: false, error: loginError(email)! };
   try {
     const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
@@ -417,6 +432,28 @@ export async function deleteCompanyUserAction(companyId: string, userId: string)
   }
 }
 
+async function applyUserPasswordReset(
+  companyId: string,
+  user: { id: string; email: string },
+  password: string,
+  detail: string,
+) {
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordHash: await bcrypt.hash(password, 10),
+      mustChangePassword: true,
+      passwordChangedAt: new Date(),
+    },
+  });
+  await prisma.userSession.updateMany({
+    where: { userId: user.id, revokedAt: null }, data: { revokedAt: new Date() },
+  });
+  await logAudit({
+    companyId, userId: user.id, action: "update", entity: "user", entityId: user.id, detail,
+  });
+}
+
 export async function resetCompanyUserPasswordAction(
   companyId: string, userId: string, password: string,
 ): Promise<SuperadminResult> {
@@ -426,21 +463,36 @@ export async function resetCompanyUserPasswordAction(
   try {
     const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        passwordHash: await bcrypt.hash(password, 10),
-        mustChangePassword: true,
-        passwordChangedAt: new Date(),
-      },
+    await applyUserPasswordReset(
+      companyId, user, password,
+      `Mot de passe de ${user.email} réinitialisé par ${ctx.admin.email}`,
+    );
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+/** Réinitialise le mot de passe du compte administrateur de l'entreprise —
+ *  le premier utilisateur créé lors de l'onboarding (coordinateur). */
+export async function resetCompanyAdminPasswordAction(
+  companyId: string, password: string,
+): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  if (!password || password.length < 8) return { ok: false, error: "Mot de passe : 8 caractères minimum." };
+  try {
+    const admin = await prisma.user.findFirst({
+      where: { companyId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, email: true },
     });
-    await prisma.userSession.updateMany({
-      where: { userId, revokedAt: null }, data: { revokedAt: new Date() },
-    });
-    await logAudit({
-      companyId, userId: user.id, action: "update", entity: "user", entityId: userId,
-      detail: `Mot de passe de ${user.email} réinitialisé par ${ctx.admin.email}`,
-    });
+    if (!admin) return { ok: false, error: "Aucun compte administrateur trouvé pour cette entreprise." };
+    await applyUserPasswordReset(
+      companyId, admin, password,
+      `Mot de passe du compte administrateur ${admin.email} réinitialisé par ${ctx.admin.email}`,
+    );
     revalidatePath(`/superadmin/entreprises/${companyId}`);
     return { ok: true };
   } catch (e) {
@@ -455,7 +507,7 @@ export async function updateSuperAdminAction(id: string, input: { name: string; 
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   if (!name) return { ok: false, error: "Le nom est obligatoire." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  if (loginError(email)) return { ok: false, error: loginError(email)! };
   try {
     const taken = await prisma.superAdmin.findUnique({ where: { email }, select: { id: true } });
     if (taken && taken.id !== id) return { ok: false, error: "Cet email est déjà utilisé par un autre compte superadmin." };
@@ -505,7 +557,7 @@ export async function createSuperAdminAction(input: { name: string; email: strin
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
   if (!name) return { ok: false, error: "Le nom est obligatoire." };
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { ok: false, error: "Email invalide." };
+  if (loginError(email)) return { ok: false, error: loginError(email)! };
   if (!input.password || input.password.length < 8) return { ok: false, error: "Mot de passe : 8 caractères minimum." };
   try {
     const existing = await prisma.superAdmin.findUnique({ where: { email }, select: { id: true } });
@@ -612,6 +664,105 @@ export async function revokeOtherSuperAdminSessionsAction(): Promise<SuperadminR
       data: { revokedAt: new Date() },
     });
     revalidatePath("/superadmin/parametres");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+/**
+ * Ouverture d'un compte entreprise (seul moyen d'ouvrir un espace) : le nom de
+ * l'administrateur suffit. Il choisit son mot de passe puis renseigne son
+ * entreprise à la première connexion.
+ */
+export async function createCompanyAction(input: { adminName: string; adminLogin?: string }): Promise<SuperadminResult & { password?: string; login?: string }> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const adminName = input.adminName.trim();
+  if (!adminName) return { ok: false, error: "Le nom de l'administrateur est obligatoire." };
+
+  // Identifiant : celui saisi, sinon le nom (suffixé s'il est déjà pris).
+  const wanted = normalizeLogin(input.adminLogin?.trim() || adminName);
+  const invalid = loginError(wanted);
+  if (invalid) return { ok: false, error: invalid };
+  const taken = async (v: string) =>
+    Boolean((await prisma.user.findUnique({ where: { email: v }, select: { id: true } })) ?? (await prisma.superAdmin.findUnique({ where: { email: v }, select: { id: true } })));
+  let login = wanted;
+  if (await taken(login)) {
+    if (input.adminLogin?.trim()) return { ok: false, error: "Cet identifiant est déjà utilisé." };
+    for (let i = 2; await taken(login); i++) login = `${wanted} ${i}`;
+  }
+
+  const { provisionCompany } = await import("@/lib/onboarding");
+  const { SETUP_KEY } = await import("@/lib/company-setup");
+  const { randomBytes } = await import("node:crypto");
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789";
+  const password = Array.from(randomBytes(14), (b) => alphabet[b % alphabet.length]).join("") + "#7";
+  const companyName = `Entreprise de ${adminName}`;
+  try {
+    const adminPasswordHash = await bcrypt.hash(password, 10);
+    const res = await provisionCompany({ companyName, adminName, adminEmail: login, adminPasswordHash, createdBySuperadmin: true });
+    await prisma.companySetting.create({ data: { companyId: res.companyId, key: SETUP_KEY, value: true } });
+    await logAudit({
+      companyId: res.companyId, action: "create", entity: "company", entityId: res.companyId,
+      detail: `Compte entreprise ouvert par ${ctx.admin.email} — administrateur ${login}`,
+    });
+    revalidatePath("/superadmin");
+    return { ok: true, password, login };
+  } catch (e) {
+    console.error("[SUPERADMIN creation]", e);
+    return { ok: false, error: "Création impossible. Réessayez." };
+  }
+}
+
+/** Génère un mot de passe provisoire pour l'administrateur, affiché une seule fois. */
+export async function regenerateAdminPasswordAction(
+  companyId: string,
+): Promise<SuperadminResult & { password?: string; login?: string }> {
+  const password = `Az-${randomBytes(6).toString("base64url")}7`;
+  const res = await resetCompanyAdminPasswordAction(companyId, password);
+  if (!res.ok) return res;
+  const admin = await prisma.user.findFirst({ where: { companyId }, orderBy: { createdAt: "asc" }, select: { email: true } });
+  revalidatePath("/superadmin");
+  return { ok: true, password, login: admin?.email };
+}
+
+export async function saveSubscriptionAction(companyId: string, input: Subscription): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const plan = input.plan.trim().slice(0, 40);
+  const expiresAt = input.expiresAt.trim();
+  const note = input.note.trim().slice(0, 500);
+  if (expiresAt && !/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) return { ok: false, error: "Date d'échéance invalide." };
+  try {
+    const company = await prisma.company.findUnique({ where: { id: companyId }, select: { id: true, name: true } });
+    if (!company) return { ok: false, error: "Entreprise introuvable." };
+    await prisma.companySetting.deleteMany({ where: { companyId, key: SUBSCRIPTION_KEY } });
+    if (plan || expiresAt || note) {
+      await prisma.companySetting.create({ data: { companyId, key: SUBSCRIPTION_KEY, value: { plan, expiresAt, note } } });
+    }
+    await logAudit({
+      companyId, action: "update", entity: "subscription", entityId: companyId,
+      detail: `Abonnement de « ${company.name} » : ${plan || "—"}, échéance ${expiresAt || "aucune"} (par ${ctx.admin.email})`,
+    });
+    revalidatePath("/superadmin");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function saveAnnouncementAction(input: { text: string; level: "info" | "warning" }): Promise<SuperadminResult> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const value = { text: input.text.trim().slice(0, 300), level: input.level === "warning" ? "warning" : "info" };
+  try {
+    await prisma.platformSetting.upsert({
+      where: { key: ANNOUNCEMENT_KEY },
+      create: { key: ANNOUNCEMENT_KEY, value, updatedBy: ctx.admin.id },
+      update: { value, updatedBy: ctx.admin.id },
+    });
+    revalidatePath("/superadmin");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

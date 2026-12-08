@@ -4,13 +4,12 @@ const nfPct = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFraction
 const nfDate = new Intl.DateTimeFormat("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
 const nfMonth = new Intl.DateTimeFormat("fr-FR", { month: "long", year: "numeric" });
 
-export function fcfa(value: number, compact = false): string {
-  if (compact && Math.abs(value) >= 1_000_000) {
-    return `${(value / 1_000_000).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} M`;
-  }
-  if (compact && Math.abs(value) >= 10_000) {
-    return `${Math.round(value / 1000)} k`;
-  }
+/**
+ * Montant en FCFA, toujours en toutes lettres de chiffres (« 23 000 FCFA »,
+ * « 1 250 000 FCFA ») : aucune abréviation k / M. Le paramètre `compact` est
+ * conservé pour compatibilité mais n'a plus d'effet.
+ */
+export function fcfa(value: number, _compact = false): string {
   return `${nfXof.format(value)} FCFA`;
 }
 

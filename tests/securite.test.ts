@@ -46,7 +46,7 @@ async function main() {
   const adminRole = await prisma.role.findUnique({ where: { id: "seed-role-admin" }, select: { requiresTwoFactor: true } });
   const dgRole = await prisma.user.findFirst({ where: { email: "dg@azsellpro.ci" }, include: { role: { select: { requiresTwoFactor: true } } } });
   check("Rôle Administrateur : 2FA obligatoire", adminRole?.requiresTwoFactor === true);
-  check("Rôle Directeur général : 2FA obligatoire", dgRole?.role.requiresTwoFactor === true);
+  check("Rôle Directeur général : 2FA facultative", dgRole?.role.requiresTwoFactor === false);
 
   // Un compte sans TOTP activé ne passe pas : verifyTotp sur un secret vide échoue
   check("Sans secret TOTP : aucun code accepté", !verifyTotp("", "123456"));

@@ -48,10 +48,10 @@ export default async function DirectionAgencesPage({ searchParams }: { searchPar
       </header>
 
       <section className="card">
-        <header className="card-head"><div><h2>Classement des agences</h2><p>CA de la période rapporté au meilleur.</p></div></header>
+        <header className="card-head"><div><h2>Classement des agences</h2><p>CA HT net de la période rapporté au meilleur.</p></div></header>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>#</th><th>Agence</th><th>CA période</th><th style={{ width: "22%" }}>Part du CA</th><th className="num">Factures</th><th className="num">Stock valorisé</th><th className="num">Créances</th><th className="num">Caisse</th><th /></tr></thead>
+            <thead><tr><th>#</th><th>Agence</th><th>CA HT période</th><th style={{ width: "22%" }}>Part du CA</th><th className="num">Factures</th><th className="num">Stock valorisé</th><th className="num">Créances</th><th className="num">Caisse</th><th /></tr></thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.id}>
@@ -90,7 +90,7 @@ export default async function DirectionAgencesPage({ searchParams }: { searchPar
           <div className="card-body">
             <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))" }}>
               {[
-                ["Chiffre d'affaires", fcfa(detail.kpis.ca, true)],
+                ["Chiffre d'affaires HT", fcfa(detail.kpis.ca, true)],
                 ["Marge", fcfa(detail.kpis.marge, true)],
                 ["Créances", fcfa(detail.kpis.receivable, true)],
                 ["Dettes", fcfa(detail.kpis.payable, true)],

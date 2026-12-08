@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { CSSProperties } from "react";
 import { Landmark, Percent, TrendingDown, TrendingUp, Wallet, type LucideIcon } from "lucide-react";
 import type { Kpi } from "@/lib/demo-data";
@@ -112,7 +113,7 @@ export function Card({ title, subtitle, link, children, className = "" }: {
             {title && <h2>{title}</h2>}
             {subtitle && <p>{subtitle}</p>}
           </div>
-          {link && <a className="head-link" href={link.href}>{link.label} →</a>}
+          {link && <Link className="head-link" href={link.href}>{link.label} →</Link>}
         </header>
       )}
       <div className="card-body">{children}</div>

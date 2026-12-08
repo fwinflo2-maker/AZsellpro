@@ -86,7 +86,7 @@ export async function validateEntriesAction(input: {
       },
     );
     revalidatePath(PATH);
-    revalidatePath("/comptabilite");
+    revalidatePath("/comptabilite", "layout");
     return { ok: true, id: batch.id, count: batch.entryCount };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { getSettings, DEFAULT_ACCOUNT_KEYS } from "@/lib/settings";
+import { getPlanVersionStatus } from "@/lib/ohada-migration";
 import { listBackups } from "@/lib/backups";
 import { listImports, IMPORT_SPECS, type ImportKind } from "@/lib/imports";
 import { ParametrageClient } from "./parametrage-client";
@@ -19,11 +20,13 @@ export default async function ParametragePage({
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
+  // Le paramétrage entreprise est national : réservé au périmètre entreprise.
+  if (ctx.profile.scope === "agency") redirect("/administration");
   const companyId = ctx.companyId!;
   const params = await searchParams;
   const initialTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports] = await Promise.all([
+  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports, planStatus] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId } }),
     prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: "desc" } }),
     prisma.currency.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
@@ -36,6 +39,7 @@ export default async function ParametragePage({
     getSettings(companyId, "document."),
     listBackups(companyId, 30),
     listImports(companyId, undefined, 30),
+    getPlanVersionStatus(companyId),
   ]);
 
   const agencyLabel = new Map(agencies.map((a) => [a.id, `${a.code} — ${a.name}`]));
@@ -47,9 +51,9 @@ export default async function ParametragePage({
   };
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <AdminTabs />
-      <header className="page-head">
+      <header className="page-head erp-home-head">
         <div>
           <span className="eyebrow">Administration · paramétrage</span>
           <h1>Paramétrage de l&apos;entreprise</h1>
@@ -58,6 +62,7 @@ export default async function ParametragePage({
       </header>
       <ParametrageClient
         initialTab={initialTab}
+        planStatus={planStatus}
         canEdit={ctx.can("administration", "edit")}
         canDelete={ctx.can("administration", "delete")}
         canClose={ctx.can("administration", "close")}

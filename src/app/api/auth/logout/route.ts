@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { COOKIE_PROFILE, COOKIE_SESSION } from "@/lib/auth";
+import { COOKIE_PORTAL, COOKIE_PROFILE, COOKIE_SESSION } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(request: Request) {
@@ -22,5 +22,6 @@ export async function POST(request: Request) {
   const res = NextResponse.json({ ok: true });
   res.cookies.set(COOKIE_SESSION, "", { httpOnly: true, maxAge: 0, path: "/" });
   res.cookies.set(COOKIE_PROFILE, "", { maxAge: 0, path: "/" });
+  res.cookies.set(COOKIE_PORTAL, "", { httpOnly: true, maxAge: 0, path: "/" });
   return res;
 }

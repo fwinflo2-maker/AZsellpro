@@ -7,6 +7,7 @@ import {
   ReceiptText, TrendingUp, Truck, Wallet, Percent,
 } from "lucide-react";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
+import { WelcomeBanner } from "@/components/welcome-banner";
 import { getSupervision } from "@/lib/supervision";
 import { SalesChart, DonutChart } from "@/components/charts";
 import { DashboardFilters } from "./dashboard-filters";
@@ -26,7 +27,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const KIND_HREF: Record<string, string> = {
-  Vente: "/ventes", Achat: "/achats", Transfert: "/stocks", "Facture fournisseur": "/achats",
+  Vente: "/ventes", Achat: "/achats", Transfert: "/transferts", "Facture fournisseur": "/achats",
 };
 
 function KpiTile({ label, value, sub, variation, icon }: {
@@ -101,6 +102,8 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         </div>
       </header>
 
+      <WelcomeBanner ctx={ctx} />
+
       {company && (
         <CompanyOverviewCard
           company={{
@@ -126,7 +129,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
         <>
           {/* 5 KPI avec variation */}
           <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-            <KpiTile label="Chiffre d'affaires" value={fcfa(k.ca.value, true)} variation={data.variations.ca} icon={TrendingUp} />
+            <KpiTile label="Chiffre d'affaires HT" value={fcfa(k.ca.value, true)} variation={data.variations.ca} icon={TrendingUp} />
             <KpiTile label="Marge commerciale" value={fcfa(k.marge, true)} variation={data.variations.marge} icon={Percent} />
             <KpiTile label="Créances clients" value={fcfa(k.receivable, true)} sub="encours non soldé" icon={ReceiptText} />
             <KpiTile label="Dettes fournisseurs" value={fcfa(k.payable, true)} sub="factures non soldées" icon={Wallet} />
@@ -139,7 +142,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <header className="card-head">
                 <div>
                   <h2>Ventes et achats</h2>
-                  <p>6 derniers mois — millions de FCFA</p>
+                  <p>6 derniers mois — HT, millions de FCFA</p>
                 </div>
                 <div className="legend">
                   <span className="legend-item"><i style={{ background: "#4f46e5" }} /> Ventes</span>
@@ -180,7 +183,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
               <header className="card-head">
                 <div>
                   <h2>Résultat par agence</h2>
-                  <p>Marge commerciale — CA moins coût des marchandises vendues</p>
+                  <p>Marge commerciale — CA HT net moins coût d&apos;achat (CMUP) des marchandises vendues</p>
                 </div>
               </header>
               <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
@@ -201,7 +204,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
                           background: neg ? "linear-gradient(90deg,#dc2626,#f87171)" : RESULT_COLORS[i % RESULT_COLORS.length],
                         }} />
                       </div>
-                      <small style={{ color: "var(--faint)", fontSize: 10.5 }}>CA {fcfa(r.ca, true)}</small>
+                      <small style={{ color: "var(--faint)", fontSize: 10.5 }}>CA HT {fcfa(r.ca, true)}</small>
                     </div>
                   );
                 })}

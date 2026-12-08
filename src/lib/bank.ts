@@ -4,9 +4,12 @@ import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
+import { ensureAccount } from "@/lib/cash";
+import { expenseAccount, receiptAccount } from "@/lib/expense-accounts";
+import { cashCode, openSession } from "@/lib/cash-transfers";
 
 /**
- * Workflow bancaire (PROMPT 9 §6) : comptes, dépôts, retraits, virements
+ * Workflow bancaire (PROMPT 9 §6) : comptes, entrées diverses, retraits, virements
  * internes, frais bancaires, relevés et rapprochement.
  * Chaque opération met à jour le solde du compte et génère l'écriture
  * comptable correspondante (journal BQ) dans la même transaction —
@@ -136,9 +139,83 @@ export async function createBankAccount(
   });
 }
 
+// ─── Modification / suppression ──────────────────────────────────────────────
+
+async function ownedAccount(scope: BankScope, accountId: string) {
+  const account = await prisma.bankAccount.findFirst({
+    where: { id: accountId, companyId: scope.companyId, isActive: true },
+    include: { _count: { select: { transactions: true } } },
+  });
+  if (!account) throw new Error("Compte bancaire introuvable.");
+  if (account.agencyId && !scope.agencyIds.includes(account.agencyId)) throw new Error("Compte hors de votre périmètre.");
+  return account;
+}
+
+/** Libellés du compte ; le solde ne se corrige que par une opération. */
+export async function updateBankAccount(scope: BankScope, accountId: string, input: { name: string; bankName?: string; accountNumber?: string }) {
+  const account = await ownedAccount(scope, accountId);
+  const name = input.name.trim();
+  if (!name) throw new Error("Le nom du compte est obligatoire.");
+  await prisma.bankAccount.update({
+    where: { id: account.id },
+    data: { name, bankName: input.bankName?.trim() || null, accountNumber: input.accountNumber?.trim() || null },
+  });
+  await logAudit({
+    companyId: scope.companyId, userId: scope.userId ?? null, agencyId: account.agencyId,
+    action: "update", entity: "bank_account", entityId: account.id,
+    detail: `Compte bancaire « ${account.name} » modifié → « ${name} »`,
+  });
+}
+
+/**
+ * Sans opération : suppression, avec contre-passation de l'apport initial.
+ * Avec historique : le solde doit être nul, le compte est retiré des listes.
+ */
+export async function removeBankAccount(scope: BankScope, accountId: string): Promise<"deleted" | "archived"> {
+  const account = await ownedAccount(scope, accountId);
+  const transfers = await prisma.companySetting.findMany({ where: { companyId: scope.companyId, key: { startsWith: "cash.transfer." } }, select: { value: true } });
+  const waiting = transfers.some((t) => {
+    const v = t.value as { bankAccountId?: string; status?: string };
+    return v.bankAccountId === account.id && v.status === "pending";
+  });
+  if (waiting) throw new Error("Un versement de caisse attend sa confirmation sur ce compte : traitez-le d'abord.");
+  const balance = num(account.balance);
+  const used = account._count.transactions > 0;
+  if (used && Math.abs(balance) > 0.005) {
+    throw new Error(`Solde de ${balance.toLocaleString("fr-FR")} FCFA : videz le compte (virement ou retrait) avant de le supprimer.`);
+  }
+
+  await prisma.$transaction(async (tx) => {
+    if (!used && balance > 0.005) {
+      await postJournalEntry(tx, {
+        companyId: scope.companyId,
+        journalCode: "BQ",
+        label: `Annulation apport initial — ${account.name}`,
+        sourceType: "manual",
+        sourceId: account.id,
+        agencyId: account.agencyId,
+        createdById: scope.userId,
+        lines: [
+          { accountCode: "101", debit: balance, agencyId: account.agencyId },
+          { accountCode: "521", credit: balance, agencyId: account.agencyId },
+        ],
+      });
+    }
+    if (used) await tx.bankAccount.update({ where: { id: account.id }, data: { isActive: false } });
+    else await tx.bankAccount.delete({ where: { id: account.id } });
+    await logAudit({
+      companyId: scope.companyId, userId: scope.userId ?? null, agencyId: account.agencyId,
+      action: "delete", entity: "bank_account", entityId: account.id,
+      detail: `Compte bancaire « ${account.name} » ${used ? "archivé" : "supprimé"}`,
+    }, tx);
+  });
+  return used ? "archived" : "deleted";
+}
+
 // ─── Opérations ──────────────────────────────────────────────────────────────
 
-export type BankOpType = "deposit" | "withdrawal" | "transfer" | "fee";
+/** Le dépôt d'espèces n'est pas ici : il passe par le versement vérifié (585). */
+export type BankOpType = "receipt" | "expense" | "withdrawal" | "transfer" | "fee";
 
 export async function bankOperation(
   scope: BankScope,
@@ -150,11 +227,21 @@ export async function bankOperation(
     targetAccountId?: string;
     amount: number;
     label?: string;
+    /** Compte en contrepartie : produit (entrée) ou charge (paiement). */
+    counterpart?: string;
+    /** Caisse ouverte qui reçoit les espèces — retrait uniquement. */
+    sessionId?: string;
     transactionDate?: Date;
   },
 ) {
   const amount = Number(input.amount);
   if (!(amount > 0)) throw new Error("Montant invalide.");
+  if (!["receipt", "expense", "withdrawal", "transfer", "fee"].includes(input.type)) throw new Error("Opération inconnue.");
+  const receipt = input.type === "receipt" ? receiptAccount(input.counterpart ?? "") : null;
+  if (input.type === "receipt" && !receipt) throw new Error("Choisissez la nature de l'entrée.");
+  const expense = input.type === "expense" ? expenseAccount(input.counterpart ?? "") : null;
+  if (input.type === "expense" && !expense) throw new Error("Choisissez la nature de la charge.");
+  if (input.type === "withdrawal" && !input.sessionId) throw new Error("Choisissez la caisse ouverte qui reçoit les espèces.");
 
   return prisma.$transaction(async (tx) => {
     const account = await tx.bankAccount.findFirst({
@@ -209,12 +296,14 @@ export async function bankOperation(
         ],
       });
     } else {
-      const debitAccount = input.type === "deposit" ? "521" : "571";
-      const creditAccount = input.type === "deposit" ? "571" : "521";
-      const txType = input.type === "deposit" ? BankTxType.DEPOSIT
-        : input.type === "withdrawal" ? BankTxType.WITHDRAWAL
-        : BankTxType.FEE;
-      const entryLabel = input.type === "deposit" ? "Dépôt bancaire"
+      const debitAccount = receipt ? "521" : expense ? expense.code : await cashCode(tx, scope.companyId);
+      const creditAccount = receipt ? receipt.code : "521";
+      const named = receipt ?? expense;
+      if (named) await ensureAccount(tx, scope.companyId, named.code, named.label);
+      const txType = receipt ? BankTxType.DEPOSIT
+        : input.type === "fee" ? BankTxType.FEE
+        : BankTxType.WITHDRAWAL;
+      const entryLabel = named ? named.label
         : input.type === "withdrawal" ? "Retrait bancaire"
         : "Frais bancaires";
 
@@ -236,8 +325,17 @@ export async function bankOperation(
           ],
         });
       } else {
-        const delta = input.type === "deposit" ? amount : -amount;
-        if (delta < 0 && num(account.balance) < amount) throw new Error("Solde insuffisant pour le retrait.");
+        const delta = receipt ? amount : -amount;
+        if (delta < 0 && num(account.balance) < amount) throw new Error("Solde insuffisant sur ce compte.");
+        let entryAgency = baseAgency;
+        if (input.type === "withdrawal") {
+          // Les espèces retirées entrent dans la caisse ouverte choisie.
+          const { session } = await openSession(tx, input.sessionId!, scope.agencyIds);
+          entryAgency = session.register.agencyId;
+          await tx.cashMovement.create({
+            data: { sessionId: session.id, direction: "IN", amount, reason: `Retrait ${account.name}${label ? ` — ${label}` : ""}`.slice(0, 190), reference: ref, createdById: scope.userId ?? null },
+          });
+        }
         await tx.bankAccount.update({ where: { id: account.id }, data: { balance: { increment: delta } } });
         await postJournalEntry(tx, {
           companyId: scope.companyId,
@@ -250,7 +348,7 @@ export async function bankOperation(
           agencyId: baseAgency,
           createdById: scope.userId,
           lines: [
-            { accountCode: debitAccount, debit: amount, agencyId: baseAgency },
+            { accountCode: debitAccount, debit: amount, agencyId: entryAgency },
             { accountCode: creditAccount, credit: amount, agencyId: baseAgency },
           ],
         });
@@ -261,7 +359,7 @@ export async function bankOperation(
           accountId: account.id,
           type: txType,
           amount,
-          label,
+          label: label ?? named?.label ?? null,
           reference: ref,
           transactionDate: date,
         },

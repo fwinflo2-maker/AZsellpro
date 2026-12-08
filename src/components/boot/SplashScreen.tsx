@@ -12,6 +12,7 @@ import {
 } from "@/lib/platform";
 import BootCanvas from "@/components/boot/BootCanvas";
 import HoloCore from "@/components/boot/HoloCore";
+import ErpScene3D from "@/components/three/ErpScene3D";
 import "./splash.css";
 
 const T = fr.boot;
@@ -335,6 +336,9 @@ export default function SplashScreen({
   const [reducedMotionMedia, setReducedMotionMedia] = useState(false);
   const [openIndex, setOpenIndex] = useState(1);
   const [formed, setFormed] = useState(false);
+  /** Faux si WebGL est indisponible : l'hologramme 2D (HoloCore) prend le relais. */
+  const [has3d, setHas3d] = useState(true);
+  const on3dUnavailable = useCallback(() => setHas3d(false), []);
   const [branding, setBranding] = useState<AgencyBranding>({
     agencyName: splashConfig.branding.defaultAgency,
     clientLogo: null,
@@ -400,7 +404,17 @@ export default function SplashScreen({
       <div className="sp-vignette" />
       <div className="sp-glow" />
       <div className="sp-chromatic" />
-      {!reducedMotion && <HoloCore />}
+      {has3d ? (
+        <ErpScene3D
+          theme="dark"
+          className="sp-3d"
+          progress={boot.progress}
+          reducedMotion={reducedMotion}
+          onUnavailable={on3dUnavailable}
+        />
+      ) : (
+        !reducedMotion && <HoloCore />
+      )}
 
       <BootLogo formed={formed || reducedMotion} branding={branding} />
 

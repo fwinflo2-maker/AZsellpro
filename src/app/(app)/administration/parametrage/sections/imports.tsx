@@ -2,9 +2,9 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { importDataAction } from "../actions";
-import type { ImportKind } from "@/lib/imports";
+import type { ImportFormat, ImportKind } from "@/lib/imports";
 import { Spinner } from "@/components/spinner";
 
 interface ImportSpec { label: string; columns: string; required: string[] }
@@ -12,12 +12,35 @@ interface ImportRow { id: string; kind: string; fileName: string; totalRows: num
 
 const KIND_ORDER: ImportKind[] = ["CUSTOMERS", "SUPPLIERS", "ITEMS", "OPENING_STOCK"];
 
+const FORMATS: { key: ImportFormat; label: string; accept: string; hint: string }[] = [
+  { key: "csv", label: "CSV / Texte", accept: ".csv,.txt,text/csv,text/plain", hint: "Séparateur « ; », « , » ou tabulation détecté automatiquement — UTF-8 ou ANSI." },
+  { key: "excel", label: "Excel (.xlsx)", accept: ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", hint: "Première feuille du classeur, première ligne = en-têtes." },
+  { key: "sage", label: "Sage Saari / Sage 100", accept: ".txt,.csv,.xlsx", hint: "Export des tiers (CT_Num, CT_Intitule, CT_Type, CT_Adresse, CT_Ville, CT_Telephone, CT_EMail, CT_Encours) ou des articles (AR_Ref, AR_Design, AR_PrixAch, AR_PrixVen). Un même fichier tiers alimente clients (CT_Type 0) et fournisseurs (CT_Type 1)." },
+];
+
+const SAGE_HEADERS: Record<ImportKind, string> = {
+  CUSTOMERS: "CT_Num;CT_Intitule;CT_Type;CT_Adresse;CT_CodePostal;CT_Ville;CT_Telephone;CT_EMail;CT_Encours",
+  SUPPLIERS: "CT_Num;CT_Intitule;CT_Type;CT_Adresse;CT_CodePostal;CT_Ville;CT_Telephone;CT_EMail",
+  ITEMS: "AR_Ref;AR_Design;AR_PrixAch;AR_PrixVen",
+  OPENING_STOCK: "AR_Ref;DE_Code;AS_QteSto;AR_PrixAch",
+};
+
+function fileToBase64(f: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onerror = () => reject(new Error("Lecture du fichier impossible."));
+    r.onload = () => resolve(String(r.result ?? "").split(",")[1] ?? "");
+    r.readAsDataURL(f);
+  });
+}
+
 export function ImportsSection({ specs, imports, canEdit }: {
   specs: Record<ImportKind, ImportSpec>; imports: ImportRow[]; canEdit: boolean;
 }) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [kind, setKind] = useState<ImportKind>("CUSTOMERS");
+  const [format, setFormat] = useState<ImportFormat>("csv");
   const [fileName, setFileName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -26,31 +49,42 @@ export function ImportsSection({ specs, imports, canEdit }: {
 
   const spec = specs[kind];
 
-  function onFile(e: React.ChangeEvent<HTMLInputElement>) {
+  async function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
+    e.target.value = "";
     setError(null); setIssues([]); setNotice(null);
     if (!f) return;
+    if (f.size > 5 * 1024 * 1024) { setError("Fichier trop volumineux (5 Mo maximum)."); return; }
     setFileName(f.name);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      startTransition(async () => {
-        const res = await importDataAction({ kind, fileName: f.name, csv: text });
-        if (res.error) setError(res.error);
-        else setNotice(res.message ?? "Import terminé.");
-        if (res.issues) setIssues(res.issues);
-        router.refresh();
-      });
-    };
-    reader.readAsText(f, "utf-8");
+    let data: string;
+    try { data = await fileToBase64(f); } catch (err) { setError(err instanceof Error ? err.message : "Lecture impossible."); return; }
+    startTransition(async () => {
+      const res = await importDataAction({ kind, fileName: f.name, format, data });
+      if (res.error) setError(res.error);
+      else setNotice(res.message ?? "Import terminé.");
+      if (res.issues) setIssues(res.issues);
+      router.refresh();
+    });
   }
+
+  function downloadTemplate() {
+    const head = format === "sage" ? SAGE_HEADERS[kind] : spec.columns;
+    const blob = new Blob(["\uFEFF" + head + "\r\n"], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `modele-${spec.label.toLowerCase().replace(/[^a-z]+/g, "-")}${format === "sage" ? "-sage" : ""}.csv`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+
+  const fmt = FORMATS.find((x) => x.key === format)!;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {canEdit && (
         <section className="card">
           <header className="card-head">
-            <div><h2>Nouvel import</h2><p>CSV séparateur « ; » — première ligne = en-tête. Les anomalies sont rapportées sans bloquer le reste.</p></div>
+            <div><h2>Importer clients, fournisseurs, articles</h2><p>Formats acceptés : CSV, Excel (.xlsx) et Sage Saari / Sage 100. Les en-têtes sont reconnus automatiquement ; un code existant est mis à jour, sinon la fiche est créée. Les anomalies sont rapportées sans bloquer le reste.</p></div>
           </header>
           <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             <div className="form-grid-2">
@@ -61,11 +95,21 @@ export function ImportsSection({ specs, imports, canEdit }: {
               <label className="field"><span>Colonnes attendues</span>
                 <input readOnly value={spec.columns} style={{ width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--bg, #f7f9fc)", font: "inherit", fontSize: 12, color: "var(--muted)" }} /></label>
             </div>
-            <div>
-              <input ref={fileRef} type="file" accept=".csv,text/csv" onChange={onFile} style={{ display: "none" }} />
+            <div className="seg" role="radiogroup" aria-label="Format du fichier">
+              {FORMATS.map((x) => (
+                <button key={x.key} type="button" role="radio" aria-checked={format === x.key} className={format === x.key ? "is-on" : ""} onClick={() => setFormat(x.key)}>
+                  {x.key === "excel" && <FileSpreadsheet size={13} />} {x.label}
+                </button>
+              ))}
+            </div>
+            <p className="cell-muted" style={{ margin: 0, fontSize: 12 }}>{fmt.hint}</p>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              <input ref={fileRef} type="file" accept={fmt.accept} onChange={onFile} style={{ display: "none" }} />
               <button className="btn btn-primary" onClick={() => fileRef.current?.click()} disabled={pending}>
-                <Upload size={14} /> {pending ? <><Spinner size={13} /> Import en cours…</> : fileName ? `Importer ${fileName}` : "Choisir un fichier CSV"}
+                <Upload size={14} /> {pending ? <><Spinner size={13} /> Import en cours…</> : `Choisir le fichier ${fmt.label}`}
               </button>
+              <button className="btn btn-secondary" type="button" onClick={downloadTemplate}><Download size={14} /> Modèle à remplir</button>
+              {fileName && !pending && <span className="cell-muted" style={{ alignSelf: "center", fontSize: 12 }}>Dernier fichier : {fileName}</span>}
             </div>
             {error && <p className="form-error">{error}</p>}
             {notice && <p style={{ color: "var(--green)", fontSize: 12.5, fontWeight: 600 }}>{notice}</p>}

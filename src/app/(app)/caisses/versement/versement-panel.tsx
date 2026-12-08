@@ -1,0 +1,158 @@
+"use client";
+
+import { useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Flash, fieldInput } from "@/components/window";
+import { Spinner } from "@/components/spinner";
+import { amount, dateFr } from "@/lib/format";
+import type { CashTransfer } from "@/lib/cash-transfers";
+import type { CashSession } from "../data";
+import { cancelTransferAction, declareTransferAction, verifyTransferAction, type TransferResult } from "./actions";
+
+const STATUS = { pending: ["À vérifier", "amber"], verified: ["Vérifié", "green"], cancelled: ["Annulé", "gray"] } as const;
+
+export function VersementPanel(props: {
+  openSessions: CashSession[];
+  banks: { id: string; name: string; bankName: string | null }[];
+  transfers: CashTransfer[];
+  canCreate: boolean;
+  canVerify: boolean;
+}) {
+  const router = useRouter();
+  const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
+  const [destination, setDestination] = useState<"bank" | "head_office">("bank");
+  const [bankId, setBankId] = useState(props.banks[0]?.id ?? "");
+  const [amountV, setAmountV] = useState("");
+  const [slip, setSlip] = useState("");
+  const [receiving, setReceiving] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
+  const inTransit = props.transfers.filter((t) => t.status === "pending").reduce((s, t) => s + t.amount, 0);
+
+  function run(action: () => Promise<TransferResult>, message: (ref: string) => string, after?: () => void) {
+    setError(null);
+    setNotice(null);
+    startTransition(async () => {
+      const res = await action();
+      if (!res.ok) return setError(res.error ?? "Erreur.");
+      setNotice(message(res.reference ?? ""));
+      after?.();
+      router.refresh();
+    });
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    const a = Number(amountV);
+    if (!session) return setError("Aucune caisse ouverte.");
+    if (!(a > 0)) return setError("Saisissez un montant positif.");
+    if (destination === "bank" && !bankId) return setError("Aucun compte bancaire : créez-le dans Banque.");
+    run(
+      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: bankId, amount: a, slip }),
+      (ref) => `Versement ${ref} enregistré : le comptable doit confirmer la réception.`,
+      () => { setAmountV(""); setSlip(""); },
+    );
+  }
+
+  return (
+    <>
+      <Flash notice={notice} error={error} />
+      <div className={props.canCreate ? "win-split" : undefined}>
+        {props.canCreate && (
+          <form className="card win-form" onSubmit={submit}>
+            <header className="card-head"><div><h2>Nouveau versement</h2><p>Écriture : débit 585 / crédit 571.</p></div></header>
+            <div className="card-body">
+              {props.openSessions.length === 0 ? (
+                <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le versement se fait avant la clôture).</p>
+              ) : (
+                <>
+                  <div className="form-grid-2">
+                    <label className="field"><span>Caisse</span>
+                      <select style={fieldInput} value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
+                        {props.openSessions.map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                      </select>
+                    </label>
+                    <label className="field"><span>Destination *</span>
+                      <select style={fieldInput} value={destination} onChange={(e) => setDestination(e.target.value as "bank" | "head_office")}>
+                        <option value="bank">Banque (585 → 521)</option>
+                        <option value="head_office">Siège (585 → 571)</option>
+                      </select>
+                    </label>
+                    {destination === "bank" && (
+                      <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte bancaire *</span>
+                        <select style={fieldInput} value={bankId} onChange={(e) => setBankId(e.target.value)}>
+                          {props.banks.length === 0 && <option value="">Aucun compte bancaire</option>}
+                          {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <label className="field"><span>Montant (FCFA) *</span>
+                      <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
+                    </label>
+                    <label className="field"><span>N° de bordereau</span>
+                      <input style={fieldInput} value={slip} onChange={(e) => setSlip(e.target.value)} placeholder="Bordereau ou reçu" />
+                    </label>
+                  </div>
+                  {session && (
+                    <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+                      Solde de {session.register} : <b className="num">{amount(session.theoretical)} FCFA</b>{" "}
+                      <button type="button" className="link-btn" onClick={() => setAmountV(String(session.theoretical))}>Verser la totalité</button>
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+            <footer className="win-form-foot">
+              <button type="submit" className="btn btn-primary" disabled={pending || !session}>
+                {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le versement"}
+              </button>
+            </footer>
+          </form>
+        )}
+        <section className="card">
+          <header className="card-head"><div><h2>Suivi des versements</h2><p>En attente de vérification (solde 585) : <b className="num">{amount(inTransit)} FCFA</b></p></div></header>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Versement</th><th>Destination</th><th className="num">Montant</th><th>Vérification</th></tr></thead>
+              <tbody>
+                {props.transfers.map((t) => (
+                  <tr key={t.id}>
+                    <td><b className="num">{t.reference}</b><br /><small className="cell-muted">{dateFr(t.createdAt)} · {t.register} · {t.createdByName}</small></td>
+                    <td>{t.destination === "bank" ? t.bankName : "Siège"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
+                    <td className="num cell-strong">{amount(t.amount)}</td>
+                    <td>
+                      <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
+                      {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
+                      {t.status === "pending" && props.canVerify && (
+                        <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                          {t.destination === "head_office" && (
+                            <select aria-label={`Caisse du siège pour ${t.reference}`} style={{ ...fieldInput, width: 190, padding: "5px 8px" }} value={receiving[t.id] ?? ""} onChange={(e) => setReceiving((r) => ({ ...r, [t.id]: e.target.value }))}>
+                              <option value="">— Caisse du siège —</option>
+                              {props.openSessions.filter((s) => s.id !== t.sessionId).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                            </select>
+                          )}
+                          <button type="button" className="btn btn-primary btn-sm" disabled={pending}
+                            onClick={() => window.confirm(`Confirmer la réception de ${amount(t.amount)} FCFA (${t.reference}) ?`) && run(() => verifyTransferAction({ id: t.id, receivingSessionId: receiving[t.id] || undefined }), (ref) => `Versement ${ref} vérifié.`)}>
+                            Confirmer la réception
+                          </button>
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
+                            onClick={() => window.confirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
+                            Annuler
+                          </button>
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {props.transfers.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun versement.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </>
+  );
+}

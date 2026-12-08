@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { KeyRound } from "lucide-react";
@@ -39,12 +40,12 @@ export function ChangePasswordForm() {
       </p>
       <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 650, color: "var(--ink-3)" }}>
         Nouveau mot de passe
-        <input type="password" required autoComplete="new-password" minLength={8}
+        <PasswordInput required autoComplete="new-password" minLength={8}
           value={password} onChange={(e) => setPassword(e.target.value)} style={inputStyle} />
       </label>
       <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, fontWeight: 650, color: "var(--ink-3)" }}>
         Confirmation
-        <input type="password" required autoComplete="new-password" minLength={8}
+        <PasswordInput required autoComplete="new-password" minLength={8}
           value={confirm} onChange={(e) => setConfirm(e.target.value)} style={inputStyle} />
       </label>
       {error && <p role="alert" style={{ margin: 0, color: "var(--red)", fontSize: 12.5, fontWeight: 600 }}>{error}</p>}

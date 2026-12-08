@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { AgencyManager } from "./agency-manager-client";
 import { UserManager } from "./user-manager-client";
 import { DeleteCompanyButton } from "./delete-company-button";
+import { ResetAdminPasswordButton } from "./reset-admin-button";
 
 export const instant = false;
 
@@ -41,6 +42,13 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
       agencies: { select: { agencyId: true } },
     },
     orderBy: { name: "asc" },
+  });
+
+  // Compte administrateur = premier utilisateur créé à l'onboarding.
+  const adminUser = await prisma.user.findFirst({
+    where: { companyId: company.id },
+    orderBy: { createdAt: "asc" },
+    select: { name: true, email: true },
   });
 
   const roles = await prisma.role.findMany({
@@ -123,6 +131,16 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
             <div className="cell-muted">Créée le {company.createdAt.toISOString().slice(0, 10)}</div>
           </div>
         </div>
+        {adminUser && (
+          <div className="card" style={{ padding: "16px 18px" }}>
+            <div style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600 }}>Compte administrateur</div>
+            <div style={{ marginTop: 8, fontSize: 13, color: "var(--ink-2)", lineHeight: 1.7 }}>
+              <div className="cell-strong">{adminUser.name}</div>
+              <div className="cell-muted">{adminUser.email}</div>
+            </div>
+            <ResetAdminPasswordButton companyId={company.id} adminEmail={adminUser.email} />
+          </div>
+        )}
       </section>
 
       <AgencyManager companyId={company.id} agencies={agencyRows} />

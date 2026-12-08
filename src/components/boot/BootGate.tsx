@@ -9,7 +9,7 @@ const BOOTED_KEY = "azsellpro.booted";
 function alreadyBooted(pathname: string): boolean {
   if (pathname.startsWith("/dev/splash")) return true;
   try {
-    return window.sessionStorage.getItem(BOOTED_KEY) === "1";
+    return document.documentElement.dataset.booted === "1" || window.sessionStorage.getItem(BOOTED_KEY) === "1";
   } catch {
     return false;
   }
@@ -38,6 +38,9 @@ export default function BootGate({ children }: { children: ReactNode }) {
   function handleComplete() {
     try {
       window.sessionStorage.setItem(BOOTED_KEY, "1");
+      // Cookie de session : partagé avec les nouveaux onglets, effacé à la fermeture du navigateur.
+      document.cookie = "azp_booted=1; path=/; SameSite=Lax";
+      document.documentElement.dataset.booted = "1";
     } catch {
       // sessionStorage indisponible : le state local suffit pour la session.
     }
@@ -47,13 +50,18 @@ export default function BootGate({ children }: { children: ReactNode }) {
   return (
     <>
       <div
+        className="boot-content"
         aria-hidden={!complete}
         inert={!complete}
         style={{ visibility: complete ? "visible" : "hidden" }}
       >
         {children}
       </div>
-      {showSplash && <SplashScreen onComplete={handleComplete} />}
+      {showSplash && (
+        <div className="boot-splash-layer">
+          <SplashScreen onComplete={handleComplete} />
+        </div>
+      )}
     </>
   );
 }

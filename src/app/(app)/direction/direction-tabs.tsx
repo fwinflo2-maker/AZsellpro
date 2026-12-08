@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Building2, ClipboardCheck, Wallet, Scale, Boxes, BellRing, FileBarChart, Users } from "lucide-react";
+import { LayoutDashboard, Building2, ClipboardCheck, Wallet, Scale, Boxes, BellRing, FileBarChart, Users, Trophy } from "lucide-react";
 
 const TABS = [
   { href: "/direction/synthese", label: "Synthèse", icon: LayoutDashboard },
   { href: "/direction/agences", label: "Agences", icon: Building2 },
+  { href: "/direction/performance", label: "Performance équipes", icon: Trophy },
   { href: "/direction/validations", label: "Validations", icon: ClipboardCheck },
   { href: "/direction/tresorerie", label: "Trésorerie", icon: Wallet },
   { href: "/direction/creances-dettes", label: "Créances & dettes", icon: Scale },
@@ -17,7 +18,7 @@ const TABS = [
 
 export function DirectionTabs({ showTeam = false }: { showTeam?: boolean }) {
   const pathname = usePathname();
-  const tabs = showTeam ? [...TABS.slice(0, 2), { href: "/direction/equipe", label: "Équipe", icon: Users }, ...TABS.slice(2)] : TABS;
+  const tabs = showTeam ? [...TABS.slice(0, 3), { href: "/direction/equipe", label: "Équipe", icon: Users }, ...TABS.slice(3)] : TABS;
   return (
     <nav className="admin-tabs" aria-label="Direction générale">
       {tabs.map((t) => {

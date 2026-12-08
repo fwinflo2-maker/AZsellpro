@@ -94,6 +94,16 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]["key"];
 
+const TAB_HELP: Record<string, string> = {
+  balance: "Soldes débiteurs et créditeurs de tous les comptes sur l'exercice.",
+  journaux: "Écritures passées dans les journaux, avec recherche et extourne.",
+  livre: "Mouvements détaillés d'un compte avec solde progressif.",
+  lettrage: "Rapprochement des factures et règlements sur les comptes de tiers.",
+  bilan: "Actif et passif (classes 1 à 5) à la date de l'exercice.",
+  cr: "Produits, charges et résultat de l'exercice.",
+  flux: "Mouvements des comptes de trésorerie (classe 5) sur la période.",
+};
+
 const CLASS_NAMES: Record<number, string> = {
   1: "Capitaux",
   2: "Immobilisations",
@@ -102,15 +112,17 @@ const CLASS_NAMES: Record<number, string> = {
   5: "Trésorerie",
   6: "Charges",
   7: "Produits",
+  8: "Autres charges et produits (HAO, impôt)",
 };
 
 export function ComptabiliteClient(props: {
   fiscalYear: { id: string; label: string; status: string } | null;
+  fiscalYears?: { id: string; label: string }[];
   balance: BalanceRow[];
   entries: EntryRow[];
   journals: { id: string; code: string; label: string }[];
   accounts: { id: string; code: string; label: string; class: number }[];
-  livre: { account: { id: string; code: string; label: string; class: number } | null; rows: LivreRow[] } | null;
+  livre: { account: { id: string; code: string; label: string; class: number } | null; opening?: number; rows: LivreRow[] } | null;
   flux: FluxRow[];
   agencies: { code: string; name: string }[];
   agencyFilter: string;
@@ -123,9 +135,15 @@ export function ComptabiliteClient(props: {
   canReverse: boolean;
   canClose: boolean;
   canExport: boolean;
+  /** Onglet ouvert à l'arrivée (?tab=journaux, livre, balance, cr…). */
+  initialTab?: string | null;
+  /** Fenêtre dédiée à un seul état : pas de barre d'onglets. */
+  lockTab?: string;
+  /** Route de la fenêtre (pour la navigation des filtres). */
+  basePath?: string;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<TabKey>("balance");
+  const [tab, setTab] = useState<TabKey>(TABS.some((t) => t.key === props.initialTab) ? (props.initialTab as TabKey) : "balance");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showClose, setShowClose] = useState(false);
@@ -160,6 +178,10 @@ export function ComptabiliteClient(props: {
         charges += solde; // solde débiteur = charge
       } else if (r.class === 7) {
         produits += -solde; // solde créditeur = produit
+      } else if (r.class === 8) {
+        // SYSCOHADA révisé, classe 8 : HAO (81-86), participation (87),
+        // subventions d'équilibre (88), impôt sur le résultat (89).
+        if (solde > 0) charges += solde; else produits += -solde;
       }
     }
     const resultat = produits - charges;
@@ -174,6 +196,24 @@ export function ComptabiliteClient(props: {
     const decaissements = props.flux.reduce((s, f) => s + f.credit, 0);
     return { encaissements, decaissements, net: encaissements - decaissements };
   }, [props.flux]);
+
+  // Grand livre : solde d'ouverture + solde progressif (D = débiteur, C = créditeur).
+  const livreOpening = props.livre?.opening ?? 0;
+  const livre = props.livre;
+  const livreRunning = useMemo(() => {
+    const opening = livre?.opening ?? 0;
+    return (livre?.rows ?? []).reduce<Array<NonNullable<typeof livre>["rows"][number] & { running: number }>>((acc, l) => {
+      const prev = acc.length ? acc[acc.length - 1].running : opening;
+      acc.push({ ...l, running: Math.round((prev + l.debit - l.credit) * 100) / 100 });
+      return acc;
+    }, []);
+  }, [livre]);
+  const livreTotals = useMemo(() => {
+    const debit = (props.livre?.rows ?? []).reduce((s, l) => s + l.debit, 0);
+    const credit = (props.livre?.rows ?? []).reduce((s, l) => s + l.credit, 0);
+    return { debit, credit, closing: Math.round(((props.livre?.opening ?? 0) + debit - credit) * 100) / 100 };
+  }, [props.livre]);
+  const signedBalance = (n: number) => (n === 0 ? "0" : `${amount(Math.abs(n))} ${n > 0 ? "D" : "C"}`);
 
   const tierAccounts = useMemo(
     () => props.accounts.filter((a) => /^(40|41|42)/.test(a.code)),
@@ -222,7 +262,8 @@ export function ComptabiliteClient(props: {
       else p.set(k, v);
     }
     const s = p.toString();
-    router.push(s ? `?${s}` : "/comptabilite");
+    const base = props.basePath ?? "/comptabilite";
+    router.push(s ? `${base}?${s}` : base);
   }
 
   function exportCsv() {
@@ -237,10 +278,27 @@ export function ComptabiliteClient(props: {
     a.href = url;
     a.download = `balance-${props.fiscalYear?.label ?? "exercice"}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function exportPdf() {
+    // États officiels calculés côté serveur : grand livre par compte et
+    // balance générale à 6 colonnes (solde d'ouverture, totaux, visas).
+    if ((tab === "livre" && props.livre?.account) || tab === "balance") {
+      const q = new URLSearchParams();
+      q.set("type", tab === "livre" ? "grand-livre" : "balance");
+      if (tab === "livre" && props.livre?.account) q.set("compte", props.livre.account.id);
+      if (props.fiscalYear) q.set("ex", props.fiscalYear.id);
+      if (props.agencyFilter !== "ALL") q.set("agence", props.agencyFilter);
+      // Téléchargement d'un fichier servi par une route API (pas une page) :
+      // lien temporaire plutôt qu'une navigation du routeur.
+      const a = document.createElement("a");
+      a.href = `/api/rapports/comptable?${q.toString()}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      return;
+    }
     setPdfLoading(true);
     setError(null);
     try {
@@ -291,14 +349,14 @@ export function ComptabiliteClient(props: {
           subtitle: `SYSCOHADA révisé · ${scopeLabel}`,
           period: fyLabel,
           kpis: [
-            { label: "Produits (cl. 7)", value: fcfa(Math.round(aggregates.produits)) },
-            { label: "Charges (cl. 6)", value: fcfa(Math.round(aggregates.charges)) },
+            { label: "Produits (cl. 7 et 8)", value: fcfa(Math.round(aggregates.produits)) },
+            { label: "Charges (cl. 6 et 8)", value: fcfa(Math.round(aggregates.charges)) },
             { label: "Résultat net", value: fcfa(Math.round(aggregates.resultat)) },
           ],
           headers: ["Rubrique", "Montant (FCFA)"],
           rows: [
-            ["Total Produits (Classe 7)", amount(Math.round(aggregates.produits))],
-            ["Total Charges (Classe 6)", amount(Math.round(aggregates.charges))],
+            ["Total Produits (classe 7 et produits HAO de la classe 8)", amount(Math.round(aggregates.produits))],
+            ["Total Charges (classe 6, charges HAO, participation et impôt de la classe 8)", amount(Math.round(aggregates.charges))],
             ["Résultat net de l'exercice (131/139)", amount(Math.round(aggregates.resultat))],
           ],
         };
@@ -355,7 +413,7 @@ export function ComptabiliteClient(props: {
       a.href = url;
       a.download = `${String(payload.key)}-${new Date().toISOString().slice(0, 10)}.pdf`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erreur PDF.");
     } finally {
@@ -453,18 +511,28 @@ export function ComptabiliteClient(props: {
       {/* ─── En-tête ─────────────────────────────────────────── */}
       <header className="page-head">
         <div>
-          <span className="eyebrow">SYSCOHADA révisé</span>
+          <span className="eyebrow">Comptabilité · SYSCOHADA révisé</span>
           <h1 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            Comptabilité
+            {props.lockTab ? TABS.find((t) => t.key === props.lockTab)?.label ?? "Comptabilité" : "Comptabilité"}
             {props.fiscalYear && (
               <span className={`pill ${yearOpen ? "green" : "gray"}`}><i />
                 Exercice {props.fiscalYear.label} — {yearOpen ? "Ouvert" : "Clôturé"}
               </span>
             )}
           </h1>
-          <p>Journaux, grand livre, balance, bilan, compte de résultat et flux de trésorerie.</p>
+          <p>{props.lockTab ? TAB_HELP[props.lockTab] ?? "" : "Journaux, grand livre, balance, bilan, compte de résultat et flux de trésorerie."}</p>
         </div>
         <div className="head-actions">
+          {props.fiscalYears && props.fiscalYears.length > 1 && (
+            <select
+              aria-label="Exercice comptable"
+              value={props.fiscalYear?.id ?? ""}
+              onChange={(e) => nav({ exercice: e.target.value, compte: null })}
+              style={{ padding: "8px 10px", borderRadius: 8, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 12.5 }}
+            >
+              {props.fiscalYears.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+            </select>
+          )}
           <select
             aria-label="Filtre analytique par agence"
             value={props.agencyFilter}
@@ -497,10 +565,10 @@ export function ComptabiliteClient(props: {
       {error && <p className="form-error">{error}</p>}
       {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
 
-      <ComptaNav current="ecritures" />
+      {!props.lockTab && <ComptaNav current="ecritures" />}
 
-      {/* ─── Onglets ─────────────────────────────────────────── */}
-      <nav className="seg" aria-label="États comptables">
+      {/* ─── Onglets (absents dans une fenêtre dédiée) ───────── */}
+      {!props.lockTab && <nav className="seg" aria-label="États comptables">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -511,7 +579,7 @@ export function ComptabiliteClient(props: {
             {t.label}
           </button>
         ))}
-      </nav>
+      </nav>}
 
       {/* ═══ Balance générale ═══ */}
       {tab === "balance" && (
@@ -650,10 +718,15 @@ export function ComptabiliteClient(props: {
             <div className="table-wrap" style={{ maxHeight: 480, overflowY: "auto" }}>
               <table className="tbl">
                 <thead>
-                  <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th></tr>
+                  <tr><th>Date</th><th>Journal</th><th>Pièce</th><th>Libellé</th><th className="num">Débit</th><th className="num">Crédit</th><th className="num">Solde</th></tr>
                 </thead>
                 <tbody>
-                  {props.livre.rows.map((l) => (
+                  <tr style={{ background: "var(--accent-soft, #eef2ff)" }}>
+                    <td colSpan={4} className="cell-strong" style={{ fontSize: 12 }}>Solde d&apos;ouverture (report à nouveau)</td>
+                    <td className="num" /><td className="num" />
+                    <td className="num cell-strong">{signedBalance(livreOpening)}</td>
+                  </tr>
+                  {livreRunning.map((l) => (
                     <tr key={l.id}>
                       <td className="cell-muted" style={{ whiteSpace: "nowrap" }}>{l.date}</td>
                       <td><span className="pill gray"><i />{l.journal}</span></td>
@@ -661,11 +734,18 @@ export function ComptabiliteClient(props: {
                       <td className="cell-strong" style={{ fontSize: 12 }}>{l.label}</td>
                       <td className="num">{l.debit ? amount(l.debit) : ""}</td>
                       <td className="num">{l.credit ? amount(l.credit) : ""}</td>
+                      <td className="num">{signedBalance(l.running)}</td>
                     </tr>
                   ))}
                   {props.livre.rows.length === 0 && (
-                    <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture sur ce compte.</td></tr>
+                    <tr><td colSpan={7} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune écriture sur ce compte pour l&apos;exercice.</td></tr>
                   )}
+                  <tr style={{ fontWeight: 700, borderTop: "2px solid var(--line)" }}>
+                    <td colSpan={4}>Totaux de l&apos;exercice · solde de clôture</td>
+                    <td className="num">{amount(livreTotals.debit)}</td>
+                    <td className="num">{amount(livreTotals.credit)}</td>
+                    <td className="num">{signedBalance(livreTotals.closing)}</td>
+                  </tr>
                 </tbody>
               </table>
             </div>
@@ -887,10 +967,10 @@ export function ComptabiliteClient(props: {
       {tab === "cr" && (
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 20, alignItems: "start" }}>
           <section className="card">
-            <header className="card-head"><div><h2>Produits</h2><p>Classe 7</p></div></header>
+            <header className="card-head"><div><h2>Produits</h2><p>Classe 7 et produits HAO (classe 8)</p></div></header>
             <div className="card-body">
               <b className="num" style={{ fontSize: 24, color: "var(--green)", display: "block" }}>{fcfa(Math.round(aggregates.produits))}</b>
-              {props.balance.filter((r) => r.class === 7 && r.balance !== 0).slice(0, 8).map((r) => (
+              {props.balance.filter((r) => (r.class === 7 || (r.class === 8 && r.balance < 0)) && r.balance !== 0).slice(0, 10).map((r) => (
                 <div key={r.code} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "5px 0", borderBottom: "1px solid var(--line-2)" }}>
                   <span className="cell-muted">{r.code} — {r.label}</span>
                   <b className="num">{amount(Math.round(-r.balance))}</b>
@@ -899,10 +979,10 @@ export function ComptabiliteClient(props: {
             </div>
           </section>
           <section className="card">
-            <header className="card-head"><div><h2>Charges</h2><p>Classe 6</p></div></header>
+            <header className="card-head"><div><h2>Charges</h2><p>Classe 6, charges HAO et impôt (classe 8)</p></div></header>
             <div className="card-body">
               <b className="num" style={{ fontSize: 24, color: "var(--red, #e5484d)", display: "block" }}>{fcfa(Math.round(aggregates.charges))}</b>
-              {props.balance.filter((r) => r.class === 6 && r.balance !== 0).slice(0, 8).map((r) => (
+              {props.balance.filter((r) => (r.class === 6 || (r.class === 8 && r.balance > 0)) && r.balance !== 0).slice(0, 10).map((r) => (
                 <div key={r.code} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, padding: "5px 0", borderBottom: "1px solid var(--line-2)" }}>
                   <span className="cell-muted">{r.code} — {r.label}</span>
                   <b className="num">{amount(Math.round(r.balance))}</b>

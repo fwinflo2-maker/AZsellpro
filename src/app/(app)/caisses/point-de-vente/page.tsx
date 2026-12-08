@@ -39,8 +39,15 @@ export default async function PointDeVentePage() {
     ? await prisma.user.findUnique({ where: { id: session.openedById }, select: { name: true } })
     : null;
 
+  const { listSalesReps } = await import("@/lib/sales-reps");
+  const salesReps = await listSalesReps(ctx.companyId!, { activeOnly: true, agencyIds: [agencyId] });
+  const { listCounterBuyers } = await import("@/lib/counter-buyers");
+  const counterBuyers = await listCounterBuyers(ctx.companyId!);
+
   return (
     <PosScreen
+      salesReps={salesReps.map((r) => ({ id: r.id, name: r.name }))}
+      counterBuyers={counterBuyers.map((b) => ({ id: b.id, name: b.name, phone: b.phone }))}
       catalog={catalog}
       company={{
         name: company?.name ?? "AZsellpro+",

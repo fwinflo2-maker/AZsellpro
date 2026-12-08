@@ -7,6 +7,7 @@ import { getSessionContext } from "@/lib/session";
 import { logAudit } from "@/lib/audit";
 import { revokeAllUserSessions } from "@/lib/security";
 import { AGENCY_DIRECTOR_ROLES } from "@/lib/direction";
+import { ensureJobProfiles, isAgencyStaffRole } from "@/lib/job-profiles";
 
 async function directorAgency() {
   const ctx = await getSessionContext();
@@ -17,7 +18,7 @@ async function directorAgency() {
   return agency ? { ctx, agency } : null;
 }
 
-export async function createAgencyUserAction(input: { name: string; email: string; password: string }) {
+export async function createAgencyUserAction(input: { name: string; email: string; password: string; roleId?: string }) {
   const authorized = await directorAgency();
   if (!authorized) return { ok: false, error: "Accès réservé au directeur de l’agence active." };
   const { ctx, agency } = authorized;
@@ -26,11 +27,13 @@ export async function createAgencyUserAction(input: { name: string; email: strin
   if (!name || !/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Nom et adresse email valides obligatoires." };
   if (input.password.length < 12) return { ok: false, error: "Le mot de passe initial doit contenir au moins 12 caractères." };
   try {
-    const role = await prisma.role.findFirst({
-      where: { companyId: ctx.companyId!, name: "Utilisateur d’agence", scope: "AGENCY" },
-      select: { id: true },
-    });
-    if (!role) return { ok: false, error: "Profil Utilisateur d’agence introuvable. Réenregistrez les profils de l’entreprise." };
+    await ensureJobProfiles(ctx.companyId!);
+    const role = input.roleId
+      ? await prisma.role.findFirst({ where: { id: input.roleId, companyId: ctx.companyId! }, select: { id: true, name: true, scope: true } })
+      : null;
+    if (!role || !isAgencyStaffRole(role.name, role.scope)) {
+      return { ok: false, error: "Choisissez un métier d’agence (caissier, commercial, gestionnaire de stock…)." };
+    }
     const user = await prisma.user.create({
       data: {
         companyId: ctx.companyId!, roleId: role.id, name, email,
@@ -40,7 +43,7 @@ export async function createAgencyUserAction(input: { name: string; email: strin
       },
       select: { id: true },
     });
-    await logAudit({ companyId: ctx.companyId!, agencyId: agency.id, userId: ctx.dbUser!.id, action: "create", entity: "user", entityId: user.id, detail: `Compte agence créé pour ${email}` });
+    await logAudit({ companyId: ctx.companyId!, agencyId: agency.id, userId: ctx.dbUser!.id, action: "create", entity: "user", entityId: user.id, detail: `Compte agence créé pour ${email} (${role.name})` });
     revalidatePath("/direction/equipe");
     return { ok: true };
   } catch (error) {
@@ -57,7 +60,7 @@ export async function toggleAgencyUserAction(userId: string, activate: boolean) 
     where: { id: userId, companyId: ctx.companyId!, agencies: { some: { agencyId: agency.id } } },
     include: { role: { select: { name: true, scope: true } } },
   });
-  if (!target || target.role.scope !== "AGENCY" || !["Utilisateur d’agence", "Utilisateur d'agence"].includes(target.role.name)) {
+  if (!target || !isAgencyStaffRole(target.role.name, target.role.scope)) {
     return { ok: false, error: "Ce compte ne peut pas être géré depuis cette agence." };
   }
   await prisma.user.update({ where: { id: target.id }, data: { isActive: activate } });

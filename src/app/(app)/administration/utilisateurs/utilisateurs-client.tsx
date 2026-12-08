@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useMemo, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Download, KeyRound, Plus, Power, Search, ShieldCheck, UserCog, X } from "lucide-react";
@@ -365,7 +366,7 @@ export function UtilisateursClient(props: {
                   <input style={inputStyle} value={draft.name} disabled={!props.canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 </label>
                 <label className="field"><span>Email</span>
-                  <input style={inputStyle} type="email" value={draft.email} disabled={!props.canEdit} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
+                  <input style={inputStyle} type="text" autoCapitalize="none" value={draft.email} disabled={!props.canEdit} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
                 </label>
                 <label className="field"><span>Profil</span>
                   <select style={inputStyle} value={draft.roleId} disabled={!props.canEdit}
@@ -444,7 +445,7 @@ export function UtilisateursClient(props: {
               <div className="field">
                 <span style={{ fontSize: 11.5, fontWeight: 650, color: "var(--ink-3)" }}>Réinitialiser le mot de passe</span>
                 <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-                  <input style={inputStyle} type="password" autoComplete="new-password" placeholder="Nouveau mot de passe (8 min.)"
+                  <PasswordInput style={inputStyle} autoComplete="new-password" placeholder="Nouveau mot de passe (8 min.)"
                     value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
                   <button className="btn btn-secondary btn-sm" onClick={submitReset}
                     disabled={pending || newPassword.length < 8 || !props.canEdit}>
@@ -484,7 +485,7 @@ export function UtilisateursClient(props: {
                   <input style={inputStyle} value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} />
                 </label>
                 <label className="field"><span>Email</span>
-                  <input style={inputStyle} type="email" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
+                  <input style={inputStyle} type="text" autoCapitalize="none" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
                 </label>
                 <label className="field"><span>Profil de droits</span>
                   <select style={inputStyle} value={createForm.roleId} onChange={(e) => setCreateForm({ ...createForm, roleId: e.target.value })}>
@@ -492,7 +493,7 @@ export function UtilisateursClient(props: {
                   </select>
                 </label>
                 <label className="field"><span>Mot de passe</span>
-                  <input style={inputStyle} type="password" autoComplete="new-password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder="8 caractères min." />
+                  <PasswordInput style={inputStyle} autoComplete="new-password" value={createForm.password} onChange={(e) => setCreateForm({ ...createForm, password: e.target.value })} placeholder="8 caractères min." />
                 </label>
               </div>
               <div className="field" style={{ marginBottom: 0 }}>

@@ -1,0 +1,40 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/session";
+import { cancelCashTransfer, declareCashTransfer, verifyCashTransfer, type TransferScope } from "@/lib/cash-transfers";
+import { canVerifyTransfers } from "./rights";
+
+export interface TransferResult { ok: boolean; error?: string; reference?: string }
+
+async function run(
+  allowed: (ctx: SessionContext) => boolean,
+  work: (scope: TransferScope) => Promise<{ reference: string }>,
+): Promise<TransferResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "view") || !allowed(ctx)) return { ok: false, error: "Permission refusée." };
+  try {
+    const { reference } = await work({
+      companyId: ctx.companyId!, agencyIds: scopeAgencyIds(ctx),
+      userId: ctx.dbUser?.id ?? null, userName: ctx.dbUser?.name ?? "—",
+    });
+    revalidatePath("/caisses", "layout");
+    revalidatePath("/banque", "layout");
+    return { ok: true, reference };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function declareTransferAction(input: { sessionId: string; destination: "bank" | "head_office"; bankAccountId?: string; amount: number; slip?: string }) {
+  return run((ctx) => ctx.can("cash", "create"), (s) => declareCashTransfer(s, input));
+}
+
+export async function verifyTransferAction(input: { id: string; receivingSessionId?: string }) {
+  return run(canVerifyTransfers, (s) => verifyCashTransfer(s, input));
+}
+
+export async function cancelTransferAction(id: string) {
+  return run(canVerifyTransfers, (s) => cancelCashTransfer(s, id));
+}

@@ -1,7 +1,7 @@
 import { DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
-  createSalesDocument, validateSalesDocument, registerCustomerPayment,
+  createSalesDocument, validateSalesDocument, registerCustomerPayment, ensureCounterCustomer,
   type SalesContext, type SalesLineInput,
 } from "@/lib/sales";
 
@@ -10,25 +10,6 @@ import {
  * opération — facture validée (stock OUT + écriture VE), paiement immédiat
  * (écriture 571/521/511 + 411) et mouvement de caisse si espèces.
  */
-
-const WALKIN_CODE = "COMPT-OIR";
-
-async function resolveWalkInCustomer(companyId: string) {
-  const existing = await prisma.customer.findFirst({
-    where: { companyId, code: WALKIN_CODE },
-  });
-  if (existing) return existing;
-  return prisma.customer.create({
-    data: {
-      companyId,
-      code: WALKIN_CODE,
-      name: "Client comptoir",
-      type: "CUSTOMER",
-      creditLimit: 0, // vente au comptant : pas de crédit
-      paymentTermsDays: 0,
-    },
-  });
-}
 
 export interface PosPaymentInput {
   method: "cash" | "bank" | "mobile_money" | "check";
@@ -51,7 +32,7 @@ export async function posCheckout(
   },
 ) {
   if (!input.lines.length) throw new Error("Le ticket est vide.");
-  const customerId = input.customerId ?? (await resolveWalkInCustomer(ctx.companyId)).id;
+  const customerId = input.customerId ?? (await ensureCounterCustomer(ctx.companyId)).id;
 
   const doc = await createSalesDocument(ctx, {
     type: DocType.INVOICE,
@@ -59,7 +40,7 @@ export async function posCheckout(
     discount: input.discount,
     lines: input.lines,
   });
-  await validateSalesDocument(ctx, doc.id);
+  await validateSalesDocument(ctx, doc.id, { settleCounter: false });
 
   const total = Number(doc.total);
   const payments: PosPaymentInput[] =
@@ -93,13 +74,17 @@ export async function posCheckout(
 
 /** Catalogue POS : articles actifs avec stock disponible dans l'agence. */
 export async function posCatalog(companyId: string, agencyId: string) {
+  const rates = new Map(
+    (await prisma.taxRate.findMany({ where: { companyId, isActive: true }, select: { id: true, rate: true } }))
+      .map((r) => [r.id, Number(r.rate)]),
+  );
   const levels = await prisma.stockLevel.findMany({
     where: { agencyId },
     include: {
       item: {
         select: {
           id: true, sku: true, name: true, barcode: true, salePrice: true,
-          purchasePrice: true, minStock: true, category: { select: { name: true } },
+          purchasePrice: true, minStock: true, taxRateId: true, category: { select: { name: true } },
         },
       },
     },
@@ -114,6 +99,7 @@ export async function posCatalog(companyId: string, agencyId: string) {
       category: l.item.category?.name ?? "Sans catégorie",
       price: Number(l.item.salePrice),
       stock: Number(l.quantity),
+      taxRate: l.item.taxRateId ? rates.get(l.item.taxRateId) ?? null : null,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }

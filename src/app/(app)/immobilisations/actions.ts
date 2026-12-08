@@ -18,6 +18,7 @@ export async function createAssetAction(input: {
   usefulLifeMonths: number;
   residualValue?: number;
   agencyId?: string | null;
+  funding?: string | null;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -43,7 +44,7 @@ export async function runDepreciationAction(assetId?: string): Promise<ActionRes
   try {
     await runMonthlyDepreciation({ companyId: ctx.companyId!, userId: ctx.dbUser?.id ?? null }, assetId);
     revalidatePath("/immobilisations");
-    revalidatePath("/comptabilite");
+    revalidatePath("/comptabilite", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

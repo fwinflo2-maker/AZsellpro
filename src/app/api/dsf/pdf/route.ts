@@ -1,3 +1,4 @@
+import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -84,11 +85,5 @@ export async function GET(request: Request) {
   });
 
   const safeLabel = year.label.replace(/[^\w-]+/g, "-");
-  return new NextResponse(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="liasse-dsf-${safeLabel}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(buffer, `${inline ? "inline" : "attachment"}; filename="liasse-dsf-${safeLabel}.pdf"`);
 }

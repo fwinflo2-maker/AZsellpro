@@ -1,5 +1,6 @@
 "use client";
 
+import { UserAvatar } from "@/components/user-avatar";
 import { useMemo, useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, Download, KeyRound, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
 import { deleteUserAction, toggleUserAction } from "../actions";
@@ -145,8 +146,13 @@ export function UsersTable({
               <tr key={u.id} onClick={() => onOpen(u)} style={{ cursor: "pointer", opacity: u.isActive ? 1 : 0.55 }}>
 
                 <td>
-                  <div className="cell-strong">{u.name}</div>
-                  <div className="cell-muted" style={{ fontSize: 11 }}>{u.email}</div>
+                  <div style={{ display: "flex", gap: 9, alignItems: "center" }}>
+                    <UserAvatar name={u.name} src={u.avatar} size={30} />
+                    <div>
+                      <div className="cell-strong">{u.name}</div>
+                      <div className="cell-muted" style={{ fontSize: 11 }}>{u.email}</div>
+                    </div>
+                  </div>
                 </td>
                 <td>
                   <span className="pill blue"><i />{u.roleName}</span>

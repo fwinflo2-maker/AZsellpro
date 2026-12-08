@@ -1,3 +1,4 @@
+import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { NextResponse } from "next/server";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { getPrintDocument } from "@/lib/documents";
@@ -28,11 +29,5 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   const inline = url.searchParams.get("inline") === "1";
   const safeRef = data.doc.reference.replace(/[^\w-]+/g, "-");
 
-  return new NextResponse(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(buffer, `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`);
 }

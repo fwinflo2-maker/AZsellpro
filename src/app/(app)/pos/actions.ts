@@ -21,6 +21,11 @@ export async function posCheckoutAction(input: {
   payments?: { method: "cash" | "bank" | "mobile_money" | "check"; amount: number }[];
   receivedAmount?: number;
   discount?: number;
+  /** Vendeuse qui a amené le client comptoir. */
+  salesRepId?: string;
+  /** Nom (et téléphone) de l'acheteur au comptoir. */
+  buyerName?: string;
+  buyerPhone?: string;
 }): Promise<PosResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -30,10 +35,20 @@ export async function posCheckoutAction(input: {
   if (!agencyId) return { ok: false, error: "Aucune agence dans votre périmètre." };
 
   try {
+    if (!(input.buyerName ?? "").trim()) return { ok: false, error: "Indiquez le nom de l'acheteur." };
+    const { requiresRepForCounter, assignDocumentRep } = await import("@/lib/sales-reps");
+    if (!input.salesRepId && (await requiresRepForCounter(ctx.companyId!, agencyId))) {
+      return { ok: false, error: "Choisissez la vendeuse qui a amené ce client." };
+    }
     const res = await posCheckout(
       { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null, remiseLimitPct: ctx.specialLimit("REMISE_MAX") },
       { lines: input.lines, method: input.method, payments: input.payments, receivedAmount: input.receivedAmount, discount: input.discount },
     );
+    if (input.salesRepId && res.documentId) await assignDocumentRep(ctx.companyId!, res.documentId, input.salesRepId);
+    if (res.documentId) {
+      const { attachCounterBuyer } = await import("@/lib/counter-buyers");
+      await attachCounterBuyer(ctx.companyId!, res.documentId, { name: input.buyerName, phone: input.buyerPhone, agencyId });
+    }
     revalidatePath("/pos");
     revalidatePath("/ventes");
     revalidatePath("/caisses");

@@ -13,50 +13,58 @@ datasource db {
 // ─── 3.1 Administration générale ────────────────────────────────────────────
 
 model Company {
-  id          String   @id @default(cuid())
-  name        String
-  legalForm   String?  @map("legal_form")
-  taxId       String?  @map("tax_id")
-  /** RCCM / registre de commerce (identifiant légal secondaire). */
-  rccm        String?
-  /** Capital social en FCFA. */
-  shareCapital Decimal? @map("share_capital") @db.Decimal(18, 2)
-  address     String?
-  phone       String?
-  email       String?
-  /** URL ou data-URI du logo (Factures, ticket, en-têtes). */
-  logoUrl     String?  @map("logo_url") @db.Text
-  currency    String   @default("XAF")
-  country     String   @default("CG")
-  isActive    Boolean  @default(true) @map("is_active")
-  /** PENDING jusqu’à la validation du superadmin ; APPROVED pour les espaces validés/existants. */
-  onboardingStatus String @default("APPROVED") @map("onboarding_status")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id               String   @id @default(cuid())
+  name             String
+  legalForm        String?  @map("legal_form")
+  taxId            String?  @map("tax_id")
+  /**
+   * RCCM / registre de commerce (identifiant légal secondaire).
+   */
+  rccm             String?
+  /**
+   * Capital social en FCFA.
+   */
+  shareCapital     Decimal? @map("share_capital") @db.Decimal(18, 2)
+  address          String?
+  phone            String?
+  email            String?
+  /**
+   * URL ou data-URI du logo (Factures, ticket, en-têtes).
+   */
+  logoUrl          String?  @map("logo_url") @db.Text
+  currency         String   @default("XAF")
+  country          String   @default("CG")
+  isActive         Boolean  @default(true) @map("is_active")
+  /**
+   * PENDING jusqu’à la validation du superadmin ; APPROVED pour les espaces validés/existants.
+   */
+  onboardingStatus String   @default("APPROVED") @map("onboarding_status")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
 
-  agencies    Agency[]
-  users       User[]
-  fiscalYears FiscalYear[]
-  accounts    Account[]
-  journals    Journal[]
-  currencies  Currency[]
-  documentTemplates DocumentTemplate[]
-  backupRuns   BackupRun[]
-  dataImports  DataImport[]
-  settings     CompanySetting[]
-  dsfTemplates DsfTemplate[]
-  dsfMappingRules DsfMappingRule[]
-  dsfNotes     DsfNote[]
-  dsfStatements DsfStatement[]
-  dsfValidations DsfValidation[]
-  revisionRuns RevisionRun[]
-  revisionFindings RevisionFinding[]
+  agencies               Agency[]
+  users                  User[]
+  fiscalYears            FiscalYear[]
+  accounts               Account[]
+  journals               Journal[]
+  currencies             Currency[]
+  documentTemplates      DocumentTemplate[]
+  backupRuns             BackupRun[]
+  dataImports            DataImport[]
+  settings               CompanySetting[]
+  dsfTemplates           DsfTemplate[]
+  dsfMappingRules        DsfMappingRule[]
+  dsfNotes               DsfNote[]
+  dsfStatements          DsfStatement[]
+  dsfValidations         DsfValidation[]
+  revisionRuns           RevisionRun[]
+  revisionFindings       RevisionFinding[]
   entryValidationBatches EntryValidationBatch[]
-  budgetLines BudgetLine[]
-  periodCloses PeriodClose[]
-  devices      Device[]
-  syncOperations SyncOperation[]
-  numberRanges NumberRange[]
+  budgetLines            BudgetLine[]
+  periodCloses           PeriodClose[]
+  devices                Device[]
+  syncOperations         SyncOperation[]
+  numberRanges           NumberRange[]
 
   @@map("companies")
 }
@@ -75,26 +83,32 @@ model Agency {
   type      AgencyType @default(AGENCE)
   address   String?
   phone     String?
-  /** Rattachement hiérarchique (agence mère / siège). */
+  /**
+   * Rattachement hiérarchique (agence mère / siège).
+   */
   parentId  String?    @map("parent_id")
-  /** Responsable du site (utilisateur). */
+  /**
+   * Responsable du site (utilisateur).
+   */
   managerId String?    @map("manager_id")
-  /** Modules activés pour cette agence (clés nav : ventes, achats, stocks…). Null = tous. */
+  /**
+   * Modules activés pour cette agence (clés nav : ventes, achats, stocks…). Null = tous.
+   */
   modules   Json?
   isActive  Boolean    @default(true) @map("is_active")
   createdAt DateTime   @default(now()) @map("created_at")
 
-  company       Company         @relation(fields: [companyId], references: [id])
-  parent        Agency?         @relation("AgencyTree", fields: [parentId], references: [id])
-  children      Agency[]        @relation("AgencyTree")
-  manager       User?           @relation("AgencyManager", fields: [managerId], references: [id])
-  stockLevels   StockLevel[]
-  cashRegisters CashRegister[]
-  bankAccounts  BankAccount[]
-  userAgencies  UserAgency[]
-  documents     SalesDocument[]
-  stockTransfersFrom StockTransfer[] @relation("TransferSource")
-  stockTransfersTo   StockTransfer[] @relation("TransferTarget")
+  company            Company          @relation(fields: [companyId], references: [id])
+  parent             Agency?          @relation("AgencyTree", fields: [parentId], references: [id])
+  children           Agency[]         @relation("AgencyTree")
+  manager            User?            @relation("AgencyManager", fields: [managerId], references: [id])
+  stockLevels        StockLevel[]
+  cashRegisters      CashRegister[]
+  bankAccounts       BankAccount[]
+  userAgencies       UserAgency[]
+  documents          SalesDocument[]
+  stockTransfersFrom StockTransfer[]  @relation("TransferSource")
+  stockTransfersTo   StockTransfer[]  @relation("TransferTarget")
   inventories        StockInventory[]
   budgetLines        BudgetLine[]
   devices            Device[]
@@ -105,19 +119,19 @@ model Agency {
 }
 
 model FiscalYear {
-  id        String    @id @default(cuid())
-  companyId String    @map("company_id")
+  id        String   @id @default(cuid())
+  companyId String   @map("company_id")
   label     String
-  startDate DateTime  @map("start_date") @db.Date
-  endDate   DateTime  @map("end_date") @db.Date
-  status    String    @default("OPEN") // OPEN | CLOSING | CLOSED
-  createdAt DateTime  @default(now()) @map("created_at")
+  startDate DateTime @map("start_date") @db.Date
+  endDate   DateTime @map("end_date") @db.Date
+  status    String   @default("OPEN") // OPEN | CLOSING | CLOSED
+  createdAt DateTime @default(now()) @map("created_at")
 
-  company Company          @relation(fields: [companyId], references: [id])
-  entries JournalEntry[]
+  company       Company        @relation(fields: [companyId], references: [id])
+  entries       JournalEntry[]
   dsfStatements DsfStatement[]
-  dsfNotes   DsfNote[]
-  budgetLines BudgetLine[]
+  dsfNotes      DsfNote[]
+  budgetLines   BudgetLine[]
 
   @@map("fiscal_years")
 }
@@ -125,18 +139,20 @@ model FiscalYear {
 // ─── Utilisateurs, rôles, droits ────────────────────────────────────────────
 
 model Role {
-  id          String           @id @default(cuid())
-  companyId   String?          @map("company_id")
-  name        String
-  description String?
-  scope       Scope            @default(AGENCY) // COMPANY = vision consolidée, AGENCY = restreint à ses agences
-  isSystem    Boolean          @default(false) @map("is_system")
-  /** 2FA obligatoire pour tous les utilisateurs de ce profil (PROMPT D §1). */
-  requiresTwoFactor Boolean   @default(false) @map("requires_two_factor")
-  permissions RolePermission[]
-  specialRights SpecialRight[]
-  users       User[]
-  agencyAssignments UserAgency[] @relation("AgencyAssignment")
+  id                String           @id @default(cuid())
+  companyId         String?          @map("company_id")
+  name              String
+  description       String?
+  scope             Scope            @default(AGENCY) // COMPANY = vision consolidée, AGENCY = restreint à ses agences
+  isSystem          Boolean          @default(false) @map("is_system")
+  /**
+   * 2FA obligatoire pour tous les utilisateurs de ce profil (PROMPT D §1).
+   */
+  requiresTwoFactor Boolean          @default(false) @map("requires_two_factor")
+  permissions       RolePermission[]
+  specialRights     SpecialRight[]
+  users             User[]
+  agencyAssignments UserAgency[]     @relation("AgencyAssignment")
 
   @@map("roles")
 }
@@ -160,41 +176,53 @@ model RolePermission {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  companyId    String   @map("company_id")
-  roleId       String   @map("role_id")
-  name         String
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  phone        String?
-  isActive     Boolean  @default(true) @map("is_active")
-  /** Forcer le changement de mot de passe à la prochaine connexion. */
-  mustChangePassword Boolean @default(false) @map("must_change_password")
-  lastLoginAt  DateTime? @map("last_login_at")
+  id                 String    @id @default(cuid())
+  companyId          String    @map("company_id")
+  roleId             String    @map("role_id")
+  name               String
+  email              String    @unique
+  passwordHash       String    @map("password_hash")
+  phone              String?
+  isActive           Boolean   @default(true) @map("is_active")
+  /**
+   * Forcer le changement de mot de passe à la prochaine connexion.
+   */
+  mustChangePassword Boolean   @default(false) @map("must_change_password")
+  lastLoginAt        DateTime? @map("last_login_at")
   // ─── Sécurité avancée (PROMPT D) ──────────────────────────────────────────
-  /** Secret TOTP (base32) — null tant que la 2FA n'est pas activée. */
-  totpSecret   String?  @map("totp_secret")
-  totpEnabled  Boolean  @default(false) @map("totp_enabled")
-  /** Empreintes SHA-256 des codes de secours (affichés une seule fois). */
-  backupCodes  Json?    @map("backup_codes")
-  /** Date du dernier changement de mot de passe (politique de durée de vie). */
-  passwordChangedAt DateTime? @map("password_changed_at")
-  /** Restrictions de connexion optionnelles : "HH:MM" et "HH:MM" (null = sans borne). */
-  allowedHoursStart String? @map("allowed_hours_start")
-  allowedHoursEnd   String? @map("allowed_hours_end")
-  /** Adresses IP autorisées (liste vide/null = toutes). */
-  allowedIps  Json?    @map("allowed_ips")
-  createdAt    DateTime @default(now()) @map("created_at")
+  /**
+   * /** Secret TOTP (base32) — null tant que la 2FA n'est pas activée.
+   */
+  totpSecret         String?   @map("totp_secret")
+  totpEnabled        Boolean   @default(false) @map("totp_enabled")
+  /**
+   * Empreintes SHA-256 des codes de secours (affichés une seule fois).
+   */
+  backupCodes        Json?     @map("backup_codes")
+  /**
+   * Date du dernier changement de mot de passe (politique de durée de vie).
+   */
+  passwordChangedAt  DateTime? @map("password_changed_at")
+  /**
+   * Restrictions de connexion optionnelles : "HH:MM" et "HH:MM" (null = sans borne).
+   */
+  allowedHoursStart  String?   @map("allowed_hours_start")
+  allowedHoursEnd    String?   @map("allowed_hours_end")
+  /**
+   * Adresses IP autorisées (liste vide/null = toutes).
+   */
+  allowedIps         Json?     @map("allowed_ips")
+  createdAt          DateTime  @default(now()) @map("created_at")
 
-  company     Company      @relation(fields: [companyId], references: [id])
-  role        Role         @relation(fields: [roleId], references: [id])
-  agencies    UserAgency[]
-  overrides   UserPermissionOverride[]
+  company               Company                  @relation(fields: [companyId], references: [id])
+  role                  Role                     @relation(fields: [roleId], references: [id])
+  agencies              UserAgency[]
+  overrides             UserPermissionOverride[]
   specialRightOverrides SpecialRightOverride[]
-  sessions    UserSession[]
-  passwordHistory PasswordHistory[]
-  createdDocs SalesDocument[] @relation("DocumentCreator")
-  managedAgencies Agency[]   @relation("AgencyManager")
+  sessions              UserSession[]
+  passwordHistory       PasswordHistory[]
+  createdDocs           SalesDocument[]          @relation("DocumentCreator")
+  managedAgencies       Agency[]                 @relation("AgencyManager")
 
   @@map("users")
 }
@@ -203,7 +231,9 @@ model UserAgency {
   id       String  @id @default(cuid())
   userId   String  @map("user_id")
   agencyId String  @map("agency_id")
-  /** Profil spécifique à cette agence — null = profil principal du compte (User.roleId). */
+  /**
+   * Profil spécifique à cette agence — null = profil principal du compte (User.roleId).
+   */
   roleId   String? @map("role_id")
 
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -284,7 +314,9 @@ model AuditLog {
   entity    String
   entityId  String?  @map("entity_id")
   detail    String?  @db.Text
-  /** Chaînage anti-altération (PROMPT D §5) : SHA-256 de l'entrée précédente. */
+  /**
+   * Chaînage anti-altération (PROMPT D §5) : SHA-256 de l'entrée précédente.
+   */
   prevHash  String?  @map("prev_hash")
   hash      String?
   ip        String?
@@ -295,7 +327,9 @@ model AuditLog {
   @@map("audit_logs")
 }
 
-/** Session utilisateur côté serveur (PROMPT D §2) — révocable, expirante. */
+/**
+ * Session utilisateur côté serveur (PROMPT D §2) — révocable, expirante.
+ */
 model UserSession {
   id         String    @id @default(cuid())
   userId     String    @map("user_id")
@@ -312,7 +346,9 @@ model UserSession {
   @@map("user_sessions")
 }
 
-/** Historique des mots de passe (politique d'interdiction de réutilisation). */
+/**
+ * Historique des mots de passe (politique d'interdiction de réutilisation).
+ */
 model PasswordHistory {
   id           String   @id @default(cuid())
   userId       String   @map("user_id")
@@ -328,49 +364,49 @@ model PasswordHistory {
 // ─── 3.2 Articles et stocks ─────────────────────────────────────────────────
 
 model ItemCategory {
-  id       String @id @default(cuid())
-  companyId String @map("company_id")
-  name     String
-  parentId String? @map("parent_id")
-  items    Item[]
+  id        String  @id @default(cuid())
+  companyId String  @map("company_id")
+  name      String
+  parentId  String? @map("parent_id")
+  items     Item[]
 
   @@map("item_categories")
 }
 
 model Unit {
-  id       String @id @default(cuid())
+  id        String @id @default(cuid())
   companyId String @map("company_id")
-  code     String
-  label    String
-  items    Item[]
+  code      String
+  label     String
+  items     Item[]
 
   @@unique([companyId, code])
   @@map("units")
 }
 
 model Item {
-  id             String   @id @default(cuid())
-  companyId      String   @map("company_id")
-  categoryId     String?  @map("category_id")
-  unitId         String?  @map("unit_id")
-  sku            String
-  barcode        String?
-  name           String
-  description    String?  @db.Text
-  type           String   @default("PRODUCT") // PRODUCT | SERVICE
-  purchasePrice  Decimal  @default(0) @map("purchase_price") @db.Decimal(18, 2)
-  salePrice      Decimal  @default(0) @map("sale_price") @db.Decimal(18, 2)
-  taxRateId      String?  @map("tax_rate_id")
-  minStock       Decimal  @default(0) @map("min_stock") @db.Decimal(18, 3)
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at")
-  updatedAt      DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  categoryId    String?  @map("category_id")
+  unitId        String?  @map("unit_id")
+  sku           String
+  barcode       String?
+  name          String
+  description   String?  @db.Text
+  type          String   @default("PRODUCT") // PRODUCT | SERVICE
+  purchasePrice Decimal  @default(0) @map("purchase_price") @db.Decimal(18, 2)
+  salePrice     Decimal  @default(0) @map("sale_price") @db.Decimal(18, 2)
+  taxRateId     String?  @map("tax_rate_id")
+  minStock      Decimal  @default(0) @map("min_stock") @db.Decimal(18, 3)
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
-  category      ItemCategory?   @relation(fields: [categoryId], references: [id])
-  unit          Unit?           @relation(fields: [unitId], references: [id])
-  stockLevels   StockLevel[]
-  movements     StockMovement[]
-  documentLines DocumentLine[]
+  category       ItemCategory?        @relation(fields: [categoryId], references: [id])
+  unit           Unit?                @relation(fields: [unitId], references: [id])
+  stockLevels    StockLevel[]
+  movements      StockMovement[]
+  documentLines  DocumentLine[]
   inventoryLines StockInventoryLine[]
 
   @@unique([companyId, sku])
@@ -420,18 +456,18 @@ enum TransferStatus {
 }
 
 model StockTransfer {
-  id          String         @id @default(cuid())
-  companyId   String         @map("company_id")
-  reference   String
-  sourceId    String         @map("source_id")
-  targetId    String         @map("target_id")
-  status      TransferStatus @default(DRAFT)
-  requestedById String?      @map("requested_by_id")
-  validatedById String?      @map("validated_by_id")
-  shippedAt   DateTime?      @map("shipped_at")
-  receivedAt  DateTime?      @map("received_at")
-  note        String?        @db.Text
-  createdAt   DateTime       @default(now()) @map("created_at")
+  id            String         @id @default(cuid())
+  companyId     String         @map("company_id")
+  reference     String
+  sourceId      String         @map("source_id")
+  targetId      String         @map("target_id")
+  status        TransferStatus @default(DRAFT)
+  requestedById String?        @map("requested_by_id")
+  validatedById String?        @map("validated_by_id")
+  shippedAt     DateTime?      @map("shipped_at")
+  receivedAt    DateTime?      @map("received_at")
+  note          String?        @db.Text
+  createdAt     DateTime       @default(now()) @map("created_at")
 
   source Agency              @relation("TransferSource", fields: [sourceId], references: [id])
   target Agency              @relation("TransferTarget", fields: [targetId], references: [id])
@@ -446,7 +482,9 @@ model StockTransferLine {
   transferId String  @map("transfer_id")
   itemId     String  @map("item_id")
   quantity   Decimal @db.Decimal(18, 3)
-  /** Quantité réellement reçue par la destination (réceptions partielles). */
+  /**
+   * Quantité réellement reçue par la destination (réceptions partielles).
+   */
   received   Decimal @default(0) @db.Decimal(18, 3)
 
   transfer StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
@@ -457,18 +495,18 @@ model StockTransferLine {
 // ─── Tiers : clients et fournisseurs ────────────────────────────────────────
 
 model Customer {
-  id            String   @id @default(cuid())
-  companyId     String   @map("company_id")
-  code          String
-  name          String
-  type          String   @default("CUSTOMER") // CUSTOMER | PROSPECT
-  phone         String?
-  email         String?
-  address       String?
-  creditLimit   Decimal  @default(0) @map("credit_limit") @db.Decimal(18, 2)
-  paymentTermsDays Int    @default(30) @map("payment_terms_days")
-  isActive      Boolean  @default(true) @map("is_active")
-  createdAt     DateTime @default(now()) @map("created_at")
+  id               String   @id @default(cuid())
+  companyId        String   @map("company_id")
+  code             String
+  name             String
+  type             String   @default("CUSTOMER") // CUSTOMER | PROSPECT
+  phone            String?
+  email            String?
+  address          String?
+  creditLimit      Decimal  @default(0) @map("credit_limit") @db.Decimal(18, 2)
+  paymentTermsDays Int      @default(30) @map("payment_terms_days")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
 
   documents SalesDocument[]
   payments  CustomerPayment[]
@@ -489,9 +527,9 @@ model Supplier {
   isActive         Boolean  @default(true) @map("is_active")
   createdAt        DateTime @default(now()) @map("created_at")
 
-  purchaseOrders  PurchaseOrder[]
+  purchaseOrders   PurchaseOrder[]
   supplierInvoices SupplierInvoice[]
-  payments        SupplierPayment[]
+  payments         SupplierPayment[]
 
   @@unique([companyId, code])
   @@map("suppliers")
@@ -516,33 +554,33 @@ enum DocStatus {
 }
 
 model SalesDocument {
-  id           String    @id @default(cuid())
-  companyId    String    @map("company_id")
-  agencyId     String    @map("agency_id")
-  type         DocType
-  status       DocStatus @default(DRAFT)
-  reference    String
-  customerId   String    @map("customer_id")
-  issueDate    DateTime  @map("issue_date") @db.Date
-  dueDate      DateTime? @map("due_date") @db.Date
-  currency     String    @default("XAF")
-  subtotal     Decimal   @default(0) @db.Decimal(18, 2)
-  discount     Decimal   @default(0) @db.Decimal(18, 2)
-  taxTotal     Decimal   @default(0) @map("tax_total") @db.Decimal(18, 2)
-  total        Decimal   @default(0) @db.Decimal(18, 2)
-  paidAmount   Decimal   @default(0) @map("paid_amount") @db.Decimal(18, 2)
-  paymentMethod String?  @map("payment_method") // cash | bank | mobile_money | check
-  parentId     String?   @map("parent_id") // devis → commande → livraison → facture
-  createdById  String?   @map("created_by_id")
-  validatedAt  DateTime? @map("validated_at")
-  createdAt    DateTime  @default(now()) @map("created_at")
-  updatedAt    DateTime  @updatedAt @map("updated_at")
+  id            String    @id @default(cuid())
+  companyId     String    @map("company_id")
+  agencyId      String    @map("agency_id")
+  type          DocType
+  status        DocStatus @default(DRAFT)
+  reference     String
+  customerId    String    @map("customer_id")
+  issueDate     DateTime  @map("issue_date") @db.Date
+  dueDate       DateTime? @map("due_date") @db.Date
+  currency      String    @default("XAF")
+  subtotal      Decimal   @default(0) @db.Decimal(18, 2)
+  discount      Decimal   @default(0) @db.Decimal(18, 2)
+  taxTotal      Decimal   @default(0) @map("tax_total") @db.Decimal(18, 2)
+  total         Decimal   @default(0) @db.Decimal(18, 2)
+  paidAmount    Decimal   @default(0) @map("paid_amount") @db.Decimal(18, 2)
+  paymentMethod String?   @map("payment_method") // cash | bank | mobile_money | check
+  parentId      String?   @map("parent_id") // devis → commande → livraison → facture
+  createdById   String?   @map("created_by_id")
+  validatedAt   DateTime? @map("validated_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
-  agency    Agency          @relation(fields: [agencyId], references: [id])
-  customer  Customer        @relation(fields: [customerId], references: [id])
-  creator   User?           @relation("DocumentCreator", fields: [createdById], references: [id])
-  lines     DocumentLine[]
-  payments  CustomerPayment[]
+  agency   Agency            @relation(fields: [agencyId], references: [id])
+  customer Customer          @relation(fields: [customerId], references: [id])
+  creator  User?             @relation("DocumentCreator", fields: [createdById], references: [id])
+  lines    DocumentLine[]
+  payments CustomerPayment[]
 
   @@unique([companyId, reference])
   @@index([agencyId, type, status])
@@ -550,15 +588,15 @@ model SalesDocument {
 }
 
 model DocumentLine {
-  id         String  @id @default(cuid())
-  documentId String  @map("document_id")
-  itemId     String? @map("item_id")
+  id          String  @id @default(cuid())
+  documentId  String  @map("document_id")
+  itemId      String? @map("item_id")
   description String
-  quantity   Decimal @db.Decimal(18, 3)
-  unitPrice  Decimal @map("unit_price") @db.Decimal(18, 2)
-  discount   Decimal @default(0) @db.Decimal(18, 2)
-  taxRate    Decimal @default(0) @map("tax_rate") @db.Decimal(5, 2)
-  total      Decimal @db.Decimal(18, 2)
+  quantity    Decimal @db.Decimal(18, 3)
+  unitPrice   Decimal @map("unit_price") @db.Decimal(18, 2)
+  discount    Decimal @default(0) @db.Decimal(18, 2)
+  taxRate     Decimal @default(0) @map("tax_rate") @db.Decimal(5, 2)
+  total       Decimal @db.Decimal(18, 2)
 
   document SalesDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
   item     Item?         @relation(fields: [itemId], references: [id])
@@ -597,18 +635,18 @@ enum PurchaseStatus {
 }
 
 model PurchaseOrder {
-  id          String          @id @default(cuid())
-  companyId   String          @map("company_id")
-  agencyId    String          @map("agency_id")
-  supplierId  String          @map("supplier_id")
-  reference   String
-  status      PurchaseStatus  @default(DRAFT)
-  orderDate   DateTime        @map("order_date") @db.Date
-  expectedAt  DateTime?       @map("expected_at") @db.Date
-  total       Decimal         @default(0) @db.Decimal(18, 2)
-  createdAt   DateTime        @default(now()) @map("created_at")
+  id         String         @id @default(cuid())
+  companyId  String         @map("company_id")
+  agencyId   String         @map("agency_id")
+  supplierId String         @map("supplier_id")
+  reference  String
+  status     PurchaseStatus @default(DRAFT)
+  orderDate  DateTime       @map("order_date") @db.Date
+  expectedAt DateTime?      @map("expected_at") @db.Date
+  total      Decimal        @default(0) @db.Decimal(18, 2)
+  createdAt  DateTime       @default(now()) @map("created_at")
 
-  supplier Supplier          @relation(fields: [supplierId], references: [id])
+  supplier Supplier            @relation(fields: [supplierId], references: [id])
   lines    PurchaseOrderLine[]
 
   @@unique([companyId, reference])
@@ -629,17 +667,17 @@ model PurchaseOrderLine {
 }
 
 model SupplierInvoice {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  agencyId    String   @map("agency_id")
-  supplierId  String   @map("supplier_id")
+  id          String    @id @default(cuid())
+  companyId   String    @map("company_id")
+  agencyId    String    @map("agency_id")
+  supplierId  String    @map("supplier_id")
   reference   String
-  invoiceDate DateTime @map("invoice_date") @db.Date
+  invoiceDate DateTime  @map("invoice_date") @db.Date
   dueDate     DateTime? @map("due_date") @db.Date
-  total       Decimal  @db.Decimal(18, 2)
-  paidAmount  Decimal  @default(0) @map("paid_amount") @db.Decimal(18, 2)
-  status      String   @default("UNPAID") // UNPAID | PARTIAL | PAID
-  createdAt   DateTime @default(now()) @map("created_at")
+  total       Decimal   @db.Decimal(18, 2)
+  paidAmount  Decimal   @default(0) @map("paid_amount") @db.Decimal(18, 2)
+  status      String    @default("UNPAID") // UNPAID | PARTIAL | PAID
+  createdAt   DateTime  @default(now()) @map("created_at")
 
   supplier Supplier          @relation(fields: [supplierId], references: [id])
   payments SupplierPayment[]
@@ -649,15 +687,15 @@ model SupplierInvoice {
 }
 
 model SupplierPayment {
-  id           String   @id @default(cuid())
-  companyId    String   @map("company_id")
-  agencyId     String   @map("agency_id")
-  supplierId   String   @map("supplier_id")
-  invoiceId    String?  @map("invoice_id")
-  method       String
-  amount       Decimal  @db.Decimal(18, 2)
-  reference    String?
-  paidAt       DateTime @default(now()) @map("paid_at")
+  id         String   @id @default(cuid())
+  companyId  String   @map("company_id")
+  agencyId   String   @map("agency_id")
+  supplierId String   @map("supplier_id")
+  invoiceId  String?  @map("invoice_id")
+  method     String
+  amount     Decimal  @db.Decimal(18, 2)
+  reference  String?
+  paidAt     DateTime @default(now()) @map("paid_at")
 
   supplier Supplier         @relation(fields: [supplierId], references: [id])
   invoice  SupplierInvoice? @relation(fields: [invoiceId], references: [id])
@@ -668,13 +706,13 @@ model SupplierPayment {
 // ─── Caisses et banque ──────────────────────────────────────────────────────
 
 model CashRegister {
-  id        String  @id @default(cuid())
-  agencyId  String  @map("agency_id")
-  name      String
-  code      String
-  isActive  Boolean @default(true) @map("is_active")
+  id       String  @id @default(cuid())
+  agencyId String  @map("agency_id")
+  name     String
+  code     String
+  isActive Boolean @default(true) @map("is_active")
 
-  agency   Agency         @relation(fields: [agencyId], references: [id])
+  agency   Agency        @relation(fields: [agencyId], references: [id])
   sessions CashSession[]
 
   @@unique([agencyId, code])
@@ -687,19 +725,19 @@ enum SessionStatus {
 }
 
 model CashSession {
-  id             String        @id @default(cuid())
-  registerId     String        @map("register_id")
-  openedById     String        @map("opened_by_id")
-  closedById     String?       @map("closed_by_id")
-  openedAt       DateTime      @default(now()) @map("opened_at")
-  closedAt       DateTime?     @map("closed_at")
-  openingAmount  Decimal       @default(0) @map("opening_amount") @db.Decimal(18, 2)
-  closingAmount  Decimal?      @map("closing_amount") @db.Decimal(18, 2)
-  theoreticalAmount Decimal?   @map("theoretical_amount") @db.Decimal(18, 2)
-  variance       Decimal?      @db.Decimal(18, 2)
-  status         SessionStatus @default(OPEN)
+  id                String        @id @default(cuid())
+  registerId        String        @map("register_id")
+  openedById        String        @map("opened_by_id")
+  closedById        String?       @map("closed_by_id")
+  openedAt          DateTime      @default(now()) @map("opened_at")
+  closedAt          DateTime?     @map("closed_at")
+  openingAmount     Decimal       @default(0) @map("opening_amount") @db.Decimal(18, 2)
+  closingAmount     Decimal?      @map("closing_amount") @db.Decimal(18, 2)
+  theoreticalAmount Decimal?      @map("theoretical_amount") @db.Decimal(18, 2)
+  variance          Decimal?      @db.Decimal(18, 2)
+  status            SessionStatus @default(OPEN)
 
-  register CashRegister   @relation(fields: [registerId], references: [id])
+  register  CashRegister   @relation(fields: [registerId], references: [id])
   movements CashMovement[]
 
   @@map("cash_sessions")
@@ -721,20 +759,22 @@ model CashMovement {
 }
 
 model BankAccount {
-  id          String  @id @default(cuid())
-  companyId   String  @map("company_id")
-  agencyId    String? @map("agency_id")
-  name        String
-  bankName    String? @map("bank_name")
-  accountNumber String? @map("account_number")
-  currency    String  @default("XAF")
-  balance     Decimal @default(0) @db.Decimal(18, 2)
-  /** Dernier solde lu sur le relevé bancaire importé (rapprochement). */
-  statementBalance Decimal @default(0) @map("statement_balance") @db.Decimal(18, 2)
-  statementDate   DateTime? @map("statement_date") @db.Date
-  isActive    Boolean @default(true) @map("is_active")
+  id               String    @id @default(cuid())
+  companyId        String    @map("company_id")
+  agencyId         String?   @map("agency_id")
+  name             String
+  bankName         String?   @map("bank_name")
+  accountNumber    String?   @map("account_number")
+  currency         String    @default("XAF")
+  balance          Decimal   @default(0) @db.Decimal(18, 2)
+  /**
+   * Dernier solde lu sur le relevé bancaire importé (rapprochement).
+   */
+  statementBalance Decimal   @default(0) @map("statement_balance") @db.Decimal(18, 2)
+  statementDate    DateTime? @map("statement_date") @db.Date
+  isActive         Boolean   @default(true) @map("is_active")
 
-  agency Agency? @relation(fields: [agencyId], references: [id])
+  agency       Agency?           @relation(fields: [agencyId], references: [id])
   transactions BankTransaction[]
 
   @@map("bank_accounts")
@@ -749,15 +789,15 @@ enum BankTxType {
 }
 
 model BankTransaction {
-  id          String     @id @default(cuid())
-  accountId   String     @map("account_id")
-  type        BankTxType
-  amount      Decimal    @db.Decimal(18, 2)
-  label       String?
-  reference   String?
-  transactionDate DateTime @map("transaction_date") @db.Date
-  reconciled  Boolean    @default(false)
-  createdAt   DateTime   @default(now()) @map("created_at")
+  id              String     @id @default(cuid())
+  accountId       String     @map("account_id")
+  type            BankTxType
+  amount          Decimal    @db.Decimal(18, 2)
+  label           String?
+  reference       String?
+  transactionDate DateTime   @map("transaction_date") @db.Date
+  reconciled      Boolean    @default(false)
+  createdAt       DateTime   @default(now()) @map("created_at")
 
   account BankAccount @relation(fields: [accountId], references: [id])
 
@@ -776,11 +816,11 @@ model Account {
   parentId  String? @map("parent_id")
   isActive  Boolean @default(true) @map("is_active")
 
-  company      Company       @relation(fields: [companyId], references: [id])
-  parent       Account?      @relation("AccountTree", fields: [parentId], references: [id])
-  children     Account[]     @relation("AccountTree")
-  entryLines   JournalEntryLine[]
-  budgetLines  BudgetLine[]
+  company     Company            @relation(fields: [companyId], references: [id])
+  parent      Account?           @relation("AccountTree", fields: [parentId], references: [id])
+  children    Account[]          @relation("AccountTree")
+  entryLines  JournalEntryLine[]
+  budgetLines BudgetLine[]
 
   @@unique([companyId, code])
   @@map("accounts")
@@ -794,33 +834,35 @@ model Journal {
   type      String // sales | purchases | bank | cash | general
   isActive  Boolean @default(true) @map("is_active")
 
-  company  Company         @relation(fields: [companyId], references: [id])
-  entries  JournalEntry[]
+  company Company        @relation(fields: [companyId], references: [id])
+  entries JournalEntry[]
 
   @@unique([companyId, code])
   @@map("journals")
 }
 
 model JournalEntry {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  fiscalYearId String? @map("fiscal_year_id")
-  journalId   String   @map("journal_id")
-  entryDate   DateTime @map("entry_date") @db.Date
-  reference   String?
-  label       String
-  sourceType  String?  @map("source_type") // invoice | payment | manual | closing
-  sourceId    String?  @map("source_id")
-  isPosted     Boolean  @default(false) @map("is_posted")
-  /** Validation superviseur : lot + horodatage (verrouillage — correction par extourne). */
-  validatedAt  DateTime? @map("validated_at")
-  validatedById String?  @map("validated_by_id")
-  validationBatchId String? @map("validation_batch_id")
-  createdById String?  @map("created_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id                String    @id @default(cuid())
+  companyId         String    @map("company_id")
+  fiscalYearId      String?   @map("fiscal_year_id")
+  journalId         String    @map("journal_id")
+  entryDate         DateTime  @map("entry_date") @db.Date
+  reference         String?
+  label             String
+  sourceType        String?   @map("source_type") // invoice | payment | manual | closing
+  sourceId          String?   @map("source_id")
+  isPosted          Boolean   @default(false) @map("is_posted")
+  /**
+   * Validation superviseur : lot + horodatage (verrouillage — correction par extourne).
+   */
+  validatedAt       DateTime? @map("validated_at")
+  validatedById     String?   @map("validated_by_id")
+  validationBatchId String?   @map("validation_batch_id")
+  createdById       String?   @map("created_by_id")
+  createdAt         DateTime  @default(now()) @map("created_at")
 
-  fiscalYear FiscalYear?       @relation(fields: [fiscalYearId], references: [id])
-  journal    Journal           @relation(fields: [journalId], references: [id])
+  fiscalYear FiscalYear?        @relation(fields: [fiscalYearId], references: [id])
+  journal    Journal            @relation(fields: [journalId], references: [id])
   lines      JournalEntryLine[]
 
   @@index([companyId, entryDate])
@@ -846,16 +888,18 @@ model JournalEntryLine {
 // ─── Fiscalité ──────────────────────────────────────────────────────────────
 
 model TaxRate {
-  id        String    @id @default(cuid())
-  companyId String    @map("company_id")
-  code      String // TVA | TVAB | RS | ACOMPTE ...
-  label     String
-  rate      Decimal   @db.Decimal(5, 2)
-  type      String    @default("VAT") // VAT | WITHHOLDING | ADVANCE
-  /** Dates d'application (null = applicable sans borne). */
+  id            String    @id @default(cuid())
+  companyId     String    @map("company_id")
+  code          String // TVA | TVAB | RS | ACOMPTE ...
+  label         String
+  rate          Decimal   @db.Decimal(5, 2)
+  type          String    @default("VAT") // VAT | WITHHOLDING | ADVANCE
+  /**
+   * Dates d'application (null = applicable sans borne).
+   */
   effectiveFrom DateTime? @map("effective_from") @db.Date
   effectiveTo   DateTime? @map("effective_to") @db.Date
-  isActive  Boolean   @default(true) @map("is_active")
+  isActive      Boolean   @default(true) @map("is_active")
 
   @@unique([companyId, code])
   @@map("tax_rates")
@@ -863,19 +907,23 @@ model TaxRate {
 
 // ─── Paramétrage entreprise (PROMPT E) ──────────────────────────────────────
 
-/** Devises et taux de change (taux exprimé en unité de devise pour 1 XOF). */
+/**
+ * Devises et taux de change (taux exprimé en unité de devise pour 1 XOF).
+ */
 model Currency {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  code        String // EUR | USD | XAF ...
-  name        String
-  symbol      String?
-  /** Taux : 1 unité de devise = rate XOF. */
-  rate        Decimal  @default(1) @db.Decimal(18, 6)
+  id            String    @id @default(cuid())
+  companyId     String    @map("company_id")
+  code          String // EUR | USD | XAF ...
+  name          String
+  symbol        String?
+  /**
+   * Taux : 1 unité de devise = rate XOF.
+   */
+  rate          Decimal   @default(1) @db.Decimal(18, 6)
   effectiveFrom DateTime? @map("effective_from") @db.Date
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id])
 
@@ -883,21 +931,25 @@ model Currency {
   @@map("currencies")
 }
 
-/** Modèle d'impression de document (facture, devis, BL, reçu, ticket). */
+/**
+ * Modèle d'impression de document (facture, devis, BL, reçu, ticket).
+ */
 model DocumentTemplate {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  /** FAC | DEV | BC | BL | BRC | TKT */
-  docType     String   @map("doc_type")
-  name        String
-  headerText  String?  @map("header_text") @db.Text
-  footerText  String?  @map("footer_text") @db.Text
-  legalMentions String? @map("legal_mentions") @db.Text
-  showLogo    Boolean  @default(true) @map("show_logo")
-  showPrices  Boolean  @default(true) @map("show_prices")
-  isDefault   Boolean  @default(false) @map("is_default")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  /**
+   * FAC | DEV | BC | BL | BRC | TKT
+   */
+  docType       String   @map("doc_type")
+  name          String
+  headerText    String?  @map("header_text") @db.Text
+  footerText    String?  @map("footer_text") @db.Text
+  legalMentions String?  @map("legal_mentions") @db.Text
+  showLogo      Boolean  @default(true) @map("show_logo")
+  showPrices    Boolean  @default(true) @map("show_prices")
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id])
 
@@ -905,22 +957,30 @@ model DocumentTemplate {
   @@map("document_templates")
 }
 
-/** Exécution de sauvegarde (manuelle ou planifiée). */
+/**
+ * Exécution de sauvegarde (manuelle ou planifiée).
+ */
 model BackupRun {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  /** MANUAL | SCHEDULED */
-  kind        String   @default("MANUAL")
-  status      String   @default("RUNNING") // RUNNING | SUCCESS | FAILED
-  /** Chemin relatif du fichier produit (sous /backups). */
-  filePath    String?  @map("file_path")
-  sizeBytes   Int?     @map("size_bytes")
-  /** Tables exportées + nombre d'enregistrements (pour le test de restauration). */
-  stats       Json?
-  error       String?  @db.Text
-  triggeredById String? @map("triggered_by_id")
-  startedAt   DateTime @default(now()) @map("started_at")
-  finishedAt  DateTime? @map("finished_at")
+  id            String    @id @default(cuid())
+  companyId     String    @map("company_id")
+  /**
+   * MANUAL | SCHEDULED
+   */
+  kind          String    @default("MANUAL")
+  status        String    @default("RUNNING") // RUNNING | SUCCESS | FAILED
+  /**
+   * Chemin relatif du fichier produit (sous /backups).
+   */
+  filePath      String?   @map("file_path")
+  sizeBytes     Int?      @map("size_bytes")
+  /**
+   * Tables exportées + nombre d'enregistrements (pour le test de restauration).
+   */
+  stats         Json?
+  error         String?   @db.Text
+  triggeredById String?   @map("triggered_by_id")
+  startedAt     DateTime  @default(now()) @map("started_at")
+  finishedAt    DateTime? @map("finished_at")
 
   company Company @relation(fields: [companyId], references: [id])
 
@@ -928,17 +988,23 @@ model BackupRun {
   @@map("backup_runs")
 }
 
-/** Import de données existantes (clients, fournisseurs, articles, soldes). */
+/**
+ * Import de données existantes (clients, fournisseurs, articles, soldes).
+ */
 model DataImport {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
-  /** CUSTOMERS | SUPPLIERS | ITEMS | OPENING_STOCK */
+  /**
+   * CUSTOMERS | SUPPLIERS | ITEMS | OPENING_STOCK
+   */
   kind        String
   fileName    String   @map("file_name")
   status      String   @default("DONE") // DONE | FAILED
   totalRows   Int      @default(0) @map("total_rows")
   okRows      Int      @default(0) @map("ok_rows")
-  /** Anomalies : [{ row, field, message }] */
+  /**
+   * Anomalies : [{ row, field, message }]
+   */
   report      Json?
   createdById String?  @map("created_by_id")
   createdAt   DateTime @default(now()) @map("created_at")
@@ -949,7 +1015,9 @@ model DataImport {
   @@map("data_imports")
 }
 
-/** Paramètre de configuration versionné (comptes par défaut, options…). */
+/**
+ * Paramètre de configuration versionné (comptes par défaut, options…).
+ */
 model CompanySetting {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
@@ -969,20 +1037,20 @@ model CompanySetting {
 // ─── Immobilisations ────────────────────────────────────────────────────────
 
 model FixedAsset {
-  id             String   @id @default(cuid())
-  companyId      String   @map("company_id")
-  agencyId       String?  @map("agency_id")
-  code           String
-  label          String
-  category       String? // MOBILIER | MATERIEL | VEHICULE | CONSTRUCTION
-  acquisitionDate DateTime @map("acquisition_date") @db.Date
-  acquisitionCost Decimal @map("acquisition_cost") @db.Decimal(18, 2)
-  usefulLifeMonths Int    @map("useful_life_months")
-  method         String   @default("LINEAR") // LINEAR | DECLINING
-  residualValue  Decimal  @default(0) @map("residual_value") @db.Decimal(18, 2)
-  accountId      String?  @map("account_id")
-  isActive       Boolean  @default(true) @map("is_active")
-  createdAt      DateTime @default(now()) @map("created_at")
+  id               String   @id @default(cuid())
+  companyId        String   @map("company_id")
+  agencyId         String?  @map("agency_id")
+  code             String
+  label            String
+  category         String? // MOBILIER | MATERIEL | VEHICULE | CONSTRUCTION
+  acquisitionDate  DateTime @map("acquisition_date") @db.Date
+  acquisitionCost  Decimal  @map("acquisition_cost") @db.Decimal(18, 2)
+  usefulLifeMonths Int      @map("useful_life_months")
+  method           String   @default("LINEAR") // LINEAR | DECLINING
+  residualValue    Decimal  @default(0) @map("residual_value") @db.Decimal(18, 2)
+  accountId        String?  @map("account_id")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
 
   depreciations FixedAssetDepreciation[]
 
@@ -1008,30 +1076,32 @@ model FixedAssetDepreciation {
 // ─── Paramétrage ────────────────────────────────────────────────────────────
 
 model DocumentSequence {
-  id        String @id @default(cuid())
-  companyId String @map("company_id")
+  id            String @id @default(cuid())
+  companyId     String @map("company_id")
   // Chaîne vide = numérotation centrale (MySQL ignore les NULL dans les index uniques).
-  agencyId  String @default("") @map("agency_id")
-  docType   String @map("doc_type") // FAC | DEV | BC | BL | BR ...
-  prefix    String @default("")
-  nextNumber Int   @default(1) @map("next_number")
-  padding   Int    @default(5)
-  pattern   String @default("{prefix}-{year}-{number}")
-  /** Dernière année civile pour laquelle le compteur a été remis à zéro. */
-  lastResetYear Int? @map("last_reset_year")
+  agencyId      String @default("") @map("agency_id")
+  docType       String @map("doc_type") // FAC | DEV | BC | BL | BR ...
+  prefix        String @default("")
+  nextNumber    Int    @default(1) @map("next_number")
+  padding       Int    @default(5)
+  pattern       String @default("{prefix}-{year}-{number}")
+  /**
+   * Dernière année civile pour laquelle le compteur a été remis à zéro.
+   */
+  lastResetYear Int?   @map("last_reset_year")
 
   @@unique([companyId, docType, agencyId])
   @@map("document_sequences")
 }
 
 model ApprovalRule {
-  id            String  @id @default(cuid())
-  companyId     String  @map("company_id")
-  agencyId      String? @map("agency_id")
-  module        String // sales | purchases | stock | cash | bank
-  minimumAmount Decimal @map("minimum_amount") @db.Decimal(18, 2)
-  approverRoleId String @map("approver_role_id")
-  isActive      Boolean @default(true) @map("is_active")
+  id             String  @id @default(cuid())
+  companyId      String  @map("company_id")
+  agencyId       String? @map("agency_id")
+  module         String // sales | purchases | stock | cash | bank
+  minimumAmount  Decimal @map("minimum_amount") @db.Decimal(18, 2)
+  approverRoleId String  @map("approver_role_id")
+  isActive       Boolean @default(true) @map("is_active")
 
   @@map("approval_rules")
 }
@@ -1039,19 +1109,25 @@ model ApprovalRule {
 // ─── Notifications centralisées (PROMPT 9 §8) ───────────────────────────────
 
 model Notification {
-  id        String   @id @default(cuid())
-  companyId String   @map("company_id")
-  /** Destinataire — null = diffusion à un ensemble résolu à la lecture. */
-  userId    String?  @map("user_id")
-  /** Clé de ciblage alternatif : role:<id> ou agency:<id> pour les diffusions. */
+  id        String    @id @default(cuid())
+  companyId String    @map("company_id")
+  /**
+   * Destinataire — null = diffusion à un ensemble résolu à la lecture.
+   */
+  userId    String?   @map("user_id")
+  /**
+   * Clé de ciblage alternatif : role:<id> ou agency:<id> pour les diffusions.
+   */
   audience  String?
   type      String // validation | alert | info | security
   title     String
-  body      String?  @db.Text
-  /** Lien profond vers le document concerné (permissions vérifiées à l'ouverture). */
+  body      String?   @db.Text
+  /**
+   * Lien profond vers le document concerné (permissions vérifiées à l'ouverture).
+   */
   href      String?
   readAt    DateTime? @map("read_at")
-  createdAt DateTime @default(now()) @map("created_at")
+  createdAt DateTime  @default(now()) @map("created_at")
 
   @@index([companyId, userId, readAt])
   @@index([companyId, audience])
@@ -1068,15 +1144,15 @@ enum InventoryStatus {
 }
 
 model StockInventory {
-  id          String           @id @default(cuid())
-  companyId   String           @map("company_id")
-  agencyId    String           @map("agency_id")
+  id          String          @id @default(cuid())
+  companyId   String          @map("company_id")
+  agencyId    String          @map("agency_id")
   reference   String
-  status      InventoryStatus  @default(DRAFT)
-  note        String?          @db.Text
-  createdById String?          @map("created_by_id")
-  validatedAt DateTime?        @map("validated_at")
-  createdAt   DateTime         @default(now()) @map("created_at")
+  status      InventoryStatus @default(DRAFT)
+  note        String?         @db.Text
+  createdById String?         @map("created_by_id")
+  validatedAt DateTime?       @map("validated_at")
+  createdAt   DateTime        @default(now()) @map("created_at")
 
   agency Agency               @relation(fields: [agencyId], references: [id])
   lines  StockInventoryLine[]
@@ -1086,11 +1162,11 @@ model StockInventory {
 }
 
 model StockInventoryLine {
-  id            String  @id @default(cuid())
-  inventoryId   String  @map("inventory_id")
-  itemId        String  @map("item_id")
+  id             String  @id @default(cuid())
+  inventoryId    String  @map("inventory_id")
+  itemId         String  @map("item_id")
   theoreticalQty Decimal @map("theoretical_qty") @db.Decimal(18, 3)
-  countedQty    Decimal @map("counted_qty") @db.Decimal(18, 3)
+  countedQty     Decimal @map("counted_qty") @db.Decimal(18, 3)
 
   inventory StockInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
   item      Item           @relation(fields: [itemId], references: [id])
@@ -1119,21 +1195,27 @@ enum ApprovalRequestStatus {
   ANNULE
 }
 
-/** Circuit de validation paramétrable : une ou plusieurs étapes par seuil de montant. */
+/**
+ * Circuit de validation paramétrable : une ou plusieurs étapes par seuil de montant.
+ */
 model ApprovalFlow {
-  id             String          @id @default(cuid())
-  companyId      String          @map("company_id")
-  name           String
-  documentType   ApprovalDocType @map("document_type")
-  /** "" = toutes les agences ; sinon restreint à une agence. */
-  agencyId       String          @default("") @map("agency_id")
-  active         Boolean         @default(true)
-  /** Heures sans réponse avant escalade automatique (notification). */
-  escalationHours Int            @default(48) @map("escalation_hours")
-  steps          ApprovalStep[]
-  requests       ApprovalRequest[]
-  createdAt      DateTime        @default(now()) @map("created_at")
-  updatedAt      DateTime        @updatedAt @map("updated_at")
+  id              String            @id @default(cuid())
+  companyId       String            @map("company_id")
+  name            String
+  documentType    ApprovalDocType   @map("document_type")
+  /**
+   * "" = toutes les agences ; sinon restreint à une agence.
+   */
+  agencyId        String            @default("") @map("agency_id")
+  active          Boolean           @default(true)
+  /**
+   * Heures sans réponse avant escalade automatique (notification).
+   */
+  escalationHours Int               @default(48) @map("escalation_hours")
+  steps           ApprovalStep[]
+  requests        ApprovalRequest[]
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
 
   @@index([companyId, documentType, active])
   @@map("approval_flows")
@@ -1142,13 +1224,19 @@ model ApprovalFlow {
 model ApprovalStep {
   id             String   @id @default(cuid())
   flowId         String   @map("flow_id")
-  /** Ordre séquentiel d'exécution (1 = premier niveau). */
+  /**
+   * Ordre séquentiel d'exécution (1 = premier niveau).
+   */
   order          Int
-  /** Bande de montant FCFA : minAmount ≤ montant ≤ maxAmount (null = pas de plafond). */
+  /**
+   * Bande de montant FCFA : minAmount ≤ montant ≤ maxAmount (null = pas de plafond).
+   */
   minAmount      Decimal  @default(0) @map("min_amount") @db.Decimal(18, 2)
   maxAmount      Decimal? @map("max_amount") @db.Decimal(18, 2)
   approverRoleId String   @map("approver_role_id")
-  /** Nombre d'approbations distinctes requises à cette étape. */
+  /**
+   * Nombre d'approbations distinctes requises à cette étape.
+   */
   requiredCount  Int      @default(1) @map("required_count")
 
   flow ApprovalFlow @relation(fields: [flowId], references: [id], onDelete: Cascade)
@@ -1158,25 +1246,29 @@ model ApprovalStep {
 }
 
 model ApprovalRequest {
-  id            String                @id @default(cuid())
-  companyId     String                @map("company_id")
-  flowId        String?               @map("flow_id")
-  documentType  ApprovalDocType       @map("document_type")
-  documentId    String                @map("document_id")
-  requesterId   String?               @map("requester_id")
-  agencyId      String                @default("") @map("agency_id")
-  amount        Decimal               @default(0) @db.Decimal(18, 2)
-  status        ApprovalRequestStatus @default(EN_ATTENTE)
-  /** `order` de l'étape en cours dans le circuit. */
-  currentStep   Int                   @default(1) @map("current_step")
-  /** Données nécessaires à l'application de la décision (ajustement, clôture, paiement…). */
-  payload       Json?
-  lastEscalatedAt DateTime?           @map("last_escalated_at")
-  decidedAt     DateTime?             @map("decided_at")
-  createdAt     DateTime              @default(now()) @map("created_at")
-  updatedAt     DateTime              @updatedAt @map("updated_at")
+  id              String                @id @default(cuid())
+  companyId       String                @map("company_id")
+  flowId          String?               @map("flow_id")
+  documentType    ApprovalDocType       @map("document_type")
+  documentId      String                @map("document_id")
+  requesterId     String?               @map("requester_id")
+  agencyId        String                @default("") @map("agency_id")
+  amount          Decimal               @default(0) @db.Decimal(18, 2)
+  status          ApprovalRequestStatus @default(EN_ATTENTE)
+  /**
+   * `order` de l'étape en cours dans le circuit.
+   */
+  currentStep     Int                   @default(1) @map("current_step")
+  /**
+   * Données nécessaires à l'application de la décision (ajustement, clôture, paiement…).
+   */
+  payload         Json?
+  lastEscalatedAt DateTime?             @map("last_escalated_at")
+  decidedAt       DateTime?             @map("decided_at")
+  createdAt       DateTime              @default(now()) @map("created_at")
+  updatedAt       DateTime              @updatedAt @map("updated_at")
 
-  flow      ApprovalFlow?     @relation(fields: [flowId], references: [id])
+  flow      ApprovalFlow?      @relation(fields: [flowId], references: [id])
   decisions ApprovalDecision[]
 
   @@index([companyId, status])
@@ -1189,7 +1281,9 @@ model ApprovalDecision {
   requestId  String   @map("request_id")
   stepOrder  Int      @map("step_order")
   approverId String   @map("approver_id")
-  /** APPROUVE | REFUSE */
+  /**
+   * APPROUVE | REFUSE
+   */
   decision   String
   comment    String?  @db.Text
   decidedAt  DateTime @default(now()) @map("decided_at")
@@ -1200,20 +1294,32 @@ model ApprovalDecision {
   @@map("approval_decisions")
 }
 
-/** Règle d'alerte direction (PROMPT C §7) — seuil, niveau, destinataires. */
+/**
+ * Règle d'alerte direction (PROMPT C §7) — seuil, niveau, destinataires.
+ */
 model AlertRule {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
-  /** TREASURY_LOW | CASH_VARIANCE | STOCK_RUPTURE | INVOICE_OVERDUE */
+  /**
+   * TREASURY_LOW | CASH_VARIANCE | STOCK_RUPTURE | INVOICE_OVERDUE
+   */
   code        String
   enabled     Boolean  @default(true)
-  /** Seuil numérique (FCFA pour trésorerie, % pour écart de caisse). */
+  /**
+   * Seuil numérique (FCFA pour trésorerie, % pour écart de caisse).
+   */
   threshold   Decimal? @map("threshold") @db.Decimal(18, 2)
-  /** Facture client en retard de plus de N jours (INVOICE_OVERDUE). */
+  /**
+   * Facture client en retard de plus de N jours (INVOICE_OVERDUE).
+   */
   overdueDays Int      @default(30) @map("overdue_days")
-  /** INFO | WARNING | CRITICAL */
+  /**
+   * INFO | WARNING | CRITICAL
+   */
   severity    String   @default("WARNING")
-  /** Destinataires : "" = tous les profils direction ; sinon ids de rôles séparés par des virgules. */
+  /**
+   * Destinataires : "" = tous les profils direction ; sinon ids de rôles séparés par des virgules.
+   */
   audience    String   @default("")
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
@@ -1222,7 +1328,9 @@ model AlertRule {
   @@map("alert_rules")
 }
 
-/** Délégation temporaire de validation (absence) — journalisée. */
+/**
+ * Délégation temporaire de validation (absence) — journalisée.
+ */
 model Delegation {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
@@ -1230,7 +1338,9 @@ model Delegation {
   toUserId    String   @map("to_user_id")
   startsAt    DateTime @map("starts_at")
   endsAt      DateTime @map("ends_at")
-  /** "" = tous les circuits ; sinon liste d'identifiants de flux séparés par des virgules. */
+  /**
+   * "" = tous les circuits ; sinon liste d'identifiants de flux séparés par des virgules.
+   */
   flowIds     String   @default("") @map("flow_ids")
   createdById String?  @map("created_by_id")
   createdAt   DateTime @default(now()) @map("created_at")
@@ -1244,15 +1354,23 @@ model Delegation {
 // jamais codés en dur dans le moteur de calcul : les évolutions
 // réglementaires se appliquent par une nouvelle version de gabarit.
 
-/** Gabarit d'état financier : structure des postes, libellés, ordre, notes. */
+/**
+ * Gabarit d'état financier : structure des postes, libellés, ordre, notes.
+ */
 model DsfTemplate {
   id        String   @id @default(cuid())
   companyId String   @map("company_id")
-  /** BILAN | COMPTE_RESULTAT | TRESORERIE | NOTES | FICHES */
+  /**
+   * BILAN | COMPTE_RESULTAT | TRESORERIE | NOTES | FICHES
+   */
   key       String
-  /** Version du gabarit (ex. "2022-a", "2025-a") — tracée pour la liasse. */
+  /**
+   * Version du gabarit (ex. "2022-a", "2025-a") — tracée pour la liasse.
+   */
   version   String
-  /** Structure complète du gabarit (postes, sous-totaux, règles d'affichage). */
+  /**
+   * Structure complète du gabarit (postes, sous-totaux, règles d'affichage).
+   */
   payload   Json
   isActive  Boolean  @default(true) @map("is_active")
   createdAt DateTime @default(now()) @map("created_at")
@@ -1271,19 +1389,27 @@ model DsfTemplate {
  * calculé en sens inverse, ex. résultat reporté).
  */
 model DsfMappingRule {
-  id         String @id @default(cuid())
-  companyId  String @map("company_id")
-  /** Code compte OHADA ou préfixe ("411", "44", "701"). Le préfixe le plus long gagne. */
-  accountCode String @map("account_code")
-  sheet      String
-  /** Identifiant du poste dans le gabarit (ex. "AE", "CP", "CAF"). */
-  poste      String
-  /** +1 : le solde débiteur/créditeur est repris tel quel ; -1 : inversé. */
-  sign       Int    @default(1)
-  /** Libellé complémentaire optionnel affiché dans la note de l'état. */
-  note       String? @db.Text
-  createdAt  DateTime @default(now()) @map("created_at")
-  updatedAt  DateTime @updatedAt @map("updated_at")
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  /**
+   * Code compte OHADA ou préfixe ("411", "44", "701"). Le préfixe le plus long gagne.
+   */
+  accountCode String   @map("account_code")
+  sheet       String
+  /**
+   * Identifiant du poste dans le gabarit (ex. "AE", "CP", "CAF").
+   */
+  poste       String
+  /**
+   * +1 : le solde débiteur/créditeur est repris tel quel ; -1 : inversé.
+   */
+  sign        Int      @default(1)
+  /**
+   * Libellé complémentaire optionnel affiché dans la note de l'état.
+   */
+  note        String?  @db.Text
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -1292,21 +1418,29 @@ model DsfMappingRule {
   @@map("dsf_mapping_rules")
 }
 
-/** Note annexe paramétrable — la liste et l'ordre sont configurables. */
+/**
+ * Note annexe paramétrable — la liste et l'ordre sont configurables.
+ */
 model DsfNote {
-  id        String   @id @default(cuid())
-  companyId String   @map("company_id")
-  fiscalYearId String? @map("fiscal_year_id")
-  /** Référence de la note (ex. "NOTE-01"). */
-  ref       String
-  title     String
-  /** Corps rédigé par l'utilisateur (texte libre, multiligne). */
-  body      String?  @db.Text
-  /** Ordre d'impression dans la liasse. */
-  sortOrder Int      @default(0) @map("sort_order")
-  isActive  Boolean  @default(true) @map("is_active")
-  createdAt DateTime @default(now()) @map("created_at")
-  updatedAt DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(cuid())
+  companyId    String   @map("company_id")
+  fiscalYearId String?  @map("fiscal_year_id")
+  /**
+   * Référence de la note (ex. "NOTE-01").
+   */
+  ref          String
+  title        String
+  /**
+   * Corps rédigé par l'utilisateur (texte libre, multiligne).
+   */
+  body         String?  @db.Text
+  /**
+   * Ordre d'impression dans la liasse.
+   */
+  sortOrder    Int      @default(0) @map("sort_order")
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   fiscalYear FiscalYear? @relation(fields: [fiscalYearId], references: [id])
@@ -1322,42 +1456,58 @@ model DsfNote {
  * altération ultérieure des données sources ou du snapshot.
  */
 model DsfStatement {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  fiscalYearId String  @map("fiscal_year_id")
-  /** LIASSE = états officiels ; PROFORMA = états recalculés sur N-1. */
-  kind        String   @default("LIASSE")
-  status      String   @default("ARRETE") // ARRETE (les brouillons ne sont pas persistés)
-  /** État figé : balance, bilan, compte de résultat, TFT, contrôles, gabarit. */
-  snapshot    Json
-  /** SHA-256 du snapshot canonique — vérifié à chaque lecture. */
-  fingerprint String
-  /** Empreinte complémentaire des écritures sources (détecte les modifications a posteriori). */
-  sourcesHash String   @map("sources_hash")
-  templateVersions Json? @map("template_versions")
-  arreteAt    DateTime @map("arrete_at")
-  arreteById  String?  @map("arrete_by_id")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id               String   @id @default(cuid())
+  companyId        String   @map("company_id")
+  fiscalYearId     String   @map("fiscal_year_id")
+  /**
+   * LIASSE = états officiels ; PROFORMA = états recalculés sur N-1.
+   */
+  kind             String   @default("LIASSE")
+  status           String   @default("ARRETE") // ARRETE (les brouillons ne sont pas persistés)
+  /**
+   * État figé : balance, bilan, compte de résultat, TFT, contrôles, gabarit.
+   */
+  snapshot         Json
+  /**
+   * SHA-256 du snapshot canonique — vérifié à chaque lecture.
+   */
+  fingerprint      String
+  /**
+   * Empreinte complémentaire des écritures sources (détecte les modifications a posteriori).
+   */
+  sourcesHash      String   @map("sources_hash")
+  templateVersions Json?    @map("template_versions")
+  arreteAt         DateTime @map("arrete_at")
+  arreteById       String?  @map("arrete_by_id")
+  createdAt        DateTime @default(now()) @map("created_at")
 
-  company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  fiscalYear FiscalYear  @relation(fields: [fiscalYearId], references: [id])
+  company     Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  fiscalYear  FiscalYear      @relation(fields: [fiscalYearId], references: [id])
   validations DsfValidation[]
 
   @@unique([companyId, fiscalYearId, kind])
   @@map("dsf_statements")
 }
 
-/** Validation par l'expert-comptable (page « Validation » de la liasse). */
+/**
+ * Validation par l'expert-comptable (page « Validation » de la liasse).
+ */
 model DsfValidation {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
   statementId String   @map("statement_id")
-  /** Expert signataire (nom + qualité, saisis librement). */
+  /**
+   * Expert signataire (nom + qualité, saisis librement).
+   */
   expertName  String   @map("expert_name")
   expertRole  String?  @map("expert_role")
-  /** VALIDE | ECART — un écart documente les anomalies constatées. */
+  /**
+   * VALIDE | ECART — un écart documente les anomalies constatées.
+   */
   status      String   @default("VALIDE")
-  /** Écarts signalés par l'expert (texte libre). */
+  /**
+   * Écarts signalés par l'expert (texte libre).
+   */
   findings    String?  @db.Text
   createdAt   DateTime @default(now()) @map("created_at")
 
@@ -1370,21 +1520,29 @@ model DsfValidation {
 
 // ─── Révision comptable ─────────────────────────────────────────────────────
 
-/** Exécution d'un jeu de contrôles (manuelle ou planifiée). */
+/**
+ * Exécution d'un jeu de contrôles (manuelle ou planifiée).
+ */
 model RevisionRun {
-  id          String    @id @default(cuid())
-  companyId   String    @map("company_id")
-  /** MANUAL | SCHEDULED */
-  trigger     String    @default("MANUAL")
-  startedById String?   @map("started_by_id")
-  startedAt   DateTime  @default(now()) @map("started_at")
-  finishedAt  DateTime? @map("finished_at")
-  /** Anomalies détectées / créées / mises à jour lors de ce run. */
-  detected    Int       @default(0)
-  created     Int       @default(0)
-  updated     Int       @default(0)
-  /** Anomalies ouvertes de gravité bloquante à la fin du run. */
-  openBlocking Int      @default(0) @map("open_blocking")
+  id           String    @id @default(cuid())
+  companyId    String    @map("company_id")
+  /**
+   * MANUAL | SCHEDULED
+   */
+  trigger      String    @default("MANUAL")
+  startedById  String?   @map("started_by_id")
+  startedAt    DateTime  @default(now()) @map("started_at")
+  finishedAt   DateTime? @map("finished_at")
+  /**
+   * Anomalies détectées / créées / mises à jour lors de ce run.
+   */
+  detected     Int       @default(0)
+  created      Int       @default(0)
+  updated      Int       @default(0)
+  /**
+   * Anomalies ouvertes de gravité bloquante à la fin du run.
+   */
+  openBlocking Int       @default(0) @map("open_blocking")
 
   company  Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   findings RevisionFinding[]
@@ -1400,30 +1558,42 @@ model RevisionRun {
  * non reproduite est automatiquement RESOLVED (« non reproduite »).
  */
 model RevisionFinding {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  runId       String?  @map("run_id")
-  /** Code du contrôle (ex. SOLDE_ANORMAL_TIERS). */
-  checkCode   String   @map("check_code")
-  /** BLOCKING | WARNING | INFO — seul BLOCKING bloque les clôtures. */
-  severity    String
-  message     String   @db.Text
-  /** Détail structuré (montants, comptes, écritures concernés). */
-  detail      Json?
-  /** Lien vers l'objet concerné : journal_entry | account | fiscal_year. */
-  entityType  String?  @map("entity_type")
-  entityId    String?  @map("entity_id")
-  /** Clé d'unicité logique d'une anomalie (checkCode + cible). */
-  dedupeKey   String   @map("dedupe_key")
-  /** OPEN | JUSTIFIED | RESOLVED */
-  status      String   @default("OPEN")
-  comment     String?  @db.Text
-  resolvedById String? @map("resolved_by_id")
-  resolvedAt  DateTime? @map("resolved_at")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id           String    @id @default(cuid())
+  companyId    String    @map("company_id")
+  runId        String?   @map("run_id")
+  /**
+   * Code du contrôle (ex. SOLDE_ANORMAL_TIERS).
+   */
+  checkCode    String    @map("check_code")
+  /**
+   * BLOCKING | WARNING | INFO — seul BLOCKING bloque les clôtures.
+   */
+  severity     String
+  message      String    @db.Text
+  /**
+   * Détail structuré (montants, comptes, écritures concernés).
+   */
+  detail       Json?
+  /**
+   * Lien vers l'objet concerné : journal_entry | account | fiscal_year.
+   */
+  entityType   String?   @map("entity_type")
+  entityId     String?   @map("entity_id")
+  /**
+   * Clé d'unicité logique d'une anomalie (checkCode + cible).
+   */
+  dedupeKey    String    @map("dedupe_key")
+  /**
+   * OPEN | JUSTIFIED | RESOLVED
+   */
+  status       String    @default("OPEN")
+  comment      String?   @db.Text
+  resolvedById String?   @map("resolved_by_id")
+  resolvedAt   DateTime? @map("resolved_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
 
-  company Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
   run     RevisionRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, dedupeKey])
@@ -1431,18 +1601,20 @@ model RevisionFinding {
   @@map("revision_findings")
 }
 
-/** Lot d'écritures validées par le superviseur (par journal et période). */
+/**
+ * Lot d'écritures validées par le superviseur (par journal et période).
+ */
 model EntryValidationBatch {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  journalId   String   @map("journal_id")
-  periodStart DateTime @map("period_start") @db.Date
-  periodEnd   DateTime @map("period_end") @db.Date
-  entryCount  Int      @map("entry_count")
-  note        String?  @db.Text
-  validatedById String? @map("validated_by_id")
-  validatedAt DateTime @default(now()) @map("validated_at")
-  createdAt   DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  companyId     String   @map("company_id")
+  journalId     String   @map("journal_id")
+  periodStart   DateTime @map("period_start") @db.Date
+  periodEnd     DateTime @map("period_end") @db.Date
+  entryCount    Int      @map("entry_count")
+  note          String?  @db.Text
+  validatedById String?  @map("validated_by_id")
+  validatedAt   DateTime @default(now()) @map("validated_at")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -1450,20 +1622,26 @@ model EntryValidationBatch {
   @@map("entry_validation_batches")
 }
 
-/** Ligne budgétaire : compte × agence × période (exercice ou mois « 2026-03 »). */
+/**
+ * Ligne budgétaire : compte × agence × période (exercice ou mois « 2026-03 »).
+ */
 model BudgetLine {
-  id          String   @id @default(cuid())
-  companyId   String   @map("company_id")
-  fiscalYearId String? @map("fiscal_year_id")
-  accountId   String   @map("account_id")
-  /** Agence analytique (null = consolidé). */
-  agencyId    String?  @map("agency_id")
-  /** « 2026 » (exercice) ou « 2026-03 » (mois). */
-  period      String
-  amount      Decimal  @db.Decimal(18, 2)
-  note        String?  @db.Text
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id           String   @id @default(cuid())
+  companyId    String   @map("company_id")
+  fiscalYearId String?  @map("fiscal_year_id")
+  accountId    String   @map("account_id")
+  /**
+   * Agence analytique (null = consolidé).
+   */
+  agencyId     String?  @map("agency_id")
+  /**
+   * « 2026 » (exercice) ou « 2026-03 » (mois).
+   */
+  period       String
+  amount       Decimal  @db.Decimal(18, 2)
+  note         String?  @db.Text
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
 
   company    Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
   account    Account     @relation(fields: [accountId], references: [id])
@@ -1476,7 +1654,9 @@ model BudgetLine {
   @@map("budget_lines")
 }
 
-/** Clôture mensuelle : bloquée tant qu'une anomalie bloquante est ouverte. */
+/**
+ * Clôture mensuelle : bloquée tant qu'une anomalie bloquante est ouverte.
+ */
 model PeriodClose {
   id         String   @id @default(cuid())
   companyId  String   @map("company_id")
@@ -1495,32 +1675,36 @@ model PeriodClose {
 
 // ─── Supervision plateforme (hors tenant) ───────────────────────────────────
 
-/** Compte superadmin : supervise les entreprises et leurs agences, sans accès métier. */
+/**
+ * Compte superadmin : supervise les entreprises et leurs agences, sans accès métier.
+ */
 model SuperAdmin {
-  id           String   @id @default(cuid())
-  name         String
-  email        String   @unique
-  passwordHash String   @map("password_hash")
-  isActive     Boolean  @default(true) @map("is_active")
-  lastLoginAt  DateTime? @map("last_login_at")
+  id                String    @id @default(cuid())
+  name              String
+  email             String    @unique
+  passwordHash      String    @map("password_hash")
+  isActive          Boolean   @default(true) @map("is_active")
+  lastLoginAt       DateTime? @map("last_login_at")
   passwordChangedAt DateTime? @map("password_changed_at")
-  createdAt    DateTime @default(now()) @map("created_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
 
   sessions SuperAdminSession[]
 
   @@map("super_admins")
 }
 
-/** Session serveur du superadmin — révocable et bornée dans le temps. */
+/**
+ * Session serveur du superadmin — révocable et bornée dans le temps.
+ */
 model SuperAdminSession {
-  id           String   @id @default(cuid())
-  superAdminId String   @map("super_admin_id")
-  createdAt    DateTime @default(now()) @map("created_at")
-  lastSeenAt   DateTime @default(now()) @map("last_seen_at")
-  expiresAt    DateTime @map("expires_at")
+  id           String    @id @default(cuid())
+  superAdminId String    @map("super_admin_id")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  lastSeenAt   DateTime  @default(now()) @map("last_seen_at")
+  expiresAt    DateTime  @map("expires_at")
   revokedAt    DateTime? @map("revoked_at")
   ip           String?
-  userAgent    String?  @map("user_agent")
+  userAgent    String?   @map("user_agent")
 
   superAdmin SuperAdmin @relation(fields: [superAdminId], references: [id], onDelete: Cascade)
 
@@ -1528,7 +1712,9 @@ model SuperAdminSession {
   @@map("super_admin_sessions")
 }
 
-/** Paramètres globaux de la plateforme (hors tenant) — onboarding, devise, bandeaux. */
+/**
+ * Paramètres globaux de la plateforme (hors tenant) — onboarding, devise, bandeaux.
+ */
 model PlatformSetting {
   id        String   @id @default(cuid())
   key       String   @unique
@@ -1542,7 +1728,9 @@ model PlatformSetting {
 
 // ─── Synchronisation Desktop Tauri 2 (Lot 1) ─────────────────────────────────
 
-/** Poste client Windows / Tauri enregistré auprès de la société. */
+/**
+ * Poste client Windows / Tauri enregistré auprès de la société.
+ */
 model Device {
   id               String    @id @default(cuid())
   companyId        String    @map("company_id")
@@ -1569,7 +1757,9 @@ model Device {
   @@map("devices")
 }
 
-/** Journal idempotent des opérations poussées depuis un poste hors ligne. */
+/**
+ * Journal idempotent des opérations poussées depuis un poste hors ligne.
+ */
 model SyncOperation {
   id              String    @id @default(cuid())
   companyId       String    @map("company_id")
@@ -1596,7 +1786,9 @@ model SyncOperation {
   @@map("sync_operations")
 }
 
-/** Plage de numérotation exclusive allouée à un poste hors ligne (anti-collision). */
+/**
+ * Plage de numérotation exclusive allouée à un poste hors ligne (anti-collision).
+ */
 model NumberRange {
   id          String   @id @default(cuid())
   companyId   String   @map("company_id")
@@ -1617,4 +1809,63 @@ model NumberRange {
   @@unique([companyId, agencyId, docType, fiscalYear, startNum])
   @@index([companyId, deviceId, docType, fiscalYear])
   @@map("number_ranges")
+}
+
+// ─── Messagerie interne (conversations directes et groupes) ─────────────────
+// Tables créées au démarrage si absentes (src/lib/chat-schema.ts) : la
+// production n'exécute pas `prisma db push`.
+
+model ChatRoom {
+  id          String   @id @default(cuid())
+  companyId   String   @map("company_id")
+  /**
+   * null pour une conversation directe (2 personnes).
+   */
+  name        String?
+  isGroup     Boolean  @default(false) @map("is_group")
+  createdById String   @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @default(now()) @updatedAt @map("updated_at")
+
+  members  ChatMember[]
+  messages ChatMessage[]
+
+  @@index([companyId, updatedAt])
+  @@map("chat_rooms")
+}
+
+model ChatMember {
+  id          String    @id @default(cuid())
+  roomId      String    @map("room_id")
+  userId      String    @map("user_id")
+  /**
+   * INVITED | ACCEPTED | DECLINED | LEFT
+   */
+  status      String    @default("INVITED")
+  /**
+   * OWNER | MEMBER
+   */
+  role        String    @default("MEMBER")
+  invitedById String?   @map("invited_by_id")
+  lastReadAt  DateTime? @map("last_read_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, userId])
+  @@index([userId, status])
+  @@map("chat_members")
+}
+
+model ChatMessage {
+  id        String   @id @default(cuid())
+  roomId    String   @map("room_id")
+  userId    String   @map("user_id")
+  body      String   @db.Text
+  createdAt DateTime @default(now()) @map("created_at")
+
+  room ChatRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([roomId, createdAt])
+  @@map("chat_messages")
 }

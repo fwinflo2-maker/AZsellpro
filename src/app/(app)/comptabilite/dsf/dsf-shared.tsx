@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { Fragment } from "react";
 import { AlertTriangle, CheckCircle2, FileDown, FileWarning, Lock } from "lucide-react";
@@ -61,7 +62,7 @@ export function YearPicker({
   basePath: string;
 }) {
   return (
-    <form method="get" action={basePath} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+    <Form action={basePath} style={{ display: "flex", gap: 8, alignItems: "center" }}>
       <label htmlFor="ex" style={{ fontSize: 12, color: "var(--muted)" }}>Exercice</label>
       <select
         id="ex"
@@ -76,7 +77,7 @@ export function YearPicker({
         ))}
       </select>
       <button type="submit" className="btn btn-sm btn-secondary">Afficher</button>
-    </form>
+    </Form>
   );
 }
 

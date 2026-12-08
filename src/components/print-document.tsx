@@ -80,7 +80,16 @@ export function PrintDocument({ data, showQr = true }: { data: PrintDocumentData
       <div className="pd-top-bar" aria-hidden="true" />
 
       {/* ─── En-tête société + Titre ─────────────────────────────────────── */}
+      {company.headerImageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={company.headerImageUrl} alt={company.name} className="pd-banner" />
+      )}
       <header className="pd-header">
+        {company.headerImageUrl ? (
+          <div className="pd-brand">
+            {agency && <div className="pd-contact">Agence {agency.name} ({agency.code})</div>}
+          </div>
+        ) : (
         <div className="pd-brand">
           {showLogo && company.logoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -103,6 +112,7 @@ export function PrintDocument({ data, showQr = true }: { data: PrintDocumentData
             )}
           </div>
         </div>
+        )}
 
         <div className="pd-title-block">
           <div className="pd-title">{doc.typeLabel}</div>
@@ -246,11 +256,24 @@ export function PrintDocument({ data, showQr = true }: { data: PrintDocumentData
             </div>
           )}
 
-          {showQr && (
+          {showQr && doc.sfec && (
+            <div className="pd-cert-box">
+              {doc.sfec.qrCode.startsWith("data:image/")
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={doc.sfec.qrCode} alt="QR code SFEC" width={58} height={58} />
+                : <QrCode value={doc.sfec.signature} size={58} dark="#0f172a" light="#ffffff" />}
+              <div className="pd-cert-copy">
+                <b>Facture électronique certifiée — SFEC / DGID{doc.sfec.env === "sandbox" ? " (TEST, sans valeur fiscale)" : ""}</b>
+                <span>Code : <b className="num">{doc.sfec.shortSignature}</b> · Certifiée le {doc.sfec.certificationDate ? dateFr(doc.sfec.certificationDate.slice(0, 10)) : "—"}</span>
+                <span className="num" style={{ fontSize: 8, wordBreak: "break-all" }}>Signature : {doc.sfec.signature}</span>
+              </div>
+            </div>
+          )}
+          {showQr && !doc.sfec && (
             <div className="pd-cert-box">
               <QrCode value={qrPayload} size={58} dark="#0f172a" light="#ffffff" />
               <div className="pd-cert-copy">
-                <b>Document certifié AZsellpro+</b>
+                <b>Contrôle d&apos;authenticité AZsellpro+</b>
                 <span>Réf. {doc.reference} · Émis le {dateFr(doc.issueDate)}</span>
                 {company.bankName && company.bankAccount && (doc.type === "INVOICE" || doc.type === "QUOTE") && (
                   <span className="pd-bank-line">
@@ -289,11 +312,11 @@ export function PrintDocument({ data, showQr = true }: { data: PrintDocumentData
             {doc.paidAmount > 0 && (
               <div className="pd-paid-block">
                 <div className="pd-total-row">
-                  <span>Déjà réglé</span>
+                  <span>{doc.type === "CREDIT_NOTE" ? "Déjà remboursé" : "Déjà réglé"}</span>
                   <span className="num" style={{ color: "#15803d" }}>{fmt(doc.paidAmount)} {doc.currency}</span>
                 </div>
                 <div className="pd-total-row pd-remaining">
-                  <span>Reste à payer</span>
+                  <span>{doc.type === "CREDIT_NOTE" ? "Reste à rembourser" : "Reste à payer"}</span>
                   <span className="num">{fmt(Math.max(0, doc.total - doc.paidAmount))} {doc.currency}</span>
                 </div>
               </div>

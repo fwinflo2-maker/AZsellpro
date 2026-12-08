@@ -1,10 +1,12 @@
 "use client";
 
+import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { CalendarClock, Plus } from "lucide-react";
 import { amount } from "@/lib/format";
 import { createAssetAction, runDepreciationAction, toggleAssetAction } from "./actions";
 import { Spinner } from "@/components/spinner";
+import { EditRow } from "@/components/record-editor";
 
 interface Asset {
   id: string; code: string; label: string; category: string | null;
@@ -15,12 +17,20 @@ interface Asset {
 interface Agency { id: string; code: string; name: string }
 
 const CATEGORIES = [
-  { value: "", label: "—" },
-  { value: "MOBILIER", label: "Mobilier" },
-  { value: "MATERIEL", label: "Matériel & outillage" },
-  { value: "VEHICULE", label: "Véhicule" },
-  { value: "CONSTRUCTION", label: "Construction" },
-  { value: "INFORMATIQUE", label: "Informatique" },
+  { value: "", label: "Autres matériels (248)" },
+  { value: "MOBILIER", label: "Mobilier de bureau (2444)" },
+  { value: "MATERIEL", label: "Matériel & outillage (241)" },
+  { value: "VEHICULE", label: "Matériel de transport (245)" },
+  { value: "CONSTRUCTION", label: "Bâtiments (231)" },
+  { value: "INFORMATIQUE", label: "Matériel informatique (2442)" },
+  { value: "LOGICIEL", label: "Logiciels et sites internet (213)" },
+];
+
+const FUNDINGS = [
+  { value: "FOURNISSEUR", label: "Fournisseur d'investissement — à payer (481)" },
+  { value: "BANQUE", label: "Payé par banque (521)" },
+  { value: "CAISSE", label: "Payé en espèces (571)" },
+  { value: "APPORT", label: "Apport en nature au capital (101)" },
 ];
 
 export function ImmobilisationsClient(props: {
@@ -44,6 +54,7 @@ export function ImmobilisationsClient(props: {
   const [life, setLife] = useState("60");
   const [residual, setResidual] = useState("0");
   const [agencyId, setAgencyId] = useState("");
+  const [funding, setFunding] = useState("FOURNISSEUR");
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,7 +63,7 @@ export function ImmobilisationsClient(props: {
       const res = await createAssetAction({
         code: code || undefined, label, category: category || undefined, acquisitionDate: acqDate,
         acquisitionCost: Number(cost), usefulLifeMonths: Number(life),
-        residualValue: Number(residual) || 0, agencyId: agencyId || null,
+        residualValue: Number(residual) || 0, agencyId: agencyId || null, funding,
       });
       if (res.ok) {
         setShowForm(false); setNotice("Immobilisation créée — écriture d'acquisition comptabilisée.");
@@ -136,6 +147,12 @@ export function ImmobilisationsClient(props: {
               <input type="number" min={0} step="0.01" value={residual} onChange={(e) => setResidual(e.target.value)} style={inputStyle} />
             </label>
             <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
+              <span style={{ color: "var(--muted)" }}>Financement (contrepartie)</span>
+              <select value={funding} onChange={(e) => setFunding(e.target.value)} style={inputStyle}>
+                {FUNDINGS.map((f) => <option key={f.value} value={f.value}>{f.label}</option>)}
+              </select>
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 12 }}>
               <span style={{ color: "var(--muted)" }}>Agence</span>
               <select value={agencyId} onChange={(e) => setAgencyId(e.target.value)} style={inputStyle}>
                 <option value="">Agence courante</option>
@@ -174,7 +191,7 @@ export function ImmobilisationsClient(props: {
             </thead>
             <tbody>
               {props.assets.map((a) => (
-                <tr key={a.id}>
+                <EditRow key={a.id} kind="fixedAsset" id={a.id}>
                   <td className="cell-strong num">{a.code}</td>
                   <td>
                     <span className="cell-strong" style={{ fontSize: 12.5 }}>{a.label}</span>
@@ -197,9 +214,10 @@ export function ImmobilisationsClient(props: {
                       {props.canEdit && (
                         <button className="btn btn-sm btn-secondary" onClick={() => toggle(a)}>{a.isActive ? "Désactiver" : "Activer"}</button>
                       )}
+                      {props.canEdit && <DeleteButton kind="fixedAsset" id={a.id} name={a.code} />}
                     </div>
                   </td>
-                </tr>
+                </EditRow>
               ))}
               {props.assets.length === 0 && (
                 <tr><td colSpan={10} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucune immobilisation enregistrée.</td></tr>

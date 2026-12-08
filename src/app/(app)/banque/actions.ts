@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/session";
-import { bankOperation, createBankAccount, setStatementBalance, setTransactionReconciled, type BankScope } from "@/lib/bank";
+import { bankOperation, createBankAccount, removeBankAccount, updateBankAccount, setStatementBalance, setTransactionReconciled, type BankScope } from "@/lib/bank";
 import { scopeAgencyIds } from "@/lib/session";
 
 export interface ActionResult {
@@ -13,7 +13,7 @@ export interface ActionResult {
 
 type Ctx = NonNullable<Awaited<ReturnType<typeof getSessionContext>>>;
 
-function guard(ctx: Ctx, action: "view" | "create" | "edit") {
+function guard(ctx: Ctx, action: "view" | "create" | "edit" | "delete") {
   return ctx.can("bank", action) ? null : "Permission refusée sur le module banque.";
 }
 
@@ -30,16 +30,44 @@ export async function createAccountAction(input: {
   if (err) return { ok: false, error: err };
   try {
     await createBankAccount(scope(ctx), input);
-    revalidatePath("/banque");
+    revalidatePath("/banque", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
 }
 
+export async function updateAccountAction(accountId: string, input: { name: string; bankName?: string; accountNumber?: string }): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  const err = guard(ctx, "edit");
+  if (err) return { ok: false, error: err };
+  try {
+    await updateBankAccount(scope(ctx), accountId, input);
+    revalidatePath("/banque", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function removeAccountAction(accountId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  const err = guard(ctx, "delete");
+  if (err) return { ok: false, error: err };
+  try {
+    const result = await removeBankAccount(scope(ctx), accountId);
+    revalidatePath("/banque", "layout");
+    return { ok: true, reference: result };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
 export async function bankOpAction(input: {
-  type: "deposit" | "withdrawal" | "transfer" | "fee";
-  accountId: string; targetAccountId?: string; amount: number; label?: string;
+  type: "receipt" | "expense" | "withdrawal" | "transfer" | "fee";
+  accountId: string; targetAccountId?: string; amount: number; label?: string; counterpart?: string; sessionId?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -47,7 +75,7 @@ export async function bankOpAction(input: {
   if (err) return { ok: false, error: err };
   try {
     const ref = await bankOperation(scope(ctx), input);
-    revalidatePath("/banque");
+    revalidatePath("/banque", "layout");
     return { ok: true, reference: ref };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -61,7 +89,7 @@ export async function setStatementAction(accountId: string, balance: number, dat
   if (err) return { ok: false, error: err };
   try {
     await setStatementBalance(scope(ctx), accountId, balance, date ? new Date(date) : undefined);
-    revalidatePath("/banque");
+    revalidatePath("/banque", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -75,7 +103,7 @@ export async function reconcileAction(transactionId: string, reconciled: boolean
   if (err) return { ok: false, error: err };
   try {
     await setTransactionReconciled(scope(ctx), transactionId, reconciled);
-    revalidatePath("/banque");
+    revalidatePath("/banque", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

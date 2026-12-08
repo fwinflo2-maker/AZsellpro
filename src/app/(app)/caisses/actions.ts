@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { openCashSession, addCashMovement, closeCashSession } from "@/lib/cash";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
+import { refundCounterReturn } from "@/lib/counter-refunds";
 
 export interface ActionResult {
   ok: boolean;
@@ -27,7 +28,7 @@ export async function openSessionAction(input: { registerId: string; openingAmou
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await openCashSession(s, input);
-    revalidatePath("/caisses");
+    revalidatePath("/caisses", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -39,6 +40,7 @@ export async function addMovementAction(input: {
   direction: "IN" | "OUT";
   amount: number;
   reason?: string;
+  accountCode?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -47,7 +49,23 @@ export async function addMovementAction(input: {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await addCashMovement(s, input);
-    revalidatePath("/caisses");
+    revalidatePath("/caisses", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function refundReturnAction(input: { creditNoteId: string; sessionId: string }): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses." };
+  const s = ctxScope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    await refundCounterReturn(s, input);
+    revalidatePath("/caisses", "layout");
+    revalidatePath("/ventes", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -69,12 +87,12 @@ export async function closeSessionAction(input: { sessionId: string; countedAmou
       payload: { sessionId: input.sessionId, countedAmount: input.countedAmount, note: input.note ?? null },
     });
     if (req) {
-      revalidatePath("/caisses");
+      revalidatePath("/caisses", "layout");
       revalidatePath("/validation");
       return { ok: true, pending: true };
     }
     await closeCashSession(s, input);
-    revalidatePath("/caisses");
+    revalidatePath("/caisses", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

@@ -91,3 +91,23 @@ export function verifyTwoFactorTicket(token: string | undefined): string | null 
 export function profileCookieValue(profile: { name: string; roleLabel: string; agencyName?: string; scope: string; permissions?: unknown }) {
   return encodeURIComponent(JSON.stringify(profile));
 }
+
+// ─── Portail client ──────────────────────────────────────────────────────────
+// Session distincte des comptes internes : le cookie ne porte que l'entreprise,
+// le client et la version de ses identifiants (révocation immédiate en
+// incrémentant la version : changement de mot de passe, désactivation).
+export const COOKIE_PORTAL = "azp_portal";
+export const PORTAL_MAX_AGE = 60 * 60 * 8; // 8 h
+
+export interface PortalPayload { co: string; cu: string; v: number; exp: number }
+
+export function signPortalSession(companyId: string, customerId: string, version: number): string {
+  const payload = b64url(JSON.stringify({ co: companyId, cu: customerId, v: version, exp: Date.now() + PORTAL_MAX_AGE * 1000 }));
+  return `${payload}.${hmac(payload)}`;
+}
+
+export function verifyPortalSession(token: string | undefined): PortalPayload | null {
+  const data = decodePayload<PortalPayload>(token);
+  if (!data?.co || !data.cu || data.exp < Date.now()) return null;
+  return data;
+}

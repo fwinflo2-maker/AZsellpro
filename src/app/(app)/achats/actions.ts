@@ -58,7 +58,7 @@ export async function createPurchaseOrderAction(input: {
       companyId: ctx.companyId!, documentType: "COMMANDE_ACHAT", documentId: order.id,
       requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: Number(order.total),
     });
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     revalidatePath("/validation");
     return { ok: true, reference: order.reference, pending: !!req };
   } catch (e) {
@@ -83,7 +83,7 @@ export async function orderPurchaseOrderAction(orderId: string): Promise<ActionR
     }
     await assertNoPendingApproval(ctx.companyId!, "COMMANDE_ACHAT", orderId);
     await orderPurchaseOrder(s, orderId);
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -103,7 +103,7 @@ export async function receivePurchaseOrderAction(orderId: string): Promise<Actio
   if ("error" in s) return { ok: false, error: s.error };
   try {
     await receivePurchaseOrder(s, orderId);
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     revalidatePath("/stocks");
     return { ok: true };
   } catch (e) {
@@ -127,7 +127,7 @@ export async function createSupplierInvoiceAction(input: {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     const inv = await createSupplierInvoice(s, input);
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     return { ok: true, reference: inv.reference };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -142,7 +142,10 @@ export async function paySupplierInvoiceAction(input: {
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (!perm(ctx, "create")) return { ok: false, error: "Permission « créer » refusée sur les achats." };
+  // Le règlement fournisseur est une opération de trésorerie (caisse ou banque), pas d'achat.
+  if (!ctx.can("purchases", "view") || !(ctx.can("cash", "create") || ctx.can("bank", "create"))) {
+    return { ok: false, error: "Règlement fournisseur réservé aux profils de trésorerie (caisse ou banque)." };
+  }
   const inv = await prisma.supplierInvoice.findFirst({
     where: { id: input.invoiceId, companyId: ctx.companyId! },
     select: { agencyId: true },
@@ -159,12 +162,12 @@ export async function paySupplierInvoiceAction(input: {
       payload: { kind: "supplier", invoiceId: input.invoiceId, method: input.method, amount: input.amount, reference: input.reference ?? null },
     });
     if (req) {
-      revalidatePath("/achats");
+      revalidatePath("/achats", "layout");
       revalidatePath("/validation");
       return { ok: true, pending: true };
     }
     await paySupplierInvoice(s, input);
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -190,9 +193,9 @@ export async function returnPurchaseOrderAction(input: {
   if ("error" in s) return { ok: false, error: s.error };
   try {
     const res = await returnPurchaseOrder(s, input.orderId, input.lines, input.reason);
-    revalidatePath("/achats");
+    revalidatePath("/achats", "layout");
     revalidatePath("/stocks");
-    revalidatePath("/comptabilite");
+    revalidatePath("/comptabilite", "layout");
     return { ok: true, reference: res.reference };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors du retour." };

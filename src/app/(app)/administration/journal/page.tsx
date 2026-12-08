@@ -15,14 +15,19 @@ export default async function JournalPage() {
   if (!ctx.can("administration", "view")) redirect("/dashboard");
 
   const companyId = ctx.companyId!;
+  const agencyScope = ctx.profile.scope === "agency";
+  const logScope = agencyScope ? { agencyId: { in: ctx.agencyIds } } : {};
+  const userScope = agencyScope ? { agencies: { some: { agencyId: { in: ctx.agencyIds } } } } : {};
+  const agencyScopeFilter = agencyScope ? { id: { in: ctx.agencyIds } } : {};
+
   const [logs, users, agencies, chain] = await Promise.all([
     prisma.auditLog.findMany({
-      where: { companyId },
+      where: { companyId, ...logScope },
       orderBy: { createdAt: "desc" },
       take: 500,
     }),
-    prisma.user.findMany({ where: { companyId }, select: { id: true, email: true, name: true } }),
-    prisma.agency.findMany({ where: { companyId }, select: { id: true, code: true, name: true } }),
+    prisma.user.findMany({ where: { companyId, ...userScope }, select: { id: true, email: true, name: true } }),
+    prisma.agency.findMany({ where: { companyId, ...agencyScopeFilter }, select: { id: true, code: true, name: true } }),
     verifyAuditChain(companyId),
   ]);
 
@@ -30,7 +35,14 @@ export default async function JournalPage() {
   const agencyById = new Map(agencies.map((a) => [a.id, a.code]));
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <header className="page-head erp-home-head">
+        <div>
+          <span className="eyebrow">Administration · audit</span>
+          <h1>Journal d’audit</h1>
+          <p>Traçabilité des actions, avec vérification d’intégrité de la chaîne.</p>
+        </div>
+      </header>
       <AdminTabs />
       <JournalClient
         logs={logs.map((l) => ({

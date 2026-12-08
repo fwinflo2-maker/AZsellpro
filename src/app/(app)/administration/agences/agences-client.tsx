@@ -1,9 +1,11 @@
 "use client";
 
+import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition, type CSSProperties } from "react";
 import { Pencil, Plus, Power, X } from "lucide-react";
 import { saveAgencyAction, toggleAgencyAction } from "../actions";
 import { Spinner } from "@/components/spinner";
+import { rowEdit } from "@/components/popup";
 
 interface AgencyRow {
   id: string;
@@ -31,11 +33,15 @@ const TYPES = [
   { value: "POINT_OF_SALE", label: "Point de vente" },
 ];
 
-export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, canDelete }: {
+export function AgencesClient({ agencies, agencyOptions, userOptions, teamOptions, canEdit, canCreate, canDelete }: {
   agencies: AgencyRow[];
   agencyOptions: Option[];
   userOptions: Option[];
+  /** Comptes à périmètre agence (les comptes consolidés gardent « toutes agences »). */
+  teamOptions: Option[];
   canEdit: boolean;
+  /** Création d'agence : réservée au coordinateur (périmètre entreprise). */
+  canCreate: boolean;
   canDelete: boolean;
 }) {
   const [showForm, setShowForm] = useState(false);
@@ -44,9 +50,11 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
   const [pending, startTransition] = useTransition();
 
   const [form, setForm] = useState<{ name: string; code: string; type: "AGENCE" | "DEPOT" | "POINT_OF_SALE"; address: string; phone: string; parentId: string; managerId: string }>({ name: "", code: "", type: "AGENCE", address: "", phone: "", parentId: "", managerId: "" });
+  const [team, setTeam] = useState<string[]>([]);
 
   function openCreate() {
     setEditing(null);
+    setTeam([]);
     setForm({ name: "", code: "", type: "AGENCE", address: "", phone: "", parentId: "", managerId: "" });
     setError(null);
     setShowForm(true);
@@ -54,6 +62,7 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
 
   function openEdit(a: AgencyRow) {
     setEditing(a);
+    setTeam([]);
     setForm({ name: a.name, code: a.code, type: a.type, address: a.address, phone: a.phone, parentId: a.parentId, managerId: a.managerId });
     setError(null);
     setShowForm(true);
@@ -62,7 +71,7 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
   function submit() {
     setError(null);
     startTransition(async () => {
-      const res = await saveAgencyAction({ id: editing?.id, ...form, parentId: form.parentId || null, managerId: form.managerId || null });
+      const res = await saveAgencyAction({ id: editing?.id, ...form, parentId: form.parentId || null, managerId: form.managerId || null, userIds: team });
       if (res.ok) setShowForm(false);
       else setError(res.error ?? "Erreur.");
     });
@@ -87,7 +96,7 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
           <h2>Agences & sites</h2>
           <p>Agences commerciales, dépôts et points de vente. La désactivation conserve l’historique.</p>
         </div>
-        {canEdit && <button className="btn btn-primary btn-sm" onClick={openCreate}><Plus size={14} /> Nouvelle agence</button>}
+        {(canEdit || canCreate) && <button className="btn btn-primary btn-sm" onClick={openCreate} disabled={!canCreate} title={canCreate ? undefined : "Réservé au coordinateur de l’entreprise"}><Plus size={14} /> Nouvelle agence</button>}
       </header>
 
       {error && <p className="form-error" style={{ margin: "0 16px 10px" }}>{error}</p>}
@@ -99,7 +108,7 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
           </thead>
           <tbody>
             {agencies.map((a) => (
-              <tr key={a.id} style={{ opacity: a.isActive ? 1 : 0.55 }}>
+              <tr key={a.id} style={{ opacity: a.isActive ? 1 : 0.55 }} {...rowEdit(canEdit && (() => openEdit(a)))}>
                 <td className="cell-strong num">{a.code}</td>
                 <td className="cell-strong">{a.name}</td>
                 <td><span className="pill blue"><i />{a.typeLabel}</span></td>
@@ -124,6 +133,7 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
                       <Power size={14} />
                     </button>
                   )}
+                  {canDelete && <DeleteButton kind="agency" id={a.id} name={a.name} />}
                 </td>
               </tr>
             ))}
@@ -154,12 +164,27 @@ export function AgencesClient({ agencies, agencyOptions, userOptions, canEdit, c
                     {agencyOptions.filter((o) => o.id !== editing?.id).map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                   </select>
                 </label>
-                <label className="field"><span>Responsable</span>
+                <label className="field"><span>Responsable <small style={{ color: "var(--faint)" }}>(facultatif)</small></span>
                   <select style={inputStyle} value={form.managerId} onChange={(e) => setForm({ ...form, managerId: e.target.value })}>
                     <option value="">— Non assigné —</option>
                     {userOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
                   </select>
                 </label>
+              </div>
+              <div className="field">
+                <span>Rattacher des utilisateurs existants <small style={{ color: "var(--faint)" }}>(facultatif — vous pourrez le faire plus tard depuis la fiche utilisateur)</small></span>
+                {teamOptions.length === 0 ? (
+                  <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--muted)" }}>Aucun utilisateur pour l’instant : créez l’agence d’abord, les comptes employés pourront ensuite y être rattachés.</p>
+                ) : (
+                  <div style={{ maxHeight: 130, overflowY: "auto", border: "1px solid var(--line)", borderRadius: 9, padding: "4px 10px" }}>
+                    {teamOptions.map((o) => (
+                      <label key={o.id} style={{ display: "flex", alignItems: "center", gap: 8, padding: "5px 0", fontSize: 12.5 }}>
+                        <input type="checkbox" checked={team.includes(o.id)} onChange={() => setTeam((t) => t.includes(o.id) ? t.filter((x) => x !== o.id) : [...t, o.id])} />
+                        {o.label}
+                      </label>
+                    ))}
+                  </div>
+                )}
               </div>
               <label className="field"><span>Adresse</span><input style={inputStyle} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Ville, quartier…" /></label>
               {error && <p className="form-error">{error}</p>}

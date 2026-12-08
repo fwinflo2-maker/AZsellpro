@@ -14,6 +14,8 @@ export default async function AdminSecuritePage() {
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
+  // La sécurité est nationale : réservée au périmètre entreprise.
+  if (ctx.profile.scope === "agency") redirect("/administration");
 
   const companyId = ctx.companyId!;
   const [roles, settings, sessions, devices] = await Promise.all([
@@ -36,9 +38,9 @@ export default async function AdminSecuritePage() {
   const complexity = typeof get("passwordComplexity") === "string" ? String(get("passwordComplexity")).split(",").filter(Boolean) : ["upper", "lower", "digit"];
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <AdminTabs />
-      <header className="page-head">
+      <header className="page-head erp-home-head">
         <div>
           <span className="eyebrow">Administration · sécurité</span>
           <h1>Sécurité &amp; accès</h1>

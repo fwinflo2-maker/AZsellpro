@@ -13,6 +13,8 @@ export default async function CircuitsPage() {
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
+  // Les circuits de validation sont nationaux : réservés au périmètre entreprise.
+  if (ctx.profile.scope === "agency") redirect("/administration");
 
   const [flows, roles, agencies, users, delegations] = await Promise.all([
     prisma.approvalFlow.findMany({
@@ -37,7 +39,14 @@ export default async function CircuitsPage() {
   const userName = new Map(users.map((u) => [u.id, u.name]));
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <header className="page-head erp-home-head">
+        <div>
+          <span className="eyebrow">Administration · circuits</span>
+          <h1>Circuits de validation</h1>
+          <p>Étapes d’approbation par montant, délégations et test à blanc.</p>
+        </div>
+      </header>
       <AdminTabs />
       <CircuitsClient
         flows={flows.map((f) => ({

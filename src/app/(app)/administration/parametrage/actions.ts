@@ -5,9 +5,9 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { setSetting, deleteSetting } from "@/lib/settings";
-import { importOhadaStandard } from "@/lib/ohada";
+import { applySyscohadaPlan } from "@/lib/ohada-migration";
 import { runBackup, testRestore } from "@/lib/backups";
-import { runImport, type ImportKind } from "@/lib/imports";
+import { parseCsv, parseImportFile, runImport, type ImportFormat, type ImportKind } from "@/lib/imports";
 import { closeFiscalYear, reopenFiscalYear } from "@/lib/compta";
 
 interface ParamResult { ok: boolean; error?: string; message?: string }
@@ -15,6 +15,10 @@ interface ParamResult { ok: boolean; error?: string; message?: string }
 async function requireParam(action: "view" | "edit" | "delete" | "close" | "reopen") {
   const ctx = await getSessionContext();
   if (!ctx?.companyId) return { ctx: null as null, error: "Session requise." };
+  // Le paramétrage entreprise est national : réservé au périmètre entreprise.
+  if (ctx.profile.scope === "agency") {
+    return { ctx: null as null, error: "Le paramétrage est réservé au coordinateur de l'entreprise." };
+  }
   // Paramétrage = module administration ; actions sensibles bornées aux droits.
   const permAction = action === "view" ? "view" : action === "close" ? "close" : action === "reopen" ? "reopen" : action;
   if (!ctx.can("administration", permAction as never)) {
@@ -305,9 +309,15 @@ export async function deleteTemplateAction(id: string): Promise<ParamResult> {
 export async function importOhadaAction(): Promise<ParamResult> {
   const { ctx, error } = await requireParam("edit");
   if (!ctx) return { ok: false, error };
-  const res = await importOhadaStandard({ companyId: ctx.companyId!, dbUser: ctx.dbUser });
+  const res = await applySyscohadaPlan(ctx.companyId!, ctx.dbUser ? { id: ctx.dbUser.id } : null);
   revalidateParam();
-  return { ok: true, message: `Import SYSCOHADA révisé : ${res.created} comptes créés, ${res.skipped} déjà présents${res.errors.length ? `, ${res.errors.length} erreur(s)` : ""}.` };
+  return {
+    ok: true,
+    message: `Import SYSCOHADA révisé : ${res.created} comptes créés, ${res.skipped} déjà présents`
+      + `${res.relabeled ? `, ${res.relabeled} libellé(s) corrigé(s)` : ""}`
+      + `${res.errors.length ? `, ${res.errors.length} erreur(s)` : ""}.`
+      + `${res.warnings.length ? ` À vérifier : ${res.warnings.slice(0, 5).join(" · ")}${res.warnings.length > 5 ? ` (+${res.warnings.length - 5})` : ""}` : ""}`,
+  };
 }
 
 export async function saveAccountAction(input: {
@@ -376,16 +386,30 @@ export async function testRestoreAction(runId: string): Promise<ParamResult & { 
 // ─── Imports ────────────────────────────────────────────────────────────────
 
 export async function importDataAction(input: {
-  kind: ImportKind; fileName: string; csv: string;
+  kind: ImportKind; fileName: string; format?: ImportFormat;
+  /** Contenu du fichier en base64 (CSV/TXT, Excel .xlsx, export Sage). */
+  data?: string;
+  /** Rétro-compatibilité : contenu CSV texte. */
+  csv?: string;
 }): Promise<ParamResult & { okRows?: number; totalRows?: number; issues?: { row: number; field: string; message: string }[] }> {
   const { ctx, error } = await requireParam("edit");
   if (!ctx) return { ok: false, error };
-  if (!input.csv?.trim()) return { ok: false, error: "Fichier vide." };
+  let rows: string[][];
+  try {
+    if (input.data) rows = parseImportFile(input.format ?? "csv", input.data, input.fileName || "import");
+    else if (input.csv?.trim()) rows = parseCsv(input.csv);
+    else return { ok: false, error: "Fichier vide." };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Fichier illisible." };
+  }
   const res = await runImport(
     { companyId: ctx.companyId!, userId: ctx.dbUser?.id ?? null, fileName: input.fileName || "import.csv" },
-    input.kind, input.csv,
+    input.kind, rows,
   );
   revalidateParam();
+  revalidatePath("/clients");
+  revalidatePath("/fournisseurs");
+  revalidatePath("/articles");
   return {
     ok: res.issues.length === 0,
     message: `${res.okRows}/${res.totalRows} lignes importées, ${res.issues.length} anomalie(s).`,

@@ -1,0 +1,323 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   INTERFACE CLASSIQUE — style « logiciel de bureau Windows »
+   Barre de menus · bandeau bleu · raccourcis · colonne KPI · tuiles
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.cl-app {
+  --cl-blue: #1e8fff;
+  --cl-blue-deep: #0b6fd6;
+  --cl-blue-ink: #ffffff;
+  --cl-panel: #f1f3f6;
+  --cl-line: #d5dae2;
+  --mod: #1e8fff;
+  --mod-strong: #0b6fd6;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100vh;
+  min-height: 0;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--font-sans);
+}
+
+/* ── Barre de menus ─────────────────────────────────────────────────────── */
+.cl-menubar {
+  display: flex; align-items: stretch; gap: 0;
+  padding: 0 6px; height: 34px;
+  background: #fff; border-bottom: 1px solid var(--cl-line);
+  font-size: 14px; position: relative; z-index: 60;
+  overflow-x: auto; scrollbar-width: none;
+}
+.cl-menubar::-webkit-scrollbar { display: none; }
+.cl-menu { position: relative; display: flex; }
+.cl-menu-btn {
+  border: 0; background: transparent; color: #111827; font: inherit;
+  padding: 0 10px; cursor: pointer; white-space: nowrap; border-radius: 3px; margin: 3px 0;
+}
+.cl-menu-btn:hover, .cl-menu-btn.is-open { background: #e5f1fb; box-shadow: inset 0 0 0 1px #cce4f7; }
+.cl-burger { display: none; border: 0; background: transparent; padding: 0 8px; cursor: pointer; }
+.cl-dropdown {
+  position: fixed; margin-top: 34px; min-width: 260px; padding: 4px;
+  background: #fff; border: 1px solid #c9d0da; border-radius: 6px;
+  box-shadow: 0 10px 28px rgb(15 23 42 / 18%);
+  animation: cl-drop .12s ease-out;
+}
+@keyframes cl-drop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.cl-dropdown a {
+  display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 6px;
+  color: #111827; text-decoration: none; border-radius: 4px; font-size: 14px;
+}
+.cl-dropdown a:hover { background: #e5f1fb; }
+.cl-dropdown hr { border: 0; border-top: 1px solid #e5e7eb; margin: 4px 6px; }
+
+/* ── Bandeau bleu ───────────────────────────────────────────────────────── */
+.cl-banner {
+  display: flex; align-items: center; gap: 24px;
+  min-height: 68px; padding: 8px 18px;
+  background: linear-gradient(180deg, var(--cl-blue), var(--cl-blue-deep));
+  color: var(--cl-blue-ink);
+}
+.cl-brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; min-width: 220px; }
+.cl-brand img { width: 42px; height: 42px; object-fit: contain; background: #fff; border-radius: 8px; padding: 3px; }
+.cl-brand small { display: block; font-size: 11px; font-style: italic; opacity: .9; text-align: center; }
+.cl-brand b {
+  display: block; font-size: 24px; letter-spacing: 1.5px; text-transform: uppercase;
+  font-family: "Orbitron", var(--font-sans); font-weight: 800;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 18%);
+  max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cl-search {
+  display: flex; align-items: stretch; flex: 1; max-width: 560px; height: 30px;
+  background: #fff; border-radius: 3px; overflow: hidden;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 18%);
+}
+.cl-search > button[type="button"] {
+  border: 0; background: #fff; color: #111827; font: inherit; font-size: 13px;
+  padding: 0 22px; cursor: pointer;
+}
+.cl-search > button.is-on { background: var(--cl-blue); color: #fff; }
+.cl-search input { flex: 1; min-width: 60px; border: 0; outline: 0; padding: 0 10px; font: inherit; font-size: 13px; color: #111827; }
+.cl-search-go { border: 0; background: #f3f4f6; padding: 0 10px; cursor: pointer; color: #374151; }
+.cl-banner-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.cl-agency {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px;
+  border-radius: 4px; background: rgb(255 255 255 / 16%); color: #fff; font-size: 12.5px; font-weight: 600;
+}
+.cl-agency select { border: 0; outline: 0; background: transparent; color: #fff; font: inherit; cursor: pointer; max-width: 200px; }
+.cl-agency option { color: #111827; }
+.cl-badge-btn {
+  position: relative; display: grid; place-items: center; width: 32px; height: 30px;
+  border-radius: 4px; color: #fff; background: rgb(255 255 255 / 12%);
+}
+.cl-badge-btn:hover { background: rgb(255 255 255 / 24%); }
+.cl-badge-btn i {
+  position: absolute; top: -4px; right: -4px; min-width: 16px; height: 16px; padding: 0 3px;
+  border-radius: 999px; background: #fbbf24; color: #111827; font-size: 9.5px; font-style: normal;
+  font-weight: 700; display: grid; place-items: center;
+}
+.cl-badge-btn i.red { background: #ef4444; color: #fff; }
+
+/* ── Corps : raccourcis + zone de travail ───────────────────────────────── */
+.cl-body { display: grid; grid-template-columns: clamp(220px, 18vw, 270px) 14px minmax(0, 1fr); min-height: 0; }
+.cl-app.is-collapsed .cl-body { grid-template-columns: 56px 14px minmax(0, 1fr); }
+.cl-side {
+  display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto;
+  padding: 8px 6px; background: var(--cl-panel); border-right: 1px solid var(--cl-line);
+}
+.cl-user {
+  display: flex; align-items: center; gap: 8px; padding: 6px 4px 10px; margin-bottom: 4px;
+  border-bottom: 1px solid var(--cl-line); color: #111827; text-decoration: none;
+}
+.cl-avatar {
+  flex: 0 0 30px; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  background: linear-gradient(135deg, #60a5fa, #2563eb); color: #fff; font-size: 11px; font-weight: 700;
+}
+.cl-avatar { overflow: hidden; }
+.cl-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cl-user-copy { min-width: 0; }
+.cl-user-copy b, .cl-user-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-user-copy b { font-size: 13.5px; font-weight: 600; }
+.cl-user-copy small { font-size: 11.5px; color: #6b7280; }
+.cl-side nav { display: flex; flex-direction: column; gap: 2px; }
+.cl-side-link {
+  display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 4px;
+  color: #111827; text-decoration: none; font: inherit; font-size: 14px; line-height: 1.25;
+  border: 0; background: transparent; cursor: pointer; text-align: left; width: 100%;
+}
+.cl-side-link span:not(.cl-glyph) { min-width: 0; overflow-wrap: anywhere; }
+.cl-side-link:hover { background: #fff; }
+.cl-side-link.is-active { background: #fff; box-shadow: 0 1px 2px rgb(15 23 42 / 10%); font-weight: 600; }
+.cl-side-logout {
+  margin-top: auto; display: flex; align-items: center; gap: 6px; padding: 6px; border: 0;
+  background: transparent; color: #6b7280; font: inherit; font-size: 12px; cursor: pointer; border-radius: 4px;
+}
+.cl-side-logout:hover { background: #fee2e2; color: #b91c1c; }
+.cl-app.is-collapsed .cl-side-link span:not(.cl-glyph),
+.cl-app.is-collapsed .cl-user-copy,
+.cl-app.is-collapsed .cl-side-logout span { display: none; }
+.cl-app.is-collapsed .cl-side-link { justify-content: center; }
+.cl-collapse {
+  border: 0; border-right: 1px solid var(--cl-line); background: #fafbfc; color: #111827;
+  cursor: pointer; padding: 0; display: grid; place-items: center;
+}
+.cl-collapse:hover { background: #e5f1fb; }
+.cl-work { min-width: 0; min-height: 0; overflow: auto; background: #fff; }
+.cl-work > :not(.cl-home) { max-width: 1560px; margin: 0 auto; padding: 22px 26px 34px; }
+
+/* ── Icônes colorées ────────────────────────────────────────────────────── */
+.cl-glyph {
+  flex: none; display: inline-grid; place-items: center; border-radius: 9px;
+  color: #fff;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--g) 78%, #fff), var(--g));
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--g) 35%, transparent), inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+.cl-dropdown .cl-glyph, .cl-side-link .cl-glyph { border-radius: 6px; }
+
+/* ── Barre d'état ───────────────────────────────────────────────────────── */
+.cl-status {
+  display: flex; align-items: stretch; height: 24px; font-size: 12px;
+  background: var(--cl-panel); border-top: 1px solid var(--cl-line);
+}
+.cl-status > span { display: flex; align-items: center; padding: 0 14px; border-left: 1px solid var(--cl-line); color: #9ca3af; font-weight: 600; }
+.cl-status > span.on { color: #111827; }
+.cl-status > span:last-child { color: #111827; min-width: 130px; justify-content: center; }
+.cl-status-main { flex: 1; border-left: 0 !important; color: #4b5563 !important; font-weight: 400 !important; }
+
+/* ── Accueil : colonne KPI + grille de tuiles ───────────────────────────── */
+.cl-home { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 6px; padding: 4px 6px 10px; min-height: 100%; }
+.cl-kpis { display: flex; flex-direction: column; gap: 4px; }
+.cl-kpi-block { padding: 6px 4px; text-align: center; border: 1px solid #c7d2e0; }
+.cl-kpi-block.blue { background: linear-gradient(180deg, var(--cl-blue), var(--cl-blue-deep)); border-color: var(--cl-blue-deep); color: #fff; }
+.cl-kpi-block.white { background: #fff; }
+.cl-kpi-block > div { padding: 5px 0; }
+.cl-kpi-block small { display: block; font-size: 12px; opacity: .92; }
+.cl-kpi-block.white small { color: #9ca3af; }
+.cl-kpi-block b { display: block; font-size: 15px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.cl-kpi-block.white b { color: var(--cl-blue-deep); }
+
+.cl-tiles { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 28px; align-content: start; }
+.cl-tile-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.cl-tile-col h2 {
+  grid-column: 1 / -1; margin: 4px 0 2px; font-size: 10.5px; font-weight: 700; letter-spacing: 1.2px;
+  text-transform: uppercase; color: #94a3b8;
+}
+.cl-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  min-height: 84px; padding: 8px 6px 6px; border-bottom: 1px solid #c9ced6;
+  color: #111827; text-decoration: none; font-size: 13px; text-align: center;
+  transition: background-color .15s ease, transform .15s ease;
+}
+.cl-tile:hover { background: #eef6ff; }
+.cl-tile:hover .cl-glyph { transform: translateY(-2px) scale(1.04); }
+.cl-tile .cl-glyph { transition: transform .15s ease; }
+.cl-tile:focus-visible { outline: 2px solid var(--cl-blue); outline-offset: -2px; }
+.cl-empty { grid-column: 1 / -1; padding: 30px; color: #6b7280; text-align: center; }
+
+/* ── Responsive ─────────────────────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .cl-tiles { grid-template-columns: 1fr; }
+  .cl-brand { min-width: 0; }
+  .cl-brand b { font-size: 18px; }
+}
+@media (max-width: 760px) {
+  .cl-app { height: auto; min-height: 100vh; }
+  .cl-burger { display: block; }
+  .cl-banner { flex-wrap: wrap; gap: 10px; }
+  .cl-search { order: 3; max-width: none; flex-basis: 100%; }
+  .cl-search > button[type="button"] { padding: 0 10px; }
+  .cl-body, .cl-app.is-collapsed .cl-body { grid-template-columns: 1fr; }
+  .cl-collapse { display: none; }
+  .cl-side { display: none; }
+  .cl-side.is-open { display: flex; position: fixed; inset: 98px auto 0 0; width: 220px; z-index: 50; box-shadow: 6px 0 24px rgb(0 0 0 / 18%); }
+  .cl-home { grid-template-columns: 1fr; }
+  .cl-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .cl-tile-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media print {
+  .cl-app { display: block; height: auto; }
+  .cl-menubar, .cl-banner, .cl-side, .cl-collapse, .cl-status { display: none !important; }
+  .cl-body { display: block; }
+  .cl-work { overflow: visible; }
+  .cl-work > :not(.cl-home) { padding: 0; max-width: none; }
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   HARMONISATION DES ÉCRANS DANS L'INTERFACE CLASSIQUE
+   Tous les tableaux de bord (Supervision, Direction, Administration, espaces
+   métier) reprennent l'aspect de l'accueil : indicateurs sur fond bleu,
+   tuiles icône + libellé séparées par un filet, cartes à angles nets,
+   en-têtes de tableaux bleu clair. Limité à .cl-work — aucun impact ailleurs.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.cl-work .page-stack { gap: 14px; }
+
+/* Titre de page : bandeau compact façon fenêtre */
+.cl-work .page-head {
+  margin-bottom: 4px; padding: 10px 14px; align-items: center;
+  background: linear-gradient(180deg, #f8fbff, #eef5ff);
+  border: 1px solid #cfe0f5; border-left: 4px solid var(--cl-blue); border-radius: 4px;
+}
+.cl-work .page-head h1 { margin: 2px 0; font-size: 19px; }
+.cl-work .page-head .eyebrow { color: var(--cl-blue-deep); }
+
+/* Cartes */
+.cl-work .card { border-radius: 4px; border-color: var(--cl-line); box-shadow: none; }
+.cl-work .card-head {
+  padding: 9px 14px; margin-bottom: 6px; align-items: center;
+  background: #f4f8fd; border-bottom: 1px solid var(--cl-line); border-radius: 4px 4px 0 0;
+}
+.cl-work .card-head h2 { margin: 0; font-size: 13.5px; color: #0f2a4a; }
+
+/* Tableaux : en-tête bleu clair, lignes zébrées */
+.cl-work .tbl th { background: #e6f0fb; color: #0f2a4a; border-bottom: 1px solid #c6d8ee; }
+.cl-work .tbl tbody tr:nth-child(even) { background: #fafcff; }
+.cl-work .tbl tbody tr:hover { background: #eaf4ff; }
+
+/* Indicateurs (KpiCard, StatCard, stats d'espace) : blocs bleus */
+.cl-work .kpi, .cl-work .stat, .cl-work .erp-stat {
+  border-radius: 4px; border: 1px solid var(--cl-blue-deep); box-shadow: none;
+  background: linear-gradient(180deg, var(--cl-blue), var(--cl-blue-deep)); color: #fff;
+}
+.cl-work .kpi::after { display: none; }
+.cl-work .kpi:hover, .cl-work .stat:hover { transform: none; box-shadow: 0 4px 14px rgb(11 111 214 / 25%); }
+.cl-work :is(.kpi-label, .kpi-value, .kpi-unit, .kpi-note, .stat-label, .stat-value, .stat-unit, .stat-sub, .stat-note,
+  .erp-stat-copy small, .erp-stat-copy b, .erp-stat-copy em) { color: #fff; }
+.cl-work :is(.kpi-label, .stat-label, .kpi-note, .stat-note, .stat-sub, .erp-stat-copy small, .erp-stat-copy em) { opacity: .88; }
+.cl-work :is(.kpi-icon, .stat-icon, .erp-stat-icon) { color: #fff !important; background: rgb(255 255 255 / 18%) !important; border-color: rgb(255 255 255 / 25%) !important; }
+.cl-work .kpi .pill, .cl-work .stat .pill { background: rgb(255 255 255 / 20%); color: #fff; }
+
+/* Lanceurs de tuiles (Administration, anciens espaces) → tuiles de l'accueil */
+.cl-work .erp-launch-group { border-bottom: 0; }
+.cl-work .erp-launch-group h2 { color: #94a3b8; font-size: 10.5px; letter-spacing: 1.2px; text-transform: uppercase; }
+.cl-work .erp-launch-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0 18px; }
+.cl-work .erp-launch-item, .cl-work .admin-launch-card {
+  border: 0; border-bottom: 1px solid #c9ced6; border-radius: 0; background: transparent; box-shadow: none;
+  min-height: 84px;
+}
+.cl-work .erp-launch-item:hover, .cl-work .admin-launch-card:hover { transform: none; background: #eef6ff; box-shadow: none; }
+.cl-work .erp-launch-icon {
+  color: #fff !important; border-radius: 9px;
+  background: linear-gradient(145deg, #5aa9ff, var(--cl-blue-deep)) !important;
+  box-shadow: 0 2px 5px rgb(11 111 214 / 30%), inset 0 1px 0 rgb(255 255 255 / 35%);
+}
+.cl-work .erp-launch-item:nth-child(4n + 1) .erp-launch-icon { background: linear-gradient(145deg, #2dd4bf, #0d9488) !important; }
+.cl-work .erp-launch-item:nth-child(4n + 2) .erp-launch-icon { background: linear-gradient(145deg, #fbbf24, #d97706) !important; }
+.cl-work .erp-launch-item:nth-child(4n) .erp-launch-icon { background: linear-gradient(145deg, #a78bfa, #7c3aed) !important; }
+
+/* Boutons et segments : angles plus nets, bleu application */
+.cl-work .btn { border-radius: 4px; }
+.cl-work .btn-primary { background: linear-gradient(180deg, var(--cl-blue), var(--cl-blue-deep)); border-color: var(--cl-blue-deep); }
+.cl-work .seg { border-radius: 4px; }
+
+/* ── Personnalisation de l'accueil ──────────────────────────────────────── */
+.cl-tiles-wrap { display: flex; flex-direction: column; min-width: 0; }
+.cl-tiles-tools { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; padding: 2px 0 4px; }
+.cl-tool-hint { flex: 1; font-size: 11.5px; color: #64748b; }
+.cl-tool-btn {
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 6px;
+  border: 1px solid #c7d2e0; background: #fff; color: #1f2937; font: inherit; font-size: 12px; cursor: pointer;
+}
+.cl-tool-btn:hover { background: #eef6ff; }
+.cl-tool-btn.primary { background: var(--cl-blue); border-color: var(--cl-blue-deep); color: #fff; }
+.cl-tool-btn:disabled { opacity: .6; cursor: default; }
+.cl-tile.is-edit { position: relative; cursor: grab; border: 1px dashed #93c5fd; margin: 2px; border-radius: 8px; background: #f8fbff; }
+.cl-tile.is-edit.is-drag { opacity: .45; }
+.cl-tile.is-edit.is-hidden { opacity: .4; background: repeating-linear-gradient(45deg, #f1f5f9, #f1f5f9 6px, #fff 6px, #fff 12px); }
+.cl-tile-ctrl { display: flex; gap: 3px; }
+.cl-tile-ctrl button {
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 1px solid #c7d2e0;
+  background: #fff; color: #334155; cursor: pointer; padding: 0;
+}
+.cl-tile-ctrl button:disabled { opacity: .35; cursor: default; }
+
+/* ── Tuiles d'accueil : grille continue ─────────────────────────────────────
+   Les sections ne forment plus deux colonnes de hauteurs inégales (qui
+   laissaient des trous) : toutes les tuiles s'enchaînent à la suite sur toute
+   la largeur, chaque titre de section occupant une ligne entière. */
+.cl-tiles { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 0; }
+.cl-tile-col { display: contents; }
+.cl-tile-col h2 { grid-column: 1 / -1; margin: 14px 0 2px; padding-bottom: 4px; border-bottom: 1px solid #e5e7eb; }
+.cl-tile-col:first-child h2 { margin-top: 4px; }
+@media (max-width: 1100px) { .cl-tiles { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); } }
+@media (max-width: 760px) { .cl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

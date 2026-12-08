@@ -4,6 +4,7 @@ import { nextLettrageCode, matchAutoLettrageGroups, type LettrageCandidate } fro
 export { nextLettrageCode, matchAutoLettrageGroups, type LettrageCandidate };
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
+import { syncStockVariation } from "@/lib/stock-accounting";
 
 /**
  * Comptabilité SYSCOHADA — lectures : balance générale, journal des écritures,
@@ -13,25 +14,51 @@ import { logAudit } from "@/lib/audit";
 
 const num = (v: unknown) => Number(v ?? 0);
 
-/** Balance générale : totaux débit/crédit par compte sur le périmètre. */
-export async function getBalance(companyId: string, agencyIds?: string[]) {
+export interface BalancePeriod { startDate: Date; endDate: Date }
+
+/**
+ * Balance générale d'un exercice (SYSCOHADA) :
+ *  • comptes de bilan (classes 1 à 5) : soldes CUMULÉS jusqu'à la fin de l'exercice ;
+ *  • comptes de gestion (classes 6, 7, 8) : mouvements de l'exercice seulement ;
+ *  • le résultat des exercices antérieurs non encore soldé par écriture de
+ *    clôture est porté sur 130 « Résultat en instance d'affectation », ce qui
+ *    garantit un bilan équilibré d'un exercice à l'autre.
+ * Sans période : toutes les écritures (compatibilité).
+ */
+export async function getBalance(companyId: string, agencyIds?: string[], period?: BalancePeriod | null) {
   const lines = await prisma.journalEntryLine.findMany({
     where: {
-      entry: { companyId },
+      entry: { companyId, ...(period ? { entryDate: { lte: period.endDate } } : {}) },
       ...(agencyIds ? { OR: [{ agencyId: null }, { agencyId: { in: agencyIds } }] } : {}),
     },
-    include: { account: { select: { code: true, label: true, class: true } } },
+    include: {
+      account: { select: { code: true, label: true, class: true } },
+      entry: { select: { entryDate: true } },
+    },
   });
 
   const byAccount = new Map<string, { code: string; label: string; class: number; debit: number; credit: number }>();
+  let priorResult = 0; // Σ(crédit − débit) des classes 6-8 antérieures à l'exercice
   for (const l of lines) {
+    const cls = l.account.class;
+    if (period && cls >= 6 && cls <= 8 && l.entry.entryDate < period.startDate) {
+      priorResult += num(l.credit) - num(l.debit);
+      continue;
+    }
     const key = l.account.code;
     const row = byAccount.get(key) ?? {
-      code: l.account.code, label: l.account.label, class: l.account.class, debit: 0, credit: 0,
+      code: l.account.code, label: l.account.label, class: cls, debit: 0, credit: 0,
     };
     row.debit += num(l.debit);
     row.credit += num(l.credit);
     byAccount.set(key, row);
+  }
+  if (Math.abs(priorResult) >= 0.005) {
+    const row = byAccount.get("130") ?? {
+      code: "130", label: "Résultat en instance d'affectation (exercices antérieurs)", class: 1, debit: 0, credit: 0,
+    };
+    if (priorResult > 0) row.credit += priorResult; else row.debit += -priorResult;
+    byAccount.set("130", row);
   }
 
   return [...byAccount.values()]
@@ -88,6 +115,8 @@ export async function closeFiscalYear(
   fiscalYearId: string,
   userId?: string | null,
 ) {
+  // Les mouvements de stock de l'exercice doivent être passés avant la clôture.
+  await syncStockVariation(companyId);
   return prisma.$transaction(async (tx) => {
     const year = await tx.fiscalYear.findFirst({ where: { id: fiscalYearId, companyId } });
     if (!year) throw new Error("Exercice introuvable.");
@@ -217,19 +246,38 @@ export async function reverseJournalEntry(
 }
 
 /** Grand livre : toutes les lignes d'un compte avec leur écriture. */
-export async function getGrandLivre(companyId: string, accountId: string, agencyIds?: string[]) {
+export async function getGrandLivre(companyId: string, accountId: string, agencyIds?: string[], period?: BalancePeriod | null) {
   return prisma.journalEntryLine.findMany({
     where: {
       accountId,
-      entry: { companyId },
+      entry: { companyId, ...(period ? { entryDate: { gte: period.startDate, lte: period.endDate } } : {}) },
       ...(agencyIds ? { OR: [{ agencyId: null }, { agencyId: { in: agencyIds } }] } : {}),
     },
     include: {
       entry: { include: { journal: { select: { code: true } } } },
     },
     orderBy: [{ entry: { entryDate: "asc" } }, { id: "asc" }],
-    take: 500,
+    take: 3000,
   });
+}
+
+/**
+ * Solde d'ouverture d'un compte au début d'un exercice (report à nouveau) :
+ * cumul des mouvements antérieurs pour les comptes de bilan ; zéro pour les
+ * comptes de gestion (6-8), remis à zéro à chaque exercice.
+ */
+export async function getOpeningBalance(companyId: string, accountId: string, agencyIds: string[] | undefined, period: BalancePeriod) {
+  const account = await prisma.account.findFirst({ where: { id: accountId, companyId }, select: { class: true } });
+  if (!account || account.class >= 6) return { debit: 0, credit: 0 };
+  const agg = await prisma.journalEntryLine.aggregate({
+    where: {
+      accountId,
+      entry: { companyId, entryDate: { lt: period.startDate } },
+      ...(agencyIds ? { OR: [{ agencyId: null }, { agencyId: { in: agencyIds } }] } : {}),
+    },
+    _sum: { debit: true, credit: true },
+  });
+  return { debit: num(agg._sum.debit), credit: num(agg._sum.credit) };
 }
 
 // ─── Lettrage comptable (AN-08) ─────────────────────────────────────────────

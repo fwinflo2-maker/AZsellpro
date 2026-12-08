@@ -9,8 +9,8 @@ export const splashConfig = {
   particleDensity: 1,
   /** Nombre max de particules "données" en cascade. */
   dataColumns: 26,
-  /** Afficher la carte stylisée d'Afrique Centrale et ses arcs. */
-  showMap: true,
+  /** Carte 2D d'Afrique Centrale (désactivée : le globe 3D WebGL la remplace). */
+  showMap: false,
   /** Sons de démarrage (bips WebAudio — aucun fichier externe requis). */
   sounds: {
     enabled: false,

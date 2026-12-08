@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Lock, Unlock, Pencil, X } from "lucide-react";
 import { saveFiscalYearAction, closeFiscalYearAction, reopenFiscalYearAction } from "../actions";
 import { Spinner } from "@/components/spinner";
+import { rowEdit } from "@/components/popup";
 
 interface Fy { id: string; label: string; status: string; startDate: string; endDate: string }
 
@@ -65,7 +66,7 @@ export function ExercicesSection({ years, canEdit, canClose, canReopen }: {
           <thead><tr><th>Exercice</th><th>Du</th><th>Au</th><th>Statut</th><th /></tr></thead>
           <tbody>
             {years.map((f) => (
-              <tr key={f.id}>
+              <tr key={f.id} {...rowEdit(canEdit && f.status === "OPEN" && (() => openEdit(f)))}>
                 <td className="cell-strong">{f.label}</td>
                 <td className="cell-muted">{f.startDate}</td>
                 <td className="cell-muted">{f.endDate}</td>

@@ -27,7 +27,7 @@ export function DirectionRapportsClient({ bundles }: { bundles: Record<string, B
     a.href = url;
     a.download = `${key}-${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
   }
 
   async function downloadPdf(key: string) {
@@ -58,7 +58,7 @@ export function DirectionRapportsClient({ bundles }: { bundles: Record<string, B
       a.href = url;
       a.download = `${key}-${new Date().toISOString().slice(0, 10)}.pdf`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Impossible de générer le PDF");
     } finally {

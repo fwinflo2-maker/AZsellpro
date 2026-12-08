@@ -15,9 +15,13 @@ export default async function AgencesPage() {
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
 
+  const agencyScope = ctx.profile.scope === "agency";
+  const agencyFilter = agencyScope ? { id: { in: ctx.agencyIds } } : {};
+  const userAgencyFilter = agencyScope ? { agencies: { some: { agencyId: { in: ctx.agencyIds } } } } : {};
+
   const [agencies, users] = await Promise.all([
     prisma.agency.findMany({
-      where: { companyId: ctx.companyId! },
+      where: { companyId: ctx.companyId!, ...agencyFilter },
       orderBy: { code: "asc" },
       include: {
         _count: { select: { userAgencies: true, cashRegisters: true, documents: true } },
@@ -26,14 +30,21 @@ export default async function AgencesPage() {
       },
     }),
     prisma.user.findMany({
-      where: { companyId: ctx.companyId!, isActive: true },
-      select: { id: true, name: true },
+      where: { companyId: ctx.companyId!, isActive: true, ...userAgencyFilter },
+      select: { id: true, name: true, role: { select: { scope: true } } },
       orderBy: { name: "asc" },
     }),
   ]);
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <header className="page-head erp-home-head">
+        <div>
+          <span className="eyebrow">Administration · agences</span>
+          <h1>Agences &amp; sites</h1>
+          <p>Agences commerciales, dépôts et points de vente de l’entreprise.</p>
+        </div>
+      </header>
       <AdminTabs />
       <AgencesClient
         agencies={agencies.map((a) => ({
@@ -55,7 +66,9 @@ export default async function AgencesPage() {
         }))}
         agencyOptions={agencies.map((a) => ({ id: a.id, label: `${a.code} — ${a.name}` }))}
         userOptions={users.map((u) => ({ id: u.id, label: u.name }))}
+        teamOptions={users.filter((u) => u.role.scope === "AGENCY").map((u) => ({ id: u.id, label: u.name }))}
         canEdit={ctx.can("administration", "edit")}
+        canCreate={!agencyScope && ctx.can("administration", "create")}
         canDelete={ctx.can("administration", "delete")}
       />
     </div>

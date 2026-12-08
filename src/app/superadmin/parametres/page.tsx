@@ -37,6 +37,7 @@ export default async function SuperadminParametresPage() {
     }),
   ]);
 
+
   const adminRows = superAdmins.map((a) => ({
     id: a.id,
     name: a.name,

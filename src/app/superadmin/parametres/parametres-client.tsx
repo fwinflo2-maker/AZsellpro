@@ -1,5 +1,6 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition, type CSSProperties } from "react";
 import { KeyRound, Pencil, Power, Plus, ShieldCheck, Trash2, X } from "lucide-react";
 import type { PlatformSettings } from "@/lib/platform-settings";
@@ -94,19 +95,11 @@ function SettingsSection({ settings }: { settings: PlatformSettings }) {
       <header className="card-head">
         <div>
           <h2>Paramètres plateforme</h2>
-          <p>Valeurs appliquées à l’inscription publique et à la page de connexion.</p>
+          <p>Valeurs appliquées aux entreprises créées par le superadmin et à la page de connexion.</p>
         </div>
       </header>
       <div className="modal-body" style={{ paddingTop: 4 }}>
         <div className="form-grid-2">
-          <label className="field" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <input
-              type="checkbox" checked={form.onboardingEnabled}
-              onChange={(e) => setForm({ ...form, onboardingEnabled: e.target.checked })}
-              style={{ width: 16, height: 16, accentColor: "var(--accent)" }}
-            />
-            <span>Inscription publique activée</span>
-          </label>
           <label className="field"><span>Pays par défaut</span>
             <input style={inputStyle} value={form.defaultCountry} maxLength={4}
               onChange={(e) => setForm({ ...form, defaultCountry: e.target.value.toUpperCase() })} placeholder="CG" />
@@ -115,7 +108,7 @@ function SettingsSection({ settings }: { settings: PlatformSettings }) {
             <input style={inputStyle} value={form.defaultCurrency} maxLength={4}
               onChange={(e) => setForm({ ...form, defaultCurrency: e.target.value.toUpperCase() })} placeholder="XAF" />
           </label>
-          <label className="field"><span>Agences max à l’inscription</span>
+          <label className="field"><span>Agences max à la création</span>
             <input style={inputStyle} type="number" min={1} max={50} value={form.maxAgencies}
               onChange={(e) => setForm({ ...form, maxAgencies: e.target.value })} />
           </label>
@@ -202,7 +195,7 @@ function AdminsSection({ admins, currentId }: { admins: SuperAdminRow[]; current
               <input style={inputStyle} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="admin@azsellpro.ci" />
             </label>
             <label className="field"><span>Mot de passe</span>
-              <input style={inputStyle} type="password" minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8 caractères minimum" />
+              <PasswordInput style={inputStyle} minLength={8} value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder="8 caractères minimum" />
             </label>
           </div>
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
@@ -311,7 +304,7 @@ function EmailSection({ currentEmail }: { currentEmail: string }) {
       <div className="modal-body" style={{ paddingTop: 4 }}>
         <div className="form-grid-2">
           <label className="field"><span>Mot de passe actuel</span>
-            <input style={inputStyle} type="password" autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
+            <PasswordInput style={inputStyle} autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
           </label>
           <label className="field"><span>Nouvel email</span>
             <input style={inputStyle} type="email" autoComplete="email" value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} placeholder="superadmin@azsellpro.ci" />
@@ -360,13 +353,13 @@ function PasswordSection() {
       <div className="modal-body" style={{ paddingTop: 4 }}>
         <div className="form-grid-2">
           <label className="field"><span>Mot de passe actuel</span>
-            <input style={inputStyle} type="password" autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
+            <PasswordInput style={inputStyle} autoComplete="current-password" value={form.current} onChange={(e) => setForm({ ...form, current: e.target.value })} />
           </label>
           <label className="field"><span>Nouveau mot de passe</span>
-            <input style={inputStyle} type="password" autoComplete="new-password" minLength={8} value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} />
+            <PasswordInput style={inputStyle} autoComplete="new-password" minLength={8} value={form.next} onChange={(e) => setForm({ ...form, next: e.target.value })} />
           </label>
           <label className="field"><span>Confirmation</span>
-            <input style={inputStyle} type="password" autoComplete="new-password" minLength={8} value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
+            <PasswordInput style={inputStyle} autoComplete="new-password" minLength={8} value={form.confirm} onChange={(e) => setForm({ ...form, confirm: e.target.value })} />
           </label>
         </div>
         <Notice message={message} />

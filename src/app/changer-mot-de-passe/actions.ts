@@ -19,9 +19,18 @@ export interface PasswordChangeResult {
 export async function changeOwnPasswordAction(input: {
   password: string;
   confirm: string;
+  /** Mot de passe actuel — exigé pour un changement volontaire (hors mot de passe temporaire). */
+  current?: string;
 }): Promise<PasswordChangeResult> {
   const ctx = await getSessionContext();
   if (!ctx?.dbUser) return { ok: false, error: "Session expirée, reconnectez-vous." };
+
+  if (!ctx.dbUser.mustChangePassword) {
+    const row = await prisma.user.findUnique({ where: { id: ctx.dbUser.id }, select: { passwordHash: true } });
+    if (!row || !input.current || !(await bcrypt.compare(input.current, row.passwordHash))) {
+      return { ok: false, error: "Mot de passe actuel incorrect." };
+    }
+  }
 
   const password = input.password ?? "";
   if (password !== input.confirm) return { ok: false, error: "Les deux mots de passe ne correspondent pas." };

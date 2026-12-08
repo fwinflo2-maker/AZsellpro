@@ -1,10 +1,14 @@
 import { connection } from "next/server";
-import { AppShell } from "@/components/app-shell";
+import { ClassicShell } from "@/components/classic/classic-shell";
+import { classicMenus, classicSearchModes, classicSidebar } from "@/lib/classic-home";
 import { ChangePasswordForm } from "@/components/change-password-form";
 import { getSessionContext } from "@/lib/session";
-import { visibleModules } from "@/lib/module-access";
 import { prisma } from "@/lib/prisma";
+import { getAvatar } from "@/lib/user-avatar";
 import { TwoFactorSetup } from "./securite/two-factor-setup";
+import { CompanySetup } from "./company-setup";
+import { isSetupPending } from "@/lib/company-setup";
+import { getAnnouncement } from "@/lib/announcement";
 
 export const instant = false;
 
@@ -52,21 +56,52 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     );
   }
 
-  // Écrans visibles = miroir exact des gardes serveur (évite les liens
-  // qui mènent à une redirection — ex. Direction générale pour un comptable).
-  const [access, company] = await Promise.all([
-    ctx ? visibleModules(ctx).then((s) => [...s]) : Promise.resolve(undefined),
-    ctx?.companyId
-      ? prisma.company.findUnique({
-          where: { id: ctx.companyId },
-          select: { name: true, legalForm: true, logoUrl: true },
-        })
-      : Promise.resolve(null),
-  ]);
+  // Compte ouvert avec le seul nom de l'administrateur : l'entreprise est à
+  // renseigner avant d'entrer dans l'application.
+  if (ctx?.companyId && ctx.can("administration", "edit") && (await isSetupPending(ctx.companyId))) {
+    return (
+      <div className="login-scene">
+        <main className="login-glass" style={{ maxWidth: 560 }}>
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 18 }}>
+            <span style={{ fontSize: 10, fontWeight: 750, letterSpacing: "1.4px", textTransform: "uppercase", color: "var(--accent-strong)" }}>
+              AZsellpro+ · Première connexion
+            </span>
+            <h1 style={{ margin: 0, fontSize: 22, color: "var(--ink)" }}>Votre entreprise</h1>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 12.5 }}>Bienvenue {ctx.dbUser?.name}. Renseignez votre société pour ouvrir votre espace.</p>
+          </div>
+          <CompanySetup needsAgency={ctx.agencies.length === 0} />
+        </main>
+      </div>
+    );
+  }
+
+  // Menus, raccourcis et modes de recherche : filtrés côté serveur selon les
+  // droits effectifs (src/lib/classic-home.ts — miroir des gardes de pages).
+  const company = ctx?.companyId
+    ? await prisma.company.findUnique({
+        where: { id: ctx.companyId },
+        select: { name: true, legalForm: true, logoUrl: true },
+      })
+    : null;
+  const avatar = ctx?.companyId && ctx.dbUser ? await getAvatar(ctx.companyId, ctx.dbUser.id) : null;
+
+  const announcement = ctx ? await getAnnouncement() : null;
 
   return (
-    <AppShell profile={ctx?.profile ?? null} agencies={ctx?.agencies ?? []} access={access} company={company}>
+    <ClassicShell
+      avatar={avatar}
+      canValidate={ctx ? (["sales", "purchases", "stock", "cash", "accounting"] as const).some((m) => ctx.can(m, "validate")) : false}
+      profile={ctx?.profile ?? null}
+      agencies={ctx?.agencies ?? []}
+      company={company}
+      menus={ctx ? classicMenus(ctx) : []}
+      sidebar={ctx ? classicSidebar(ctx) : []}
+      searchModes={ctx ? classicSearchModes(ctx) : []}
+    >
+      {announcement && (
+        <p className={`platform-banner ${announcement.level}`} role="status">{announcement.text}</p>
+      )}
       {children}
-    </AppShell>
+    </ClassicShell>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import { DocumentPreview } from "@/components/document-preview";
+import Link from "next/link";
 import { useMemo, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -46,6 +48,8 @@ interface CustomerInfo {
   address: string | null;
   creditLimit: number;
   paymentTermsDays: number;
+  /** Client comptoir (divers) : vente au comptant uniquement. */
+  isCounter: boolean;
 }
 
 interface ItemInfo {
@@ -55,6 +59,8 @@ interface ItemInfo {
   name: string;
   type: string;
   salePrice: number;
+  /** TVA propre à l'article (null = taux par défaut). */
+  taxRate?: number | null;
 }
 
 interface AgencyInfo {
@@ -112,6 +118,7 @@ function addDays(iso: string, days: number): string {
 }
 
 export function NewInvoiceForm(props: {
+  initialCustomerId?: string;
   customers: CustomerInfo[];
   items: ItemInfo[];
   agencies: AgencyInfo[];
@@ -127,6 +134,10 @@ export function NewInvoiceForm(props: {
   creditUsed: Record<string, number>;
   stock: Record<string, Record<string, number>>;
   documents: SalesDocInfo[];
+  /** Vendeuses actives (agence null = toutes les agences). */
+  salesReps?: { id: string; name: string; agencyId: string | null }[];
+  /** Acheteurs comptoir déjà connus (autocomplétion du nom). */
+  counterBuyers?: { id: string; name: string; phone: string | null }[];
 }) {
   const router = useRouter();
   const [pendingAction, setPendingAction] = useState<"save" | "validate" | null>(null);
@@ -134,14 +145,18 @@ export function NewInvoiceForm(props: {
   const [notice, setNotice] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
 
-  const [customerId, setCustomerId] = useState(props.customers[0]?.id ?? "");
+  const [customerId, setCustomerId] = useState(props.initialCustomerId ?? props.customers[0]?.id ?? "");
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerOpen, setCustomerOpen] = useState(false);
   const [agencyId, setAgencyId] = useState(props.defaultAgencyId);
   const [issueDate, setIssueDate] = useState(props.today);
   const [dueDate, setDueDate] = useState(addDays(props.today, props.customers[0]?.paymentTermsDays ?? 30));
   const [dueDateTouched, setDueDateTouched] = useState(false);
-  const [paymentMethod, setPaymentMethod] = useState<string>("bank");
+  const initialCustomer = props.customers.find((c) => c.id === (props.initialCustomerId ?? props.customers[0]?.id));
+  const [paymentMethod, setPaymentMethod] = useState<string>(initialCustomer?.isCounter ? "cash" : "bank");
+  const [salesRepId, setSalesRepId] = useState<string>("");
+  const [buyerName, setBuyerName] = useState<string>("");
+  const [buyerPhone, setBuyerPhone] = useState<string>("");
 
   const [lines, setLines] = useState<Line[]>([
     { key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 },
@@ -157,6 +172,7 @@ export function NewInvoiceForm(props: {
     () => props.documents.filter((d) => d.customerId === customerId),
     [props.documents, customerId],
   );
+  const [preview, setPreview] = useState<{ id: string; reference: string } | null>(null);
   const history = useMemo(
     () => customerDocs.filter((d) => d.type === "INVOICE").slice(0, 6),
     [customerDocs],
@@ -169,6 +185,9 @@ export function NewInvoiceForm(props: {
     [customerDocs],
   );
 
+  /** Taux de TVA d'une ligne : taxe de l'article, sinon taux par défaut. */
+  const rateOf = (itemId: string | null | undefined) => props.items.find((i) => i.id === itemId)?.taxRate ?? props.vatRate;
+  const mixedVat = lines.some((l) => rateOf(l.itemId) !== props.vatRate);
   const totals = useMemo(() => {
     let brut = 0;
     let remise = 0;
@@ -181,12 +200,17 @@ export function NewInvoiceForm(props: {
       brut += base;
       remise += lineRemise;
       ht += lineHt;
-      tax += (lineHt * props.vatRate) / 100;
+      tax += (lineHt * rateOf(l.itemId)) / 100;
     }
     return { brut, remise, ht, tax, total: ht + tax };
-  }, [lines, props.vatRate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, props.vatRate, props.items]);
 
-  const creditLimit = customer?.creditLimit ?? 0;
+  const isCounter = customer?.isCounter ?? false;
+  const agencyReps = (props.salesReps ?? []).filter((r) => !r.agencyId || r.agencyId === agencyId);
+  const counterCustomer = props.customers.find((c) => c.isCounter) ?? null;
+  const accountCustomers = props.customers.filter((c) => !c.isCounter);
+  const creditLimit = isCounter ? 0 : customer?.creditLimit ?? 0;
   const creditUsedAmt = props.creditUsed[customerId] ?? 0;
   const creditProjected = creditUsedAmt + totals.total;
   const creditExceeded = creditLimit > 0 && creditProjected > creditLimit + 0.005;
@@ -200,7 +224,12 @@ export function NewInvoiceForm(props: {
     setCustomerQuery("");
     setCustomerOpen(false);
     const c = props.customers.find((x) => x.id === id);
-    if (c && !dueDateTouched) {
+    if (!c?.isCounter) setSalesRepId("");
+    if (c?.isCounter) {
+      // Vente au comptant : échéance le jour même, espèces par défaut.
+      setDueDate(issueDate);
+      setPaymentMethod("cash");
+    } else if (c && !dueDateTouched) {
       setDueDate(addDays(issueDate, c.paymentTermsDays));
     }
   }
@@ -286,6 +315,9 @@ export function NewInvoiceForm(props: {
       issueDate,
       dueDate: dueDate || undefined,
       paymentMethod,
+      salesRepId: isCounter && salesRepId ? salesRepId : undefined,
+      counterBuyerName: isCounter && buyerName.trim() ? buyerName.trim() : undefined,
+      counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
       lines: payload as SalesLineInput[],
     };
   }
@@ -295,6 +327,14 @@ export function NewInvoiceForm(props: {
     setNotice(null);
     const payload = buildPayload();
     if (!payload) return;
+    if (isCounter && !buyerName.trim()) {
+      setError("Indiquez le nom de l'acheteur (client comptoir).");
+      return;
+    }
+    if (isCounter && agencyReps.length > 0 && !salesRepId) {
+      setError("Indiquez la vendeuse qui a amené ce client comptoir.");
+      return;
+    }
     if (mode === "validate" && creditExceeded) {
       setError("Plafond de crédit dépassé : la validation est bloquée.");
       return;
@@ -316,14 +356,15 @@ export function NewInvoiceForm(props: {
 
   const filteredCustomers = useMemo(() => {
     const q = customerQuery.trim().toLowerCase();
+    const registered = props.customers.filter((c) => !c.isCounter);
     const list = q
-      ? props.customers.filter(
+      ? registered.filter(
           (c) =>
             c.name.toLowerCase().includes(q) ||
             c.code.toLowerCase().includes(q) ||
             (c.phone ?? "").includes(q),
         )
-      : props.customers;
+      : registered;
     return list.slice(0, 8);
   }, [props.customers, customerQuery]);
 
@@ -353,7 +394,7 @@ export function NewInvoiceForm(props: {
       .filter((l) => l.description.trim() || l.unitPrice > 0)
       .map((l) => {
         const lineHt = l.quantity * l.unitPrice * (1 - (l.discount || 0) / 100);
-        const lineTtc = lineHt * (1 + props.vatRate / 100);
+        const lineTtc = lineHt * (1 + rateOf(l.itemId) / 100);
         const item = props.items.find((i) => i.id === l.itemId);
         return {
           id: String(l.key),
@@ -363,7 +404,7 @@ export function NewInvoiceForm(props: {
           quantity: l.quantity,
           unitPrice: l.unitPrice,
           discount: l.discount || 0,
-          taxRate: props.vatRate,
+          taxRate: rateOf(l.itemId),
           total: lineTtc,
         };
       }),
@@ -398,9 +439,9 @@ export function NewInvoiceForm(props: {
       <header className="page-head">
         <div>
           <nav style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 11.5, color: "var(--muted)" }}>
-            <a href="/ventes" style={{ color: "inherit" }}>Ventes</a>
+            <Link href="/ventes" style={{ color: "inherit" }}>Ventes</Link>
             <span>/</span>
-            <a href="/ventes" style={{ color: "inherit" }}>Factures</a>
+            <Link href="/ventes" style={{ color: "inherit" }}>Factures</Link>
             <span>/</span>
             <b style={{ color: "var(--ink)" }}>Nouvelle facture</b>
           </nav>
@@ -438,14 +479,8 @@ export function NewInvoiceForm(props: {
       {error && <p className="form-error">{error}</p>}
       {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
 
-      <div
-        className="grid"
-        style={{
-          gridTemplateColumns: "minmax(0, 1fr) 340px",
-          alignItems: "start",
-          gap: 20,
-        }}
-      >
+      <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
+      <div className="inv-layout">
         {/* ─── Colonne principale ────────────────────────────── */}
         <div style={{ display: "flex", flexDirection: "column", gap: 20, minWidth: 0 }}>
           <section className="card">
@@ -456,9 +491,36 @@ export function NewInvoiceForm(props: {
               </div>
             </header>
             <div className="card-body">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }} role="radiogroup" aria-label="Type de client">
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={isCounter}
+                  className={`btn btn-sm ${isCounter ? "btn-primary" : ""}`}
+                  disabled={!counterCustomer}
+                  onClick={() => counterCustomer && selectCustomer(counterCustomer.id)}
+                >
+                  Client comptoir (comptant)
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={!isCounter}
+                  className={`btn btn-sm ${!isCounter ? "btn-primary" : ""}`}
+                  disabled={accountCustomers.length === 0}
+                  onClick={() => {
+                    if (!isCounter) return;
+                    const c = accountCustomers[0];
+                    if (c) selectCustomer(c.id);
+                  }}
+                >
+                  Client enregistré (crédit possible)
+                </button>
+              </div>
               <div className="form-grid-2">
+                {!isCounter && (
                 <label className="field" style={{ position: "relative" }}>
-                  <span>Client</span>
+                  <span>Client enregistré</span>
                   <div style={{ position: "relative" }}>
                     <Search
                       size={14}
@@ -522,8 +584,7 @@ export function NewInvoiceForm(props: {
                         >
                           <b style={{ fontSize: 12.5, color: "var(--ink)" }}>{c.code} — {c.name}</b>
                           <small style={{ fontSize: 10.5, color: "var(--muted)" }}>
-                            {c.phone ?? c.email ?? ""}
-                            {c.creditLimit > 0 ? ` · Plafond ${amount(c.creditLimit)} F` : ""}
+                            {c.phone ?? c.email ?? ""}{c.creditLimit > 0 ? ` · Plafond ${amount(c.creditLimit)} F` : " · Crédit autorisé"}
                           </small>
                         </button>
                       ))}
@@ -535,6 +596,40 @@ export function NewInvoiceForm(props: {
                     </div>
                   )}
                 </label>
+                )}
+
+                {isCounter && (
+                  <div className="counter-buyer-box">
+                    <label className="field">
+                      <span>Nom de l&apos;acheteur *</span>
+                      <input
+                        style={inputStyle}
+                        list="counter-buyers-list"
+                        value={buyerName}
+                        maxLength={120}
+                        autoComplete="off"
+                        placeholder="Ex. : Mme Mabiala"
+                        aria-required
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setBuyerName(v);
+                          const known = (props.counterBuyers ?? []).find((b) => b.name.toLowerCase() === v.trim().toLowerCase());
+                          if (known?.phone && !buyerPhone) setBuyerPhone(known.phone);
+                        }}
+                      />
+                      <datalist id="counter-buyers-list">
+                        {(props.counterBuyers ?? []).map((b) => (
+                          <option key={b.id} value={b.name}>{b.phone ?? ""}</option>
+                        ))}
+                      </datalist>
+                    </label>
+                    <label className="field">
+                      <span>Téléphone (facultatif)</span>
+                      <input style={inputStyle} type="tel" value={buyerPhone} maxLength={30} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="Pour les relances" />
+                    </label>
+                    <small>Enregistré comme client comptoir (pas de compte client) — repris sur la facture et dans la liste des clients comptoir.</small>
+                  </div>
+                )}
 
                 <label className="field">
                   <span>Numéro de facture</span>
@@ -571,8 +666,24 @@ export function NewInvoiceForm(props: {
                   </label>
                 )}
 
+                {isCounter && (
+                  <div className="field rep-counter-box">
+                    <span>Vendeuse (commerciale) qui a amené le client *</span>
+                    {agencyReps.length > 0 ? (
+                      <select style={inputStyle} value={salesRepId} onChange={(e) => setSalesRepId(e.target.value)} aria-required aria-label="Vendeuse">
+                        <option value="">— Choisir la vendeuse —</option>
+                        {agencyReps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+                      </select>
+                    ) : (
+                      <small className="rep-counter-empty">
+                        Aucune vendeuse déclarée pour cette agence. <Link href="/vendeuses">Ajouter une vendeuse</Link>
+                      </small>
+                    )}
+                  </div>
+                )}
+
                 <label className="field">
-                  <span>Mode de paiement</span>
+                  <span>{isCounter ? "Mode de paiement (encaissé à la validation)" : "Mode de règlement prévu"}</span>
                   <select style={inputStyle} value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)}>
                     {PAYMENT_METHODS.map((m) => (
                       <option key={m.value} value={m.value}>{m.label}</option>
@@ -581,8 +692,19 @@ export function NewInvoiceForm(props: {
                 </label>
               </div>
 
+              {customer && isCounter && (
+                <div style={{ marginTop: 16, padding: "12px 14px", borderRadius: 10, border: "1px solid var(--line)", background: "var(--surface-3, #f4f6fb)", fontSize: 12 }}>
+                  <b style={{ fontSize: 12.5 }}>Vente au comptant — client comptoir</b>
+                  <p style={{ margin: "4px 0 0", color: "var(--muted)" }}>
+                    Aucun crédit n&apos;est accordé au client comptoir : à la validation, la facture est encaissée en totalité
+                    ({amount(totals.total)} FCFA) par le mode de paiement choisi et passe au statut « Payée ».
+                    Pour vendre à crédit, choisissez un client enregistré.
+                  </p>
+                </div>
+              )}
+
               {/* ─── Plafond de crédit ─────────────────────── */}
-              {customer && (
+              {customer && !isCounter && (
                 <div
                   style={{
                     marginTop: 16,
@@ -604,7 +726,7 @@ export function NewInvoiceForm(props: {
                           </b>
                         </>
                       ) : (
-                        "Aucun plafond de crédit défini pour ce client."
+                        "Client en compte : crédit autorisé sans plafond (définissez un plafond sur la fiche client si besoin)."
                       )}
                     </span>
                   </div>
@@ -665,7 +787,7 @@ export function NewInvoiceForm(props: {
                 <p style={{ margin: "0 0 10px", fontSize: 11.5, color: "var(--muted)" }}>{scanMsg}</p>
               )}
               <div className="table-wrap">
-                <table className="tbl">
+                <table className="tbl tbl-lines">
                   <thead>
                     <tr>
                       <th style={{ width: "32%" }}>Article / désignation</th>
@@ -744,7 +866,7 @@ export function NewInvoiceForm(props: {
             <header className="card-head">
               <div>
                 <h2>Total</h2>
-                <p>Calculé en direct — TVA {props.vatRate} %.</p>
+                <p>Calculé en direct — {mixedVat ? "TVA selon les articles" : `TVA ${props.vatRate} %`}.</p>
               </div>
             </header>
             <div className="card-body">
@@ -752,7 +874,7 @@ export function NewInvoiceForm(props: {
                 <div><span>Total brut HT</span><b className="num">{amount(totals.brut)} FCFA</b></div>
                 <div><span>Remises</span><b className="num">− {amount(totals.remise)} FCFA</b></div>
                 <div><span>Sous-total HT</span><b className="num">{amount(totals.ht)} FCFA</b></div>
-                <div><span>TVA {props.vatRate} %</span><b className="num">{amount(totals.tax)} FCFA</b></div>
+                <div><span>{mixedVat ? "TVA" : `TVA ${props.vatRate} %`}</span><b className="num">{amount(totals.tax)} FCFA</b></div>
                 <div className="grand"><span>Total TTC</span><b className="num">{amount(totals.total)} FCFA</b></div>
               </div>
             </div>
@@ -814,12 +936,12 @@ export function NewInvoiceForm(props: {
                   Aucune facture pour ce client.
                 </p>
               ) : (
-                <table className="tbl">
+                <table className="tbl tbl-fit">
                   <tbody>
                     {history.map((d) => (
-                      <tr key={d.id}>
+                      <tr key={d.id} className="is-clickable" onClick={() => setPreview(d)}>
                         <td>
-                          <b className="num" style={{ fontSize: 12 }}>{d.reference}</b>
+                          <button type="button" className="link-btn num" title={`Aperçu ${d.reference}`}>{d.reference}</button>
                           <br />
                           <small className="cell-muted">{dateFr(d.issueDate)}</small>
                         </td>
@@ -849,13 +971,13 @@ export function NewInvoiceForm(props: {
                   Aucun document lié pour ce client.
                 </p>
               ) : (
-                <table className="tbl">
+                <table className="tbl tbl-fit">
                   <tbody>
                     {linkedDocs.map((d) => (
                       <tr key={d.id}>
                         <td>
                           <span className="pill gray"><i />{d.typeLabel}</span>{" "}
-                          <b className="num" style={{ fontSize: 12 }}>{d.reference}</b>
+                          <button type="button" className="link-btn num" title={`Aperçu ${d.reference}`} onClick={() => setPreview(d)}>{d.reference}</button>
                           <br />
                           <small className="cell-muted">{dateFr(d.issueDate)} · {amount(d.total)} F</small>
                         </td>

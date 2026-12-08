@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { DocStatus, DocType } from "@prisma/client";
+import {
+  salesMetrics, netRevenueByAgency, purchasesHt, monthlyNetRevenue, monthlyPurchasesHt,
+  lastMonths, variationPct,
+} from "@/lib/sales-metrics";
 
 export interface SupervisionFilters {
   /** IDs d'agences déjà bornés par les permissions. */
@@ -33,7 +37,29 @@ export function resolvePeriod(period?: string | null): PeriodRange {
   }
 }
 
+/**
+ * Période calendaire précédente : mois M-1, trimestre T-1 ou année N-1.
+ * Pour « tout », renvoie une plage vide (pas de comparaison possible).
+ */
+export function previousPeriod(period: PeriodRange, key?: string | null): PeriodRange {
+  const f = period.from;
+  switch (key) {
+    case "all":
+      return { from: period.to, to: period.to, label: "—" };
+    case "year":
+      return { from: new Date(f.getFullYear() - 1, 0, 1), to: f, label: `${f.getFullYear() - 1}` };
+    case "quarter":
+      return { from: new Date(f.getFullYear(), f.getMonth() - 3, 1), to: f, label: "trimestre précédent" };
+    default:
+      return { from: new Date(f.getFullYear(), f.getMonth() - 1, 1), to: f, label: "mois précédent" };
+  }
+}
+
 const OPEN_INVOICE_STATUSES = [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID] as const;
+
+const DOC_TYPE_LABEL: Record<string, string> = {
+  QUOTE: "Devis", ORDER: "Commande", DELIVERY: "Bon de livraison", INVOICE: "Facture", CREDIT_NOTE: "Avoir",
+};
 
 /** Agrégats du tableau de bord central de supervision (PROMPT 9 §12). */
 export async function getSupervision(companyId: string, filters: SupervisionFilters) {
@@ -43,14 +69,18 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     : filters.agencyIds;
 
   const inPeriod = { gte: period.from, lt: period.to };
-  // Période précédente de même durée (vide si « tout »)
-  const periodLen = period.to.getTime() - period.from.getTime();
-  const prevFrom = filters.period === "all" ? period.to : new Date(period.from.getTime() - periodLen);
+  // Période calendaire précédente (mois, trimestre ou année) — vide si « tout »
+  const prev = previousPeriod(period, filters.period);
+  const prevRange = { gte: prev.from, lt: prev.to };
+
+  const months = lastMonths(6);
+  const seriesRange = { gte: months[0].from, lt: new Date(new Date().getFullYear(), new Date().getMonth() + 1, 1) };
 
   const [
     agencies,
-    caAgg,
-    purchasesAgg,
+    revenue,
+    purchasesCount,
+    purchasesValue,
     receivablesAgg,
     payablesAgg,
     stockLevels,
@@ -59,27 +89,23 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     pendingOrders,
     openSessions,
     bankAccounts,
-    monthlySales,
-    monthlyPurchases,
+    salesByMonth,
+    purchByMonth,
     recentDocs,
     alertsStock,
     overdueInvoices,
     transitTransfers,
-    caByAgencyRows,
     paymentsAgg,
-    invoiceLines,
-    prevInvoiceLines,
+    metrics,
+    prevMetrics,
+    prevRevenue,
   ] = await Promise.all([
     prisma.agency.findMany({ where: { id: { in: scopeIds } }, select: { id: true, name: true, code: true, type: true } }),
-    // CA factures validées+ de la période
-    prisma.salesDocument.aggregate({
-      where: { companyId, type: DocType.INVOICE, status: { in: [...OPEN_INVOICE_STATUSES, DocStatus.PAID] }, agencyId: { in: scopeIds }, issueDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
-    prisma.supplierInvoice.aggregate({
-      where: { companyId, agencyId: { in: scopeIds }, invoiceDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
+    // CA HT net (factures − avoirs) de la période — SYSCOHADA : comptes 70x
+    netRevenueByAgency(companyId, scopeIds, inPeriod),
+    prisma.supplierInvoice.count({ where: { companyId, agencyId: { in: scopeIds }, invoiceDate: inPeriod } }),
+    // Achats HT nets (comptes 60x) de la période
+    purchasesHt(companyId, scopeIds, inPeriod),
     // Créances clients (encours, toutes dates)
     prisma.salesDocument.aggregate({
       where: { companyId, type: DocType.INVOICE, status: { in: [...OPEN_INVOICE_STATUSES] }, agencyId: { in: scopeIds } },
@@ -98,17 +124,9 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     prisma.purchaseOrder.count({ where: { companyId, status: { in: ["DRAFT", "ORDERED", "PARTIALLY_RECEIVED"] }, agencyId: { in: scopeIds } } }),
     prisma.cashSession.count({ where: { status: "OPEN", register: { agencyId: { in: scopeIds } } } }),
     prisma.bankAccount.findMany({ where: { companyId, isActive: true, OR: [{ agencyId: null }, { agencyId: { in: scopeIds } }] }, select: { balance: true, name: true } }),
-    // 6 derniers mois : ventes
-    prisma.salesDocument.groupBy({
-      by: ["issueDate"],
-      where: { companyId, type: DocType.INVOICE, status: { in: [...OPEN_INVOICE_STATUSES, DocStatus.PAID] }, agencyId: { in: scopeIds } },
-      _sum: { total: true },
-    }),
-    prisma.supplierInvoice.groupBy({
-      by: ["invoiceDate"],
-      where: { companyId, agencyId: { in: scopeIds } },
-      _sum: { total: true },
-    }),
+    // 6 derniers mois : ventes HT nettes / achats HT nets
+    monthlyNetRevenue(companyId, scopeIds, seriesRange),
+    monthlyPurchasesHt(companyId, scopeIds, seriesRange),
     // Flux récent multi-modules
     Promise.all([
       prisma.salesDocument.findMany({
@@ -135,7 +153,6 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     prisma.stockLevel.findMany({
       where: { agencyId: { in: scopeIds } },
       include: { item: { select: { name: true, sku: true, minStock: true } }, agency: { select: { code: true } } },
-      take: 500,
     }),
     prisma.salesDocument.findMany({
       where: {
@@ -152,75 +169,35 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
       include: { source: { select: { code: true } }, target: { select: { code: true } }, lines: true },
       take: 10,
     }),
-    // CA par agence sur la période
-    prisma.salesDocument.groupBy({
-      by: ["agencyId"],
-      where: { companyId, type: DocType.INVOICE, status: { in: [...OPEN_INVOICE_STATUSES, DocStatus.PAID] }, agencyId: { in: scopeIds }, issueDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
     prisma.customerPayment.aggregate({
       where: { companyId, agencyId: { in: scopeIds }, paidAt: inPeriod },
       _sum: { amount: true }, _count: true,
     }),
-    // Lignes des factures de la période → marge commerciale & top articles
-    prisma.documentLine.findMany({
-      where: {
-        document: {
-          companyId, type: DocType.INVOICE,
-          status: { in: [...OPEN_INVOICE_STATUSES, DocStatus.PAID] },
-          agencyId: { in: scopeIds }, issueDate: inPeriod,
-        },
-      },
-      select: {
-        quantity: true, total: true, itemId: true,
-        document: { select: { agencyId: true } },
-      },
-      take: 5000,
-    }),
-    // Période précédente de même durée → variations des KPI
-    prisma.documentLine.findMany({
-      where: {
-        document: {
-          companyId, type: DocType.INVOICE,
-          status: { in: [...OPEN_INVOICE_STATUSES, DocStatus.PAID] },
-          agencyId: { in: scopeIds },
-          issueDate: { gte: prevFrom, lt: period.from },
-        },
-      },
-      select: { quantity: true, total: true, itemId: true, document: { select: { agencyId: true } } },
-      take: 5000,
-    }),
+    // Marge commerciale HT (période et période précédente de même durée)
+    salesMetrics(companyId, scopeIds, inPeriod),
+    salesMetrics(companyId, scopeIds, prevRange),
+    netRevenueByAgency(companyId, scopeIds, prevRange),
   ]);
 
-  // ─── Série 6 mois (ventes vs achats) ──────────────────────────────────────
-  const monthKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-  const salesByMonth = new Map<string, number>();
-  for (const r of monthlySales) salesByMonth.set(monthKey(r.issueDate), (salesByMonth.get(monthKey(r.issueDate)) ?? 0) + Number(r._sum.total ?? 0));
-  const purchByMonth = new Map<string, number>();
-  for (const r of monthlyPurchases) purchByMonth.set(monthKey(r.invoiceDate), (purchByMonth.get(monthKey(r.invoiceDate)) ?? 0) + Number(r._sum.total ?? 0));
-  const now = new Date();
-  const monthlySeries = Array.from({ length: 6 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - (5 - i), 1);
-    const key = monthKey(d);
-    return {
-      label: d.toLocaleDateString("fr-FR", { month: "short" }),
-      ventes: Math.round((salesByMonth.get(key) ?? 0) / 1_000_000 * 10) / 10,
-      achats: Math.round((purchByMonth.get(key) ?? 0) / 1_000_000 * 10) / 10,
-    };
-  });
+  // ─── Série 6 mois (ventes vs achats, HT) ──────────────────────────────────
+  const monthlySeries = months.map((m) => ({
+    label: m.label,
+    ventes: Math.round((salesByMonth.get(m.key) ?? 0) / 1_000_000 * 10) / 10,
+    achats: Math.round((purchByMonth.get(m.key) ?? 0) / 1_000_000 * 10) / 10,
+  }));
 
   // ─── Flux récent unifié ────────────────────────────────────────────────────
   const [docs, transfers, orders, invs] = recentDocs;
   const flux = [
     ...docs.map((d) => ({
-      kind: "Vente", ref: d.reference, label: `${d.type} — ${d.customer.name}`,
+      kind: "Vente", ref: d.reference, label: `${DOC_TYPE_LABEL[d.type] ?? d.type} — ${d.customer.name}`,
       agency: d.agency.code, date: d.createdAt, amount: Number(d.total), status: d.status,
       href: "/ventes",
     })),
     ...transfers.map((t) => ({
       kind: "Transfert", ref: t.reference, label: `${t.source.code} → ${t.target.code} (${t._count.lines} lig.)`,
       agency: `${t.source.code}→${t.target.code}`, date: t.createdAt, amount: null as number | null, status: t.status,
-      href: "/stocks",
+      href: "/transferts",
     })),
     ...orders.map((o) => ({
       kind: "Achat", ref: o.reference, label: `Commande — ${o.supplier.name}`,
@@ -242,64 +219,37 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
   const pendingTotal = pendingDocs + pendingTransfers + pendingOrders + openSessions;
 
   const agencyName = new Map(agencies.map((a) => [a.id, a]));
-  const caByAgency = caByAgencyRows
-    .map((r) => ({
-      name: agencyName.get(r.agencyId)?.name ?? r.agencyId,
-      code: agencyName.get(r.agencyId)?.code ?? "",
-      value: Math.round(Number(r._sum.total ?? 0)),
-      count: r._count,
+  const caByAgency = [...revenue.byAgency.entries()]
+    .map(([agencyId, r]) => ({
+      name: agencyName.get(agencyId)?.name ?? agencyId,
+      code: agencyName.get(agencyId)?.code ?? "",
+      value: Math.round(r.ca),
+      count: r.invoices,
     }))
+    .filter((a) => a.value !== 0 || a.count > 0)
     .sort((a, b) => b.value - a.value);
-  const caTotal = caByAgency.reduce((s, a) => s + a.value, 0);
+  const caTotal = caByAgency.reduce((s, a) => s + Math.max(0, a.value), 0);
 
   const ruptures = alertsStock.filter((l) => Number(l.quantity) <= 0);
   const sousSeuil = alertsStock.filter((l) => Number(l.quantity) > 0 && Number(l.quantity) <= Number(l.item.minStock));
 
-  // ─── Marge commerciale : CA − coût d'achat des quantités vendues ──────────
-  const itemIds = [...new Set(invoiceLines.map((l) => l.itemId).filter((x): x is string => !!x))];
-  const costRows = itemIds.length
-    ? await prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, sku: true, name: true, purchasePrice: true } })
+  // ─── Marge commerciale HT : CA HT net − coût d'achat des quantités vendues ─
+  const topIds = [...metrics.byItem.entries()].sort((a, b) => b[1].ca - a[1].ca).slice(0, 8).map(([id]) => id);
+  const topRows = topIds.length
+    ? await prisma.item.findMany({ where: { id: { in: topIds }, companyId }, select: { id: true, sku: true, name: true } })
     : [];
-  const costByItem = new Map(costRows.map((i) => [i.id, Number(i.purchasePrice)]));
-  const itemLabel = new Map(costRows.map((i) => [i.id, `${i.sku} — ${i.name}`]));
+  const itemLabel = new Map(topRows.map((i) => [i.id, `${i.sku} — ${i.name}`]));
+  const topItems = topIds.map((id) => {
+    const t = metrics.byItem.get(id)!;
+    return {
+      name: itemLabel.get(id) ?? id,
+      quantity: Math.round(t.qty * 100) / 100,
+      total: Math.round(t.ca),
+      marge: Math.round(t.marge),
+    };
+  });
 
-  const sumLines = (lines: typeof invoiceLines) => {
-    let ca = 0, marge = 0;
-    for (const l of lines) {
-      const total = Number(l.total);
-      const cost = Number(l.quantity) * (l.itemId ? costByItem.get(l.itemId) ?? 0 : 0);
-      ca += total; marge += total - cost;
-    }
-    return { ca, marge };
-  };
-  const cur = sumLines(invoiceLines);
-  const prev = sumLines(prevInvoiceLines);
-
-  const margeByAgencyRows = new Map<string, { ca: number; marge: number }>();
-  const topByItem = new Map<string, { qty: number; total: number; cost: number }>();
-  for (const l of invoiceLines) {
-    const total = Number(l.total);
-    const qty = Number(l.quantity);
-    const cost = qty * (l.itemId ? costByItem.get(l.itemId) ?? 0 : 0);
-    const ag = margeByAgencyRows.get(l.document.agencyId) ?? { ca: 0, marge: 0 };
-    ag.ca += total; ag.marge += total - cost;
-    margeByAgencyRows.set(l.document.agencyId, ag);
-    if (l.itemId) {
-      const t = topByItem.get(l.itemId) ?? { qty: 0, total: 0, cost: 0 };
-      t.qty += qty; t.total += total; t.cost += cost;
-      topByItem.set(l.itemId, t);
-    }
-  }
-  const topItems = [...topByItem.entries()].map(([id, t]) => ({
-    name: itemLabel.get(id) ?? id,
-    quantity: Math.round(t.qty * 100) / 100,
-    total: Math.round(t.total),
-    marge: Math.round(t.total - t.cost),
-  })).sort((a, b) => b.total - a.total).slice(0, 8);
-
-  const variation = (c: number, p: number) => (p > 0 ? Math.round(((c - p) / p) * 1000) / 10 : null);
-  const caNow = Number(caAgg._sum.total ?? 0);
-  const resultByAgency = [...margeByAgencyRows.entries()]
+  const resultByAgency = [...metrics.byAgency.entries()]
     .map(([agencyId, v]) => ({
       code: agencyName.get(agencyId)?.code ?? "?",
       name: agencyName.get(agencyId)?.name ?? agencyId,
@@ -312,22 +262,23 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
     period: period.label,
     agencies,
     kpis: {
-      ca: { value: Number(caAgg._sum.total ?? 0), count: caAgg._count },
-      achats: { value: Number(purchasesAgg._sum.total ?? 0), count: purchasesAgg._count },
+      ca: { value: Math.round(revenue.total), count: revenue.invoiceCount },
+      achats: { value: Math.round(purchasesValue), count: purchasesCount },
       encaissements: { value: Number(paymentsAgg._sum.amount ?? 0), count: paymentsAgg._count },
       receivable,
       payable,
       stockValue,
       treasury,
       pending: pendingTotal,
-      marge: Math.round(cur.marge),
+      marge: Math.round(metrics.marge),
+      margeRate: revenue.total > 0 ? Math.round((metrics.marge / revenue.total) * 1000) / 10 : null,
     },
     variations: {
-      ca: variation(caNow, prev.ca),
-      marge: variation(cur.marge, prev.marge),
+      ca: variationPct(revenue.total, prevRevenue.total),
+      marge: variationPct(metrics.marge, prevMetrics.marge),
     },
     monthlySeries,
-    caByAgency: caByAgency.map((a) => ({ ...a, share: caTotal > 0 ? Math.round((a.value / caTotal) * 100) : 0 })),
+    caByAgency: caByAgency.map((a) => ({ ...a, share: caTotal > 0 ? Math.round((Math.max(0, a.value) / caTotal) * 100) : 0 })),
     resultByAgency,
     topItems,
     flux,

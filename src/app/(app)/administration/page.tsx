@@ -3,10 +3,12 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import {
   Building2, FileCheck2, GitBranch, KeyRound, ScrollText, Settings2,
-  ShieldCheck, Users, Activity,
+  ShieldCheck, Users, Activity, ImageIcon, Trophy, MonitorSmartphone, UserRoundCheck, FileBarChart2, SlidersHorizontal,
 } from "lucide-react";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canAccessDirection, canViewPerformance } from "@/lib/direction";
+import { WelcomeBanner } from "@/components/welcome-banner";
 
 export const instant = false;
 
@@ -27,16 +29,25 @@ export default async function AdministrationPage() {
     prisma.role.count({ where: { companyId } }),
   ]);
 
+  const agencyScope = ctx.profile.scope === "agency";
   const shortcuts = [
     { label: "Agences et sites", detail: "Gérer les implantations et leurs responsables", href: "/administration/agences", icon: Building2 },
-    { label: "Utilisateurs et profils", detail: "Créer les directeurs et coordinateurs", href: "/administration/utilisateurs", icon: Users },
-    { label: "Permissions", detail: "Définir les actions autorisées", href: "/administration/permissions", icon: ShieldCheck },
-    { label: "Circuits de validation", detail: "Organiser les étapes de décision", href: "/administration/circuits", icon: GitBranch },
-    { label: "Paramétrage entreprise", detail: "Informations et réglages généraux", href: "/administration/parametrage", icon: Settings2 },
-    { label: "Sécurité", detail: "Politiques de connexion et protection", href: "/administration/securite", icon: KeyRound },
+    { label: "Utilisateurs et profils", detail: "Créer les comptes de vos collaborateurs", href: "/administration/utilisateurs", icon: Users },
+    ...(!agencyScope ? [
+      { label: "Permissions", detail: "Définir les actions autorisées", href: "/administration/permissions", icon: ShieldCheck },
+      { label: "Circuits de validation", detail: "Organiser les étapes de décision", href: "/administration/circuits", icon: GitBranch },
+      { label: "Logo & en-tête des documents", detail: "Charger le logo et le papier à en-tête des factures", href: "/administration/identite-visuelle", icon: ImageIcon },
+      { label: "Paramétrage entreprise", detail: "Informations et réglages généraux", href: "/administration/parametrage", icon: Settings2 },
+      { label: "Sécurité", detail: "Politiques de connexion et protection", href: "/administration/securite", icon: KeyRound },
+      { label: "Postes desktop", detail: "Listing et révocation des postes Windows", href: "/administration/securite#postes", icon: MonitorSmartphone },
+    ] : []),
     { label: "Journal d’audit", detail: "Consulter les actions de l’entreprise", href: "/administration/journal", icon: ScrollText },
     ...(ctx.can("reports", "view") ? [{ label: "États SYSCOHADA", detail: "Accéder aux rapports comptables", href: "/rapports", icon: FileCheck2 }] : []),
-    ...(ctx.can("reports", "view") ? [{ label: "Supervision multi-agences", detail: "Résultats consolidés du réseau", href: "/direction/synthese", icon: Activity }] : []),
+    ...(canViewPerformance(ctx) ? [{ label: "Vendeuses (commerciales)", detail: "Ventes comptoir, objectifs journaliers, écarts et marges", href: "/vendeuses", icon: UserRoundCheck }] : []),
+    ...(ctx.can("reports", "view") || canViewPerformance(ctx) ? [{ label: "États & rapports", detail: "Ventes, stocks, caisse, clients, exploitation", href: "/rapports/etats", icon: FileBarChart2 }] : []),
+    ...(ctx.can("stock", "edit") ? [{ label: "Modifier le stock", detail: "Fixer ou corriger la quantité d'un article", href: "/ajustements", icon: SlidersHorizontal }] : []),
+    ...(canViewPerformance(ctx) ? [{ label: "Performance des équipes", detail: "Résultats et classement de chaque collaborateur", href: "/direction/performance", icon: Trophy }] : []),
+    ...(canAccessDirection(ctx) ? [{ label: "Supervision multi-agences", detail: "Résultats consolidés du réseau", href: "/direction/synthese", icon: Activity }] : []),
   ];
   const pending = drafts + transfers + openSessions;
 
@@ -49,6 +60,8 @@ export default async function AdministrationPage() {
           <p>Gérez les agences, les utilisateurs et les réglages de l’entreprise.</p>
         </div>
       </header>
+
+      <WelcomeBanner ctx={ctx} />
 
       <section className="erp-home-stats" aria-label="Résumé de l’entreprise">
         {[

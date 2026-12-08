@@ -102,7 +102,23 @@
     radial-gradient(40% 30% at 70% 60%, rgb(0 229 255 / 5%), transparent 70%);
 }
 
-/* ── Hologramme central ──────────────────────────────────────────────── */
+/* ── Scène 3D WebGL (globe des agences, modules en orbite) ────────────── */
+
+.sp-3d {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 25%;
+  bottom: 23%;
+  pointer-events: none;
+}
+.sp-exit .sp-3d {
+  transition: transform 700ms cubic-bezier(.6,0,.4,1), opacity 700ms ease !important;
+  transform: scale(1.25);
+  opacity: 0 !important;
+}
+
+/* ── Hologramme central (repli 2D sans WebGL) ────────────────────────── */
 
 .sp-holo {
   position: absolute;

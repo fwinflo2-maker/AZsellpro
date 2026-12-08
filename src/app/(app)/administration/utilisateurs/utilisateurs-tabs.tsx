@@ -62,11 +62,11 @@ export function UtilisateursTabs(props: {
   }
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {/* En-tête */}
-      <header className="page-head">
+      <header className="page-head erp-home-head">
         <div>
-          <span className="eyebrow">Administration</span>
+          <span className="eyebrow">Administration · utilisateurs</span>
           <h1>Utilisateurs et droits</h1>
           <p>Comptes, rattachements multi-agences, profils et journal d&apos;audit.</p>
         </div>

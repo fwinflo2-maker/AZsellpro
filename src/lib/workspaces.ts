@@ -404,7 +404,7 @@ async function workspaceCompta(ctx: SessionContext, companyId: string, agencyIds
     ],
     tables: [
       {
-        title: "Dernières écritures", href: "/comptabilite",
+        title: "Dernières écritures", href: "/comptabilite/journal",
         columns: ["Date", "Journal", "Libellé", "Comptes", "Statut"],
         rows: recentEntries.map((e) => [
           { text: e.entryDate.toLocaleDateString("fr-FR") },
@@ -416,7 +416,7 @@ async function workspaceCompta(ctx: SessionContext, companyId: string, agencyIds
         empty: "Aucune écriture.",
       },
       {
-        title: "Factures fournisseurs à payer", href: "/achats",
+        title: "Factures fournisseurs à payer", href: "/achats/factures",
         columns: ["Référence", "Fournisseur", "Échéance", "Reste dû"],
         rows: caUnpaid.map((i) => [
           { text: i.reference }, { text: i.supplier.name },
@@ -561,7 +561,7 @@ async function workspaceStock(ctx: SessionContext, companyId: string, agencyIds:
         empty: "Aucun niveau critique.",
       },
       {
-        title: "Transferts en cours", href: "/stocks",
+        title: "Transferts en cours", href: "/transferts",
         columns: ["Référence", "Itinéraire", "Lignes", "Statut"],
         rows: transfers.map((t) => [
           { text: t.reference }, { text: `${t.source.code} → ${t.target.code}` }, { text: String(t.lines.length) },
@@ -657,7 +657,7 @@ async function workspaceAcheteur(ctx: SessionContext, companyId: string, agencyI
     links: [
       { href: "/achats", label: "Achats" },
       { href: "/stocks", label: "Stocks" },
-      { href: "/tiers", label: "Fournisseurs" },
+      { href: "/fournisseurs", label: "Fournisseurs" },
     ],
   };
 }
@@ -731,7 +731,7 @@ async function workspaceCommercial(ctx: SessionContext, companyId: string, agenc
       : [{ tone: "green", title: "Portefeuille à jour", sub: "Aucune facture échue impayée." }],
     links: [
       { href: "/ventes", label: "Ventes" },
-      { href: "/tiers", label: "Clients" },
+      { href: "/clients", label: "Clients" },
       { href: "/notifications", label: "Notifications" },
     ],
   };

@@ -64,7 +64,6 @@ export async function visibleModules(ctx: SessionContext, opts: { includeValidat
 
   // Accès rapides (EXTRA_NAV) — clés = href.
   if (can("stock", "view")) visible.add("/inventaires");
-  if (can("cash", "view") || can("bank", "view")) visible.add("/caisses-banque");
 
   return visible;
 }

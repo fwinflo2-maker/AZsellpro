@@ -32,6 +32,7 @@ import {
   type MappingRuleRow,
   type SheetResult,
 } from "./engine";
+import { syncStockVariation } from "@/lib/stock-accounting";
 
 const SHEET_KEYS: DsfSheetKey[] = ["BILAN_ACTIF", "BILAN_PASSIF", "COMPTE_RESULTAT", "TRESORERIE"];
 
@@ -262,6 +263,7 @@ export async function computeDsf(
   yearN: FiscalPeriod,
   opts: { includePrevious?: boolean } = {},
 ): Promise<DsfComputation> {
+  await syncStockVariation(companyId);
   await ensureDsfSetup(companyId);
   const yearN1 = opts.includePrevious === false ? null : await findPreviousFiscalYear(companyId, yearN);
   const [{ accounts, lines, entriesN }, rules] = await Promise.all([

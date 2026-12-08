@@ -52,6 +52,8 @@ export interface PrintDocumentData {
     parentTypeLabel?: string | null;
     creatorName?: string | null;
     partyRoleLabel?: string;
+    /** Certification SFEC (Congo, DGID) — imprimée sur la facture si présente. */
+    sfec?: { signature: string; shortSignature: string; certificationDate: string; qrCode: string; env: "sandbox" | "production" } | null;
   };
   lines: {
     id: string;
@@ -90,6 +92,8 @@ export interface PrintDocumentData {
     phone: string | null;
     email: string | null;
     logoUrl: string | null;
+    /** Bannière d'en-tête (papier à en-tête) — remplace le bloc logo/raison sociale. */
+    headerImageUrl?: string | null;
     currency: string;
     country: string;
     bankName?: string | null;

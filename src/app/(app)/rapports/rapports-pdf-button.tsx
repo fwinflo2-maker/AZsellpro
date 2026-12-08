@@ -33,7 +33,7 @@ export function RapportsPdfButton(props: {
       a.href = url;
       a.download = `rapport-pilotage-${new Date().toISOString().slice(0, 10)}.pdf`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } finally {
       setLoading(false);
     }

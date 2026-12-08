@@ -1,3 +1,4 @@
+import Form from "next/form";
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -70,7 +71,7 @@ export default async function SuperadminActivityPage({
 
       <section className="card">
         <header className="card-head">
-          <form method="get" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", width: "100%" }}>
+          <Form action="/superadmin/activite" style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center", width: "100%" }}>
             <select name="company" defaultValue={companyId} style={{ height: 36, padding: "0 10px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", fontSize: 12.5, color: "var(--ink)" }}>
               <option value="">Toutes les entreprises</option>
               {companies.map((c) => (
@@ -83,7 +84,7 @@ export default async function SuperadminActivityPage({
             />
             <button className="btn btn-primary btn-sm" type="submit">Filtrer</button>
             {(companyId || q) && <Link className="btn btn-secondary btn-sm" href="/superadmin/activite">Réinitialiser</Link>}
-          </form>
+          </Form>
         </header>
         <div className="table-wrap">
           <table className="tbl">

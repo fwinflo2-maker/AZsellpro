@@ -1,9 +1,11 @@
 import { Prisma, PurchaseStatus } from "@prisma/client";
+import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
+import { weightedAverageCost } from "@/lib/sales-metrics";
 
 export interface PurchaseContext {
   companyId: string;
@@ -32,6 +34,25 @@ export { STATUS_LABEL as PURCHASE_STATUS_LABEL };
 async function defaultVat(tx: Prisma.TransactionClient, companyId: string) {
   const vat = await tx.taxRate.findFirst({ where: { companyId, code: "TVA", isActive: true } });
   return vat ? Number(vat.rate) : 18;
+}
+
+/**
+ * Taux de TVA par article (fiche article → Taxe). Un article exonéré ou à taux
+ * réduit ne génère donc pas 18 % de TVA récupérable (compte 445) à l'achat.
+ */
+async function vatRateResolver(tx: Prisma.TransactionClient, companyId: string) {
+  const [fallback, items, rates] = await Promise.all([
+    defaultVat(tx, companyId),
+    tx.item.findMany({ where: { companyId, taxRateId: { not: null } }, select: { id: true, taxRateId: true } }),
+    tx.taxRate.findMany({ where: { companyId, isActive: true, type: "VAT" }, select: { id: true, rate: true } }),
+  ]);
+  const byTax = new Map(rates.map((r) => [r.id, Number(r.rate)]));
+  const byItem = new Map<string, number>();
+  for (const i of items) {
+    const r = i.taxRateId ? byTax.get(i.taxRateId) : undefined;
+    if (r != null) byItem.set(i.id, r);
+  }
+  return (itemId: string) => byItem.get(itemId) ?? fallback;
 }
 
 // ─── Création d'une commande fournisseur ────────────────────────────────────
@@ -178,6 +199,20 @@ export async function receivePurchaseOrder(
       const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId } });
       if (!item) throw new Error(`Article introuvable (ligne ${line.id}).`);
 
+      // CMUP (SYSCOHADA, art. 44 AUDCIF) : le coût moyen unitaire pondéré de
+      // l'article est recalculé à chaque entrée, sur le stock total société
+      // (toutes agences), avec le coût HT de la ligne de commande.
+      const stockAgg = await tx.stockLevel.aggregate({
+        where: { itemId: item.id, agency: { companyId: ctx.companyId } },
+        _sum: { quantity: true },
+      });
+      const newCost = weightedAverageCost(
+        Number(stockAgg._sum.quantity ?? 0), Number(item.purchasePrice), qty, Number(line.unitPrice),
+      );
+      if (newCost !== Number(item.purchasePrice)) {
+        await tx.item.update({ where: { id: item.id }, data: { purchasePrice: newCost } });
+      }
+
       // Stock IN valorisé au coût d'achat de la ligne
       const level = await tx.stockLevel.findUnique({
         where: { agencyId_itemId: { agencyId: order.agencyId, itemId: item.id } },
@@ -273,13 +308,14 @@ export async function createSupplierInvoice(
   input: { supplierId: string; orderId?: string; invoiceDate?: Date; dueDate?: Date },
 ) {
   return prisma.$transaction(async (tx) => {
-    const [supplier, vatRate] = await Promise.all([
+    const [supplier, rateOf] = await Promise.all([
       tx.supplier.findFirst({ where: { id: input.supplierId, companyId: ctx.companyId, isActive: true } }),
-      defaultVat(tx, ctx.companyId),
+      vatRateResolver(tx, ctx.companyId),
     ]);
     if (!supplier) throw new Error("Fournisseur introuvable ou inactif.");
 
     let ht = 0;
+    let tax = 0;
     let order = null;
     if (input.orderId) {
       order = await tx.purchaseOrder.findFirst({
@@ -297,14 +333,16 @@ export async function createSupplierInvoice(
       // Facture sur les quantités reçues (ou commandées si pas de suivi)
       for (const l of order.lines) {
         const qty = Math.min(Number(l.received) > 0 ? Number(l.received) : Number(l.quantity), Number(l.quantity));
-        ht += qty * Number(l.unitPrice);
+        const lineHt = qty * Number(l.unitPrice);
+        ht += lineHt;
+        tax += (lineHt * rateOf(l.itemId)) / 100;
       }
       if (ht <= 0) throw new Error("Aucune quantité à facturer sur cette commande.");
     } else {
       throw new Error("Sélectionnez une commande fournisseur à facturer.");
     }
 
-    const tax = (ht * vatRate) / 100;
+    tax = Math.round(tax * 100) / 100;
     const total = ht + tax;
     const reference = await nextReference(tx, ctx.companyId, "FF", null);
 
@@ -338,7 +376,7 @@ export async function createSupplierInvoice(
       lines: [
         { accountCode: expenseCode, debit: ht, agencyId: ctx.agencyId },
         ...(tax > 0 ? [{ accountCode: vatCode, debit: tax, agencyId: ctx.agencyId }] : []),
-        { accountCode: supplierCode, credit: total, agencyId: ctx.agencyId },
+        { accountCode: await auxAccountCode(tx, ctx.companyId, "supplier", supplier.id, supplierCode), credit: total, agencyId: ctx.agencyId },
       ],
     });
 
@@ -378,7 +416,10 @@ export async function paySupplierInvoice(
   },
 ) {
   if (!(input.amount > 0)) throw new Error("Montant de paiement invalide.");
-  const accountCode = { cash: "571", bank: "521", mobile_money: "521", check: "511" }[input.method];
+  // Chèque émis : il est tiré sur le compte bancaire (521), et non sur 511
+  // « Effets à encaisser » qui est un compte de créance (SYSCOHADA révisé).
+  // Mobile Money : 552 « Monnaie électronique — téléphone portable » (SYSCOHADA révisé, classe 55).
+  const accountCode = { cash: "571", bank: "521", mobile_money: "552", check: "521" }[input.method];
 
   return prisma.$transaction(async (tx) => {
     const invoice = await tx.supplierInvoice.findFirst({
@@ -386,6 +427,9 @@ export async function paySupplierInvoice(
       include: { supplier: true },
     });
     if (!invoice) throw new Error("Facture introuvable.");
+    // Plan sans compte 552 (anciens dossiers) : repli sur la banque 521.
+    const payCode = accountCode === "552" && !(await tx.account.findFirst({ where: { companyId: ctx.companyId, code: "552", isActive: true }, select: { id: true } }))
+      ? "521" : accountCode!;
     if (invoice.agencyId !== ctx.agencyId) throw new Error("Facture hors de votre agence.");
     const remaining = Number(invoice.total) - Number(invoice.paidAmount);
     if (input.amount > remaining + 0.005) {
@@ -410,6 +454,10 @@ export async function paySupplierInvoice(
     await tx.supplierInvoice.update({ where: { id: invoice.id }, data: { paidAmount, status } });
 
     const methodLabel = { cash: "Espèces", bank: "Banque", mobile_money: "Mobile Money", check: "Chèque" }[input.method];
+    const { supplierCode: collective } = await resolvePurchaseAccounts(tx, ctx.companyId);
+    // Même compte tiers que la facture réglée (factures antérieures : collectif).
+    const supplierCode = (await accountUsedBySource(tx, ctx.companyId, "supplier_invoice", invoice.id, collective))
+      ?? await auxAccountCode(tx, ctx.companyId, "supplier", invoice.supplierId, collective);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: input.method === "cash" ? "CA" : "BQ",
@@ -421,8 +469,8 @@ export async function paySupplierInvoice(
       agencyId: ctx.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: "401", debit: input.amount, agencyId: ctx.agencyId },
-        { accountCode: accountCode!, credit: input.amount, agencyId: ctx.agencyId },
+        { accountCode: supplierCode, debit: input.amount, agencyId: ctx.agencyId },
+        { accountCode: payCode, credit: input.amount, agencyId: ctx.agencyId },
       ],
     });
 
@@ -479,6 +527,8 @@ export async function returnPurchaseOrder(
     const lineById = new Map(order.lines.map((l) => [l.id, l]));
     const returnRef = await nextReference(tx, ctx.companyId, "BR", order.agencyId);
     let returnHt = 0;
+    let returnTax = 0;
+    const rateOf = await vatRateResolver(tx, ctx.companyId);
 
     for (const r of cleanLines) {
       const line = lineById.get(r.lineId);
@@ -522,6 +572,7 @@ export async function returnPurchaseOrder(
         data: { received: { decrement: qty } },
       });
       returnHt += qty * Number(line.unitPrice);
+      returnTax += (qty * Number(line.unitPrice) * rateOf(line.itemId)) / 100;
     }
 
     returnHt = Math.round(returnHt * 100) / 100;
@@ -539,8 +590,7 @@ export async function returnPurchaseOrder(
       await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: nextStatus } });
     } else if (returnHt > 0) {
       // Commande déjà facturée : extourne AC (401 débit / 601 crédit / 445 crédit) + imputation dette fournisseur
-      const vatRate = await defaultVat(tx, ctx.companyId);
-      const tax = Math.round(((returnHt * vatRate) / 100) * 100) / 100;
+      const tax = Math.round(returnTax * 100) / 100;
       const total = Math.round((returnHt + tax) * 100) / 100;
       const { expenseCode, supplierCode, vatCode } = await resolvePurchaseAccounts(tx, ctx.companyId);
 
@@ -555,7 +605,7 @@ export async function returnPurchaseOrder(
         agencyId: order.agencyId,
         createdById: ctx.userId ?? null,
         lines: [
-          { accountCode: supplierCode, debit: total, agencyId: order.agencyId },
+          { accountCode: await auxAccountCode(tx, ctx.companyId, "supplier", order.supplierId, supplierCode), debit: total, agencyId: order.agencyId },
           { accountCode: expenseCode, credit: returnHt, agencyId: order.agencyId },
           ...(tax > 0 ? [{ accountCode: vatCode, credit: tax, agencyId: order.agencyId }] : []),
         ],

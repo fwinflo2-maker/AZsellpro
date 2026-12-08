@@ -29,7 +29,7 @@ export default async function RapportsPage({ searchParams }: { searchParams: Pro
       <header className="page-head">
         <div>
           <span className="eyebrow">Pilotage · {data.period}</span>
-          <h1>Rapports</h1>
+          <h1>Tableaux de bord des ventes</h1>
           <p>Indicateurs commerciaux, stock et créances sur votre périmètre.</p>
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
@@ -41,20 +41,20 @@ export default async function RapportsPage({ searchParams }: { searchParams: Pro
             <RapportsPdfButton
               period={data.period}
               kpis={[
-                { label: "Chiffre d'affaires", value: fcfa(data.ca.value, true) },
-                { label: "Achats fournisseurs", value: fcfa(data.achats, true) },
+                { label: "Chiffre d'affaires HT", value: fcfa(data.ca.value, true) },
+                { label: "Achats HT", value: fcfa(data.achats, true) },
                 { label: "Valeur du stock", value: fcfa(data.stockValue, true) },
                 { label: "Créances clients", value: fcfa(data.receivable, true) },
               ]}
               tables={[
                 {
                   title: "CA par agence",
-                  headers: ["Agence", "Factures", "CA"],
+                  headers: ["Agence", "Factures", "CA HT"],
                   rows: data.caByAgency.map((a) => [`${a.code} — ${a.name}`, a.count, fcfa(a.value, true)]),
                 },
                 {
                   title: "Top articles vendus",
-                  headers: ["Article", "Quantité", "CA"],
+                  headers: ["Article", "Quantité", "CA HT"],
                   rows: data.topItems.map((t) => [t.name, t.quantity, fcfa(t.total, true)]),
                 },
                 {
@@ -74,20 +74,20 @@ export default async function RapportsPage({ searchParams }: { searchParams: Pro
       </header>
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))" }}>
-        <Stat label="Chiffre d'affaires" value={fcfa(data.ca.value, true)} sub={`${data.ca.count} facture(s)`} icon={TrendingUp} />
-        <Stat label="Achats fournisseurs" value={fcfa(data.achats, true)} icon={ShoppingCart} />
+        <Stat label="Chiffre d'affaires HT" value={fcfa(data.ca.value, true)} sub={`${data.ca.count} facture(s)`} icon={TrendingUp} />
+        <Stat label="Achats HT" value={fcfa(data.achats, true)} icon={ShoppingCart} />
         <Stat label="Valeur du stock" value={fcfa(data.stockValue, true)} sub="coût d'achat" icon={Package} />
         <Stat label="Créances clients" value={fcfa(data.receivable, true)} sub="non soldées" icon={ReceiptText} />
       </section>
 
       <section className="grid grid-main">
         <article className="card">
-          <header className="card-head"><div><h2>Évolution du CA — 12 mois</h2><p>Factures validées et payées</p></div></header>
+          <header className="card-head"><div><h2>Évolution du CA HT — 12 mois</h2><p>Factures validées nettes des avoirs — millions de FCFA</p></div></header>
           <SalesChart data={data.monthly.map((m) => ({ label: m.label, ventes: m.value / 1_000_000, achats: 0 }))} />
         </article>
 
         <article className="card">
-          <header className="card-head"><div><h2>CA par agence</h2><p>{data.period}</p></div></header>
+          <header className="card-head"><div><h2>CA HT par agence</h2><p>{data.period}</p></div></header>
           <div className="table-wrap" style={{ marginTop: 8 }}>
             <table className="tbl">
               <thead><tr><th>Agence</th><th className="num">Factures</th><th className="num">CA</th></tr></thead>

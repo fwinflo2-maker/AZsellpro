@@ -1,0 +1,228 @@
+// Versements de fin de journée (SYSCOHADA : 585 « Virements de fonds »).
+//
+// 1. La caissière déclare le versement : débit 585 / crédit 571, sortie de sa
+//    caisse. La somme est « en route » vers la banque ou le siège.
+// 2. Le comptable vérifie la réception : débit 521 (banque) ou 571 (siège) /
+//    crédit 585. Tant qu'il n'a pas confirmé, la somme reste au 585.
+//
+// Suivi dans company_settings (clés `cash.transfer.<id>`), sans migration.
+
+import { randomUUID } from "node:crypto";
+import { BankTxType, Prisma, SessionStatus } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { logAudit } from "@/lib/audit";
+import { notify } from "@/lib/notifications";
+import { postJournalEntry } from "@/lib/accounting";
+import { ensureAccount } from "@/lib/cash";
+
+const PREFIX = "cash.transfer.";
+const round = (n: number) => Math.round(n * 100) / 100;
+
+export interface CashTransfer {
+  id: string;
+  reference: string;
+  destination: "bank" | "head_office";
+  bankAccountId: string | null;
+  bankName: string | null;
+  amount: number;
+  slip: string | null;
+  agencyId: string;
+  sessionId: string;
+  register: string;
+  createdAt: string;
+  createdByName: string;
+  status: "pending" | "verified" | "cancelled";
+  checkedAt: string | null;
+  checkedByName: string | null;
+}
+
+export interface TransferScope {
+  companyId: string;
+  agencyIds: string[];
+  userId?: string | null;
+  userName: string;
+}
+
+export async function listCashTransfers(companyId: string, agencyIds: string[]): Promise<CashTransfer[]> {
+  const rows = await prisma.companySetting.findMany({ where: { companyId, key: { startsWith: PREFIX } }, select: { value: true } });
+  return rows
+    .map((r) => r.value as unknown as CashTransfer)
+    .filter((t) => agencyIds.includes(t.agencyId))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function listDestinationBanks(companyId: string) {
+  return prisma.bankAccount.findMany({ where: { companyId, isActive: true }, select: { id: true, name: true, bankName: true }, orderBy: { name: "asc" } });
+}
+
+export async function cashCode(tx: Prisma.TransactionClient, companyId: string): Promise<string> {
+  const s = await tx.companySetting.findFirst({ where: { companyId, key: "account.sales.cash" }, select: { value: true } });
+  return typeof s?.value === "string" && s.value.trim() ? s.value.trim() : "571";
+}
+
+export async function openSession(tx: Prisma.TransactionClient, sessionId: string, agencyIds: string[]) {
+  const session = await tx.cashSession.findFirst({
+    where: { id: sessionId },
+    include: { register: true, movements: { select: { direction: true, amount: true } } },
+  });
+  if (!session || !agencyIds.includes(session.register.agencyId)) throw new Error("Caisse introuvable dans votre périmètre.");
+  if (session.status !== SessionStatus.OPEN) throw new Error("Session déjà clôturée.");
+  const balance = session.movements.reduce((s, m) => s + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(session.openingAmount));
+  return { session, balance };
+}
+
+/** Étape 1 — la caissière sort l'argent : 585 / 571. */
+export async function declareCashTransfer(
+  scope: TransferScope,
+  input: { sessionId: string; destination: "bank" | "head_office"; bankAccountId?: string; amount: number; slip?: string },
+) {
+  const amount = round(Number(input.amount));
+  if (!(amount > 0)) throw new Error("Montant invalide.");
+  if (input.destination !== "bank" && input.destination !== "head_office") throw new Error("Destination invalide.");
+
+  return prisma.$transaction(async (tx) => {
+    const { session, balance } = await openSession(tx, input.sessionId, scope.agencyIds);
+    if (amount > balance + 0.005) throw new Error(`Montant supérieur au solde de la caisse (${round(balance)} FCFA).`);
+    const bank = input.destination === "bank"
+      ? await tx.bankAccount.findFirst({ where: { id: input.bankAccountId ?? "", companyId: scope.companyId, isActive: true } })
+      : null;
+    if (input.destination === "bank" && !bank) throw new Error("Choisissez le compte bancaire.");
+
+    const id = randomUUID();
+    const reference = `VF-${new Date().getFullYear()}-${id.slice(0, 6).toUpperCase()}`;
+    const agencyId = session.register.agencyId;
+    const where = bank ? `banque ${bank.name}` : "siège";
+    await tx.cashMovement.create({
+      data: { sessionId: session.id, direction: "OUT", amount, reason: `Versement ${where}`, reference, createdById: scope.userId ?? null },
+    });
+    await ensureAccount(tx, scope.companyId, "585", "Virements de fonds");
+    await postJournalEntry(tx, {
+      companyId: scope.companyId,
+      journalCode: "CA",
+      reference,
+      label: `Versement ${where} — ${session.register.name}`.slice(0, 190),
+      sourceType: "cash_transfer",
+      sourceId: id,
+      agencyId,
+      createdById: scope.userId ?? null,
+      lines: [
+        { accountCode: "585", debit: amount, agencyId },
+        { accountCode: await cashCode(tx, scope.companyId), credit: amount, agencyId },
+      ],
+    });
+    const transfer: CashTransfer = {
+      id, reference, destination: input.destination, bankAccountId: bank?.id ?? null, bankName: bank?.name ?? null,
+      amount, slip: input.slip?.trim().slice(0, 80) || null, agencyId, sessionId: session.id, register: session.register.name,
+      createdAt: new Date().toISOString(), createdByName: scope.userName,
+      status: "pending", checkedAt: null, checkedByName: null,
+    };
+    await tx.companySetting.create({ data: { companyId: scope.companyId, key: PREFIX + id, value: transfer as unknown as Prisma.InputJsonValue } });
+    await logAudit({
+      companyId: scope.companyId, userId: scope.userId ?? null, agencyId, action: "create", entity: "cash_transfer", entityId: id,
+      detail: `Versement ${reference} — ${amount} FCFA vers ${where}`,
+    }, tx);
+    await notify({
+      companyId: scope.companyId, audience: `agency:${agencyId}`, type: "info",
+      title: `Versement ${reference} à vérifier`,
+      body: `${amount.toLocaleString("fr-FR")} FCFA vers ${where} — ${session.register.name}`,
+      href: "/caisses/decaissement?type=versement",
+    }, tx);
+    return transfer;
+  });
+}
+
+async function pendingTransfer(tx: Prisma.TransactionClient, scope: TransferScope, id: string) {
+  const row = await tx.companySetting.findFirst({ where: { companyId: scope.companyId, key: PREFIX + id } });
+  const transfer = row?.value as unknown as CashTransfer | undefined;
+  if (!row || !transfer || !scope.agencyIds.includes(transfer.agencyId)) throw new Error("Versement introuvable.");
+  if (transfer.status !== "pending") throw new Error("Ce versement est déjà traité.");
+  // Verrou : la version doit être inchangée (pas de double validation).
+  const locked = await tx.companySetting.updateMany({ where: { id: row.id, version: row.version }, data: { version: { increment: 1 } } });
+  if (locked.count !== 1) throw new Error("Ce versement vient d'être traité.");
+  return { row, transfer };
+}
+
+/** Étape 2 — le comptable confirme la réception : 521 ou 571 siège / 585. */
+export async function verifyCashTransfer(scope: TransferScope, input: { id: string; receivingSessionId?: string }) {
+  return prisma.$transaction(async (tx) => {
+    const { row, transfer } = await pendingTransfer(tx, scope, input.id);
+    const { amount, reference } = transfer;
+    let agencyId: string = transfer.agencyId;
+    let debitCode = "521";
+    if (transfer.destination === "bank") {
+      const bank = await tx.bankAccount.findFirst({ where: { id: transfer.bankAccountId ?? "", companyId: scope.companyId } });
+      if (!bank) throw new Error("Compte bancaire introuvable.");
+      agencyId = bank.agencyId ?? transfer.agencyId;
+      await tx.bankAccount.update({ where: { id: bank.id }, data: { balance: { increment: amount } } });
+      await tx.bankTransaction.create({
+        data: { accountId: bank.id, type: BankTxType.DEPOSIT, amount, label: `Versement caisse ${transfer.register}${transfer.slip ? ` — bordereau ${transfer.slip}` : ""}`, reference, transactionDate: new Date() },
+      });
+    } else {
+      debitCode = await cashCode(tx, scope.companyId);
+      if (!input.receivingSessionId) throw new Error("Choisissez la caisse du siège qui reçoit (ouvrez sa session au besoin).");
+      {
+        if (input.receivingSessionId === transfer.sessionId) throw new Error("La caisse du siège doit être différente de la caisse d'origine.");
+        const { session } = await openSession(tx, input.receivingSessionId, scope.agencyIds);
+        agencyId = session.register.agencyId;
+        await tx.cashMovement.create({
+          data: { sessionId: session.id, direction: "IN", amount, reason: `Réception versement ${transfer.register}`, reference, createdById: scope.userId ?? null },
+        });
+      }
+    }
+    await postJournalEntry(tx, {
+      companyId: scope.companyId,
+      journalCode: transfer.destination === "bank" ? "BQ" : "CA",
+      reference,
+      label: `Réception versement ${reference} — ${transfer.register}`.slice(0, 190),
+      sourceType: "cash_transfer",
+      sourceId: transfer.id,
+      agencyId,
+      createdById: scope.userId ?? null,
+      lines: [
+        { accountCode: debitCode, debit: amount, agencyId },
+        { accountCode: "585", credit: amount, agencyId: transfer.agencyId },
+      ],
+    });
+    const next: CashTransfer = { ...transfer, status: "verified", checkedAt: new Date().toISOString(), checkedByName: scope.userName };
+    await tx.companySetting.update({ where: { id: row.id }, data: { value: next as unknown as Prisma.InputJsonValue } });
+    await logAudit({
+      companyId: scope.companyId, userId: scope.userId ?? null, agencyId, action: "validate", entity: "cash_transfer", entityId: transfer.id,
+      detail: `Versement ${reference} vérifié — ${amount} FCFA`,
+    }, tx);
+    return next;
+  });
+}
+
+/** Saisie erronée : l'argent revient dans la caisse d'origine, encore ouverte. */
+export async function cancelCashTransfer(scope: TransferScope, id: string) {
+  return prisma.$transaction(async (tx) => {
+    const { row, transfer } = await pendingTransfer(tx, scope, id);
+    const { session } = await openSession(tx, transfer.sessionId, scope.agencyIds).catch(() => {
+      throw new Error("La caisse d'origine est clôturée : corrigez par une écriture (Comptabilité → Saisie).");
+    });
+    await tx.cashMovement.create({
+      data: { sessionId: session.id, direction: "IN", amount: transfer.amount, reason: `Annulation versement ${transfer.reference}`, reference: transfer.reference, createdById: scope.userId ?? null },
+    });
+    await postJournalEntry(tx, {
+      companyId: scope.companyId,
+      journalCode: "CA",
+      reference: transfer.reference,
+      label: `Annulation versement ${transfer.reference}`,
+      sourceType: "cash_transfer",
+      sourceId: transfer.id,
+      agencyId: transfer.agencyId,
+      createdById: scope.userId ?? null,
+      lines: [
+        { accountCode: await cashCode(tx, scope.companyId), debit: transfer.amount, agencyId: transfer.agencyId },
+        { accountCode: "585", credit: transfer.amount, agencyId: transfer.agencyId },
+      ],
+    });
+    const next: CashTransfer = { ...transfer, status: "cancelled", checkedAt: new Date().toISOString(), checkedByName: scope.userName };
+    await tx.companySetting.update({ where: { id: row.id }, data: { value: next as unknown as Prisma.InputJsonValue } });
+    await logAudit({
+      companyId: scope.companyId, userId: scope.userId ?? null, agencyId: transfer.agencyId, action: "update", entity: "cash_transfer", entityId: transfer.id,
+      detail: `Versement ${transfer.reference} annulé`,
+    }, tx);
+    return next;
+  });
+}

@@ -1,7 +1,8 @@
 import Link from "next/link";
 
 const ITEMS = [
-  { href: "/comptabilite", label: "Écritures", key: "ecritures" },
+  { href: "/comptabilite/journal", label: "Écritures", key: "ecritures" },
+  { href: "/comptabilite/saisie", label: "Saisie", key: "saisie" },
   { href: "/comptabilite/dsf", label: "États DSF", key: "dsf" },
   { href: "/comptabilite/revision", label: "Révision", key: "revision" },
 ] as const;

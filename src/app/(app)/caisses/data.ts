@@ -1,0 +1,64 @@
+// Chargement serveur commun aux fenêtres Caisse.
+
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/session";
+import { listRegisters, listSessions } from "@/lib/cash";
+
+export interface CashMovement { id: string; time: string; direction: string; amount: number; reason: string | null; reference: string | null }
+export interface CashSession {
+  id: string; register: string; registerId: string; agency: string; agencyId: string;
+  openedAt: string; closedAt: string | null;
+  opening: number; theoretical: number; closing: number | null; variance: number | null;
+  status: string; ins: number; outs: number; movements: CashMovement[];
+}
+export interface CashRegister { id: string; name: string; agency: string }
+
+export async function requireCash(): Promise<SessionContext> {
+  await connection();
+  const ctx = await getSessionContext();
+  if (!ctx) redirect("/connexion");
+  if (!ctx.can("cash", "view")) redirect("/espace");
+  return ctx;
+}
+
+type SessionPayload = Prisma.CashSessionGetPayload<{ include: { register: { include: { agency: true } }; movements: true } }>;
+
+function serialize(s: SessionPayload): CashSession {
+  const ins = s.movements.filter((m) => m.direction === "IN").reduce((a, m) => a + Number(m.amount), 0);
+  const outs = s.movements.filter((m) => m.direction === "OUT").reduce((a, m) => a + Number(m.amount), 0);
+  return {
+    id: s.id,
+    register: s.register.name,
+    registerId: s.registerId,
+    agency: s.register.agency.name,
+    agencyId: s.register.agencyId,
+    openedAt: s.openedAt.toISOString(),
+    closedAt: s.closedAt ? s.closedAt.toISOString() : null,
+    opening: Number(s.openingAmount),
+    theoretical: s.theoreticalAmount != null ? Number(s.theoreticalAmount) : Number(s.openingAmount) + ins - outs,
+    closing: s.closingAmount != null ? Number(s.closingAmount) : null,
+    variance: s.variance != null ? Number(s.variance) : null,
+    status: s.status,
+    ins,
+    outs,
+    movements: s.movements.map((m) => ({
+      id: m.id,
+      time: m.createdAt.toISOString(),
+      direction: m.direction,
+      amount: Number(m.amount),
+      reason: m.reason,
+      reference: m.reference,
+    })),
+  };
+}
+
+export async function loadCash(ctx: SessionContext): Promise<{ sessions: CashSession[]; registers: CashRegister[] }> {
+  const agencyIds = scopeAgencyIds(ctx);
+  const [registers, sessions] = await Promise.all([listRegisters(ctx.companyId!, agencyIds), listSessions(agencyIds, 50)]);
+  return {
+    sessions: sessions.map(serialize),
+    registers: registers.map((r) => ({ id: r.id, name: r.name, agency: r.agency.name })),
+  };
+}

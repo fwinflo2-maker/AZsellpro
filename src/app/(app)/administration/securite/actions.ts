@@ -13,6 +13,10 @@ interface SecResult { ok: boolean; error?: string }
 async function requireSecAdmin() {
   const ctx = await getSessionContext();
   if (!ctx?.companyId) return { ctx: null as null, error: "Session requise." };
+  // La politique de sécurité et les appareils sont nationaux : périmètre entreprise.
+  if (ctx.profile.scope === "agency") {
+    return { ctx: null as null, error: "La sécurité est réservée au coordinateur de l'entreprise." };
+  }
   if (!ctx.can("administration", "edit")) return { ctx: null as null, error: "Droit « administration:edit » requis." };
   return { ctx, error: null as string | null };
 }

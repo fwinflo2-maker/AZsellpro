@@ -13,11 +13,11 @@ export interface Kpi {
 }
 
 export const kpis: Kpi[] = [
-  { label: "Chiffre d'affaires", value: "48,2", unit: "M FCFA", trend: 8.4, note: "vs mois précédent", icon: "cash", tone: "blue" },
+  { label: "Chiffre d'affaires", value: "48,2", unit: "millions FCFA", trend: 8.4, note: "vs mois précédent", icon: "cash", tone: "blue" },
   { label: "Marge commerciale", value: "22,4", unit: "%", trend: 1.2, trendLabel: "+1,2 pt", note: "taux de marge net", icon: "margin", tone: "teal" },
-  { label: "Créances clients", value: "9,4", unit: "M FCFA", trend: 3, note: "84 factures ouvertes", icon: "receivable", tone: "violet" },
-  { label: "Dettes fournisseurs", value: "6,1", unit: "M FCFA", trend: -5, note: "52 factures à payer", icon: "payable", tone: "amber" },
-  { label: "Trésorerie", value: "15,7", unit: "M FCFA", trend: 6, note: "caisses + banques", icon: "treasury", tone: "green" },
+  { label: "Créances clients", value: "9,4", unit: "millions FCFA", trend: 3, note: "84 factures ouvertes", icon: "receivable", tone: "violet" },
+  { label: "Dettes fournisseurs", value: "6,1", unit: "millions FCFA", trend: -5, note: "52 factures à payer", icon: "payable", tone: "amber" },
+  { label: "Trésorerie", value: "15,7", unit: "millions FCFA", trend: 6, note: "caisses + banques", icon: "treasury", tone: "green" },
 ];
 
 export interface SeriesPoint {

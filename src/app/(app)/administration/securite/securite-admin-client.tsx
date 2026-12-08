@@ -34,6 +34,15 @@ const COMPLEXITY = [
   { v: "digit", l: "Chiffre" }, { v: "special", l: "Caractère spécial" },
 ] as const;
 
+/** Libellé lisible de la plateforme d'un poste (sans nom de framework). */
+function platformLabel(p: string): string {
+  const v = p.toLowerCase().replace(/^(tauri|electron)[-_ ]?\d*[-_ ]?/, "");
+  if (v.startsWith("win")) return "Windows";
+  if (v.startsWith("mac") || v.startsWith("darwin")) return "macOS";
+  if (v.startsWith("linux")) return "Linux";
+  return v ? v.charAt(0).toUpperCase() + v.slice(1) : "Poste de travail";
+}
+
 export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices }: {
   canEdit: boolean; policy: Policy; roles: RoleRow[]; sessions: SessionRow[]; devices: DeviceRow[];
 }) {
@@ -214,13 +223,13 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
         </div>
       </section>
 
-      {/* Appareils Desktop / Tauri enregistrés */}
-      <section className="card">
+      {/* Postes desktop enregistrés */}
+      <section id="postes" className="card">
         <header className="card-head">
           <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
             <MonitorSmartphone size={17} style={{ color: "var(--muted)" }} />
             <div>
-              <h2>Postes Desktop (Tauri 2)</h2>
+              <h2>Postes Desktop</h2>
               <p>{devices.length} appareil(s) enregistré(s) pour la synchronisation hors ligne et l&apos;accès API JWT.</p>
             </div>
           </div>
@@ -242,7 +251,7 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
                 <tr key={d.id}>
                   <td>
                     <div className="cell-strong" style={{ fontSize: 12.5 }}>{d.name}</div>
-                    <div className="cell-muted mono" style={{ fontSize: 11 }}>{d.platform} · {d.fingerprintPrefix}…</div>
+                    <div className="cell-muted mono" style={{ fontSize: 11 }}>{platformLabel(d.platform)} · {d.fingerprintPrefix}…</div>
                   </td>
                   <td className="cell-muted" style={{ fontSize: 12.5 }}>{d.user}</td>
                   <td className="cell-muted" style={{ fontSize: 12 }}>{d.agencyLabel}</td>

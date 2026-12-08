@@ -4,7 +4,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { DocStatus, DocType } from "@prisma/client";
-import { resolvePeriod, type PeriodRange } from "@/lib/supervision";
+import { resolvePeriod, previousPeriod } from "@/lib/supervision";
+import { salesMetrics, netRevenueByAgency, variationPct } from "@/lib/sales-metrics";
 import type { SessionContext } from "@/lib/session";
 
 // ─── Garde d'accès ──────────────────────────────────────────────────────────
@@ -31,6 +32,11 @@ export function canAccessDirection(ctx: SessionContext): boolean {
   return DIRECTION_ROLES.has(roleName);
 }
 
+/** Performance des équipes : direction, chefs d'agence et administrateurs (selon leurs agences). */
+export function canViewPerformance(ctx: SessionContext): boolean {
+  return canAccessDirection(ctx) || ctx.can("administration", "view");
+}
+
 // Profils autorisés à gérer l'équipe de leur agence (/direction/equipe).
 // Le coordinateur et le DG supervisent via les autres onglets direction.
 export const AGENCY_DIRECTOR_ROLES = new Set([
@@ -47,29 +53,23 @@ export function isAgencyDirector(ctx: SessionContext): boolean {
 // ─── Synthèse consolidée ────────────────────────────────────────────────────
 
 const OPEN_INVOICE = [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID] as const;
-const SOLD_INVOICE = [...OPEN_INVOICE, DocStatus.PAID] as const;
 
 export async function directionSynthesis(companyId: string, agencyIds: string[], periodKey?: string | null, agencyFilter?: string | null) {
   const period = resolvePeriod(periodKey);
   // Filtre agence : l'identifiant doit appartenir au périmètre autorisé.
   const scopeIds = agencyFilter && agencyIds.includes(agencyFilter) ? [agencyFilter] : agencyIds;
   const scope = { in: scopeIds };
-  const prev = previousPeriod(period);
+  const prev = previousPeriod(period, periodKey);
   const inPeriod = { gte: period.from, lt: period.to };
   const inPrev = { gte: prev.from, lt: prev.to };
 
-  const [ca, caPrev, marge, margePrev, receivable, payable, treasury, stockValue, pendingApprovals, alerts] = await Promise.all([
-    prisma.salesDocument.aggregate({
-      where: { companyId, type: DocType.INVOICE, status: { in: [...SOLD_INVOICE] }, agencyId: scope, issueDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
-    prisma.salesDocument.aggregate({
-      where: { companyId, type: DocType.INVOICE, status: { in: [...SOLD_INVOICE] }, agencyId: scope, issueDate: inPrev },
-      _sum: { total: true },
-    }),
-    // Marge = CA facturé − coût d'achat des quantités vendues (période).
-    invoiceMargin(companyId, scope, inPeriod),
-    invoiceMargin(companyId, scope, inPrev),
+  const [ca, caPrev, metrics, metricsPrev, receivable, payable, treasury, stockValue, pendingApprovals, alerts] = await Promise.all([
+    // SYSCOHADA : CA = ventes HT nettes des avoirs (comptes 70x).
+    netRevenueByAgency(companyId, scopeIds, inPeriod),
+    netRevenueByAgency(companyId, scopeIds, inPrev),
+    // Marge = CA HT − coût d'achat (CMUP) des quantités vendues.
+    salesMetrics(companyId, scopeIds, inPeriod),
+    salesMetrics(companyId, scopeIds, inPrev),
     prisma.salesDocument.aggregate({
       where: { companyId, type: DocType.INVOICE, status: { in: [...OPEN_INVOICE] }, agencyId: scope },
       _sum: { total: true, paidAmount: true },
@@ -85,34 +85,22 @@ export async function directionSynthesis(companyId: string, agencyIds: string[],
     prisma.stockLevel.findMany({
       where: { agencyId: scope },
       select: { quantity: true, item: { select: { purchasePrice: true } } },
-      take: 5000,
     }).then((levels) => levels.reduce((s, l) => s + Number(l.quantity) * Number(l.item.purchasePrice), 0)),
     prisma.approvalRequest.count({ where: { companyId, status: "EN_ATTENTE" } }),
-    countAlerts(companyId, agencyIds),
+    countAlerts(companyId, scopeIds),
   ]);
 
-  const caValue = Number(ca._sum.total ?? 0);
-  const margeValue = marge.marge;
-  const variation = (cur: number, prevV: number) => (prevV > 0 ? Math.round(((cur - prevV) / prevV) * 1000) / 10 : null);
+  const caValue = Math.round(ca.total);
+  const margeValue = Math.round(metrics.marge);
 
-  // Répartition par agence (CA + marge) sur la période.
-  const [caByAgency, margeByAgency] = await Promise.all([
-    prisma.salesDocument.groupBy({
-      by: ["agencyId"],
-      where: { companyId, type: DocType.INVOICE, status: { in: [...SOLD_INVOICE] }, agencyId: scope, issueDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
-    invoiceMarginByAgency(companyId, scope, inPeriod),
-  ]);
   const agencyRows = await prisma.agency.findMany({ where: { id: { in: agencyIds } }, select: { id: true, code: true, name: true } });
   const agencyName = new Map(agencyRows.map((a) => [a.id, a]));
-  const margeMap = new Map(margeByAgency.map((m) => [m.agencyId, m.marge]));
 
   return {
     period: period.label,
     kpis: {
       ca: caValue,
-      caCount: ca._count,
+      caCount: ca.invoiceCount,
       marge: margeValue,
       margeRate: caValue > 0 ? Math.round((margeValue / caValue) * 1000) / 10 : null,
       receivable: Number(receivable._sum.total ?? 0) - Number(receivable._sum.paidAmount ?? 0),
@@ -123,17 +111,17 @@ export async function directionSynthesis(companyId: string, agencyIds: string[],
       alerts,
     },
     variations: {
-      ca: variation(caValue, Number(caPrev._sum.total ?? 0)),
-      marge: variation(margeValue, margePrev.marge),
+      ca: variationPct(ca.total, caPrev.total),
+      marge: variationPct(metrics.marge, metricsPrev.marge),
     },
-    byAgency: caByAgency
-      .map((r) => ({
-        agencyId: r.agencyId,
-        code: agencyName.get(r.agencyId)?.code ?? "?",
-        name: agencyName.get(r.agencyId)?.name ?? r.agencyId,
-        ca: Math.round(Number(r._sum.total ?? 0)),
-        marge: Math.round(margeMap.get(r.agencyId) ?? 0),
-        invoices: r._count,
+    byAgency: [...ca.byAgency.entries()]
+      .map(([agencyId, r]) => ({
+        agencyId,
+        code: agencyName.get(agencyId)?.code ?? "?",
+        name: agencyName.get(agencyId)?.name ?? agencyId,
+        ca: Math.round(r.ca),
+        marge: Math.round(metrics.byAgency.get(agencyId)?.marge ?? 0),
+        invoices: r.invoices,
       }))
       .sort((a, b) => b.ca - a.ca),
   };
@@ -143,72 +131,6 @@ function payablesTotal(p: { _sum: { total: unknown; paidAmount: unknown } }) {
   return Number(p._sum.total ?? 0) - Number(p._sum.paidAmount ?? 0);
 }
 
-function previousPeriod(p: PeriodRange): PeriodRange {
-  const len = p.to.getTime() - p.from.getTime();
-  const to = new Date(p.from.getTime());
-  return { from: new Date(to.getTime() - len), to, label: "période précédente" };
-}
-
-/** Marge commerciale sur une fenêtre : Σ(ligne.total) − Σ(qté × prix d'achat). */
-async function invoiceMargin(
-  companyId: string,
-  agencyIds: { in: string[] },
-  dateRange: { gte: Date; lt: Date },
-): Promise<{ marge: number; ca: number }> {
-  const lines = await prisma.documentLine.findMany({
-    where: {
-      document: {
-        companyId, type: DocType.INVOICE,
-        status: { in: [...SOLD_INVOICE] },
-        agencyId: agencyIds, issueDate: dateRange,
-      },
-    },
-    select: { quantity: true, total: true, itemId: true },
-    take: 5000,
-  });
-  const itemIds = [...new Set(lines.map((l) => l.itemId).filter((x): x is string => !!x))];
-  const costs = itemIds.length
-    ? await prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, purchasePrice: true } })
-    : [];
-  const costOf = new Map(costs.map((i) => [i.id, Number(i.purchasePrice)]));
-  let ca = 0, marge = 0;
-  for (const l of lines) {
-    const total = Number(l.total);
-    ca += total;
-    marge += total - Number(l.quantity) * (l.itemId ? costOf.get(l.itemId) ?? 0 : 0);
-  }
-  return { marge: Math.round(marge), ca: Math.round(ca) };
-}
-
-async function invoiceMarginByAgency(
-  companyId: string,
-  agencyIds: { in: string[] },
-  dateRange: { gte: Date; lt: Date },
-): Promise<{ agencyId: string; marge: number }[]> {
-  const lines = await prisma.documentLine.findMany({
-    where: {
-      document: {
-        companyId, type: DocType.INVOICE,
-        status: { in: [...SOLD_INVOICE] },
-        agencyId: agencyIds, issueDate: dateRange,
-      },
-    },
-    select: { quantity: true, total: true, itemId: true, document: { select: { agencyId: true } } },
-    take: 5000,
-  });
-  const itemIds = [...new Set(lines.map((l) => l.itemId).filter((x): x is string => !!x))];
-  const costs = itemIds.length
-    ? await prisma.item.findMany({ where: { id: { in: itemIds } }, select: { id: true, purchasePrice: true } })
-    : [];
-  const costOf = new Map(costs.map((i) => [i.id, Number(i.purchasePrice)]));
-  const byAgency = new Map<string, number>();
-  for (const l of lines) {
-    const m = Number(l.total) - Number(l.quantity) * (l.itemId ? costOf.get(l.itemId) ?? 0 : 0);
-    byAgency.set(l.document.agencyId, (byAgency.get(l.document.agencyId) ?? 0) + m);
-  }
-  return [...byAgency.entries()].map(([agencyId, marge]) => ({ agencyId, marge: Math.round(marge) }));
-}
-
 // ─── Comparaison des agences ────────────────────────────────────────────────
 
 export async function agencyComparison(companyId: string, agencyIds: string[], periodKey?: string | null) {
@@ -216,12 +138,8 @@ export async function agencyComparison(companyId: string, agencyIds: string[], p
   const inPeriod = { gte: period.from, lt: period.to };
   const scope = { in: agencyIds };
 
-  const [caRows, stockRows, receivableRows, sessions, targets] = await Promise.all([
-    prisma.salesDocument.groupBy({
-      by: ["agencyId"],
-      where: { companyId, type: DocType.INVOICE, status: { in: [...SOLD_INVOICE] }, agencyId: scope, issueDate: inPeriod },
-      _sum: { total: true }, _count: true,
-    }),
+  const [revenue, stockRows, receivableRows, sessions, targets] = await Promise.all([
+    netRevenueByAgency(companyId, agencyIds, inPeriod),
     prisma.stockLevel.groupBy({
       by: ["agencyId"],
       where: { agencyId: scope },
@@ -242,14 +160,12 @@ export async function agencyComparison(companyId: string, agencyIds: string[], p
   const itemCosts = await prisma.stockLevel.findMany({
     where: { agencyId: scope },
     select: { agencyId: true, quantity: true, item: { select: { purchasePrice: true } } },
-    take: 5000,
   });
   const stockValueByAgency = new Map<string, number>();
   for (const l of itemCosts) {
     stockValueByAgency.set(l.agencyId, (stockValueByAgency.get(l.agencyId) ?? 0) + Number(l.quantity) * Number(l.item.purchasePrice));
   }
 
-  const caMap = new Map(caRows.map((r) => [r.agencyId, r]));
   const recMap = new Map(receivableRows.map((r) => [r.agencyId, r]));
   const stockQtyMap = new Map(stockRows.map((r) => [r.agencyId, Number(r._sum.quantity ?? 0)]));
 
@@ -262,12 +178,12 @@ export async function agencyComparison(companyId: string, agencyIds: string[], p
   }
 
   return targets.map((a) => {
-    const ca = caMap.get(a.id);
+    const ca = revenue.byAgency.get(a.id);
     const rec = recMap.get(a.id);
     return {
       id: a.id, code: a.code, name: a.name, type: a.type,
-      ca: Math.round(Number(ca?._sum.total ?? 0)),
-      invoices: ca?._count ?? 0,
+      ca: Math.round(ca?.ca ?? 0),
+      invoices: ca?.invoices ?? 0,
       stockQty: Math.round((stockQtyMap.get(a.id) ?? 0) * 100) / 100,
       stockValue: Math.round(stockValueByAgency.get(a.id) ?? 0),
       receivable: Math.round(Number(rec?._sum.total ?? 0) - Number(rec?._sum.paidAmount ?? 0)),
@@ -304,7 +220,7 @@ export async function directionTreasury(companyId: string, agencyIds: string[]) 
       _sum: { total: true, paidAmount: true },
     }),
     prisma.bankTransaction.findMany({
-      where: { account: { companyId }, transactionDate: { gte: new Date(today.getTime() - 30 * 86400_000) } },
+      where: { account: { companyId, OR: [{ agencyId: null }, { agencyId: scope }] }, transactionDate: { gte: new Date(today.getTime() - 30 * 86400_000) } },
       include: { account: { select: { name: true } } },
       orderBy: { transactionDate: "desc" },
       take: 20,
@@ -460,7 +376,6 @@ export async function directionStocks(companyId: string, agencyIds: string[]) {
         item: { select: { id: true, name: true, sku: true, purchasePrice: true, minStock: true, salePrice: true } },
         agency: { select: { code: true, name: true } },
       },
-      take: 5000,
     }),
     prisma.stockTransfer.findMany({
       where: { companyId, status: "SHIPPED", OR: [{ sourceId: scope }, { targetId: scope }] },
@@ -479,16 +394,15 @@ export async function directionStocks(companyId: string, agencyIds: string[]) {
   ]);
 
   // Dernier mouvement par article+agence pour détecter le stock dormant.
-  const movements = await prisma.stockMovement.findMany({
+  // Agrégat exact (pas de troncature) : dernier mouvement par agence+article.
+  const movements = await prisma.stockMovement.groupBy({
+    by: ["agencyId", "itemId"],
     where: { companyId, agencyId: scope },
-    select: { agencyId: true, itemId: true, createdAt: true },
-    orderBy: { createdAt: "desc" },
-    take: 5000,
+    _max: { createdAt: true },
   });
   const lastMove = new Map<string, Date>();
   for (const m of movements) {
-    const k = `${m.agencyId}:${m.itemId}`;
-    if (!lastMove.has(k)) lastMove.set(k, m.createdAt);
+    if (m._max.createdAt) lastMove.set(`${m.agencyId}:${m.itemId}`, m._max.createdAt);
   }
 
   const ruptures: { item: string; sku: string; agency: string }[] = [];

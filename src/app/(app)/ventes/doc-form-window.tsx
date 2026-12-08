@@ -1,0 +1,170 @@
+"use client";
+
+import { useMemo, useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ClipboardList, FileSignature, Plus, Trash2, Truck } from "lucide-react";
+import { Window, Flash, fieldInput } from "@/components/window";
+import { Spinner } from "@/components/spinner";
+import { amount } from "@/lib/format";
+import { createSalesDocAction } from "./actions";
+import { DocumentPreview } from "@/components/document-preview";
+import { STATUS_PILL, type SalesDoc } from "./types";
+
+const META = {
+  QUOTE: { title: "Nouveau devis / proforma", noun: "devis", icon: FileSignature, help: "Proposition commerciale — convertible ensuite en commande." },
+  ORDER: { title: "Nouvelle commande client", noun: "commande", icon: ClipboardList, help: "Commande ferme du client — convertible ensuite en bon de livraison." },
+  DELIVERY: { title: "Nouveau bon de livraison", noun: "bon de livraison", icon: Truck, help: "Livraison de marchandises — convertible ensuite en facture." },
+} as const;
+
+interface Line { key: number; itemId: string; description: string; quantity: string; unitPrice: string; discount: string }
+const newLine = (key: number): Line => ({ key, itemId: "", description: "", quantity: "1", unitPrice: "0", discount: "0" });
+
+export function DocFormWindow(props: {
+  docType: "QUOTE" | "ORDER" | "DELIVERY";
+  customers: { id: string; name: string; code: string }[];
+  items: { id: string; name: string; sku: string; salePrice: number; taxRate?: number | null }[];
+  agencies: { id: string; name: string; code: string }[];
+  defaultAgencyId: string;
+  canChooseAgency: boolean;
+  vatRate: number;
+  recent: SalesDoc[];
+  invoices: SalesDoc[];
+  initialCustomerId?: string;
+}) {
+  const meta = META[props.docType];
+  const router = useRouter();
+  const [customerId, setCustomerId] = useState(props.initialCustomerId ?? "");
+  const [agencyId, setAgencyId] = useState(props.defaultAgencyId);
+  const [lines, setLines] = useState<Line[]>([newLine(1)]);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; reference: string } | null>(null);
+  const [pending, startTransition] = useTransition();
+  const nextKey = useMemo(() => Math.max(0, ...lines.map((l) => l.key)) + 1, [lines]);
+  const upd = (key: number, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  const lineHt = (l: Line) => (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0) * (1 - (Number(l.discount) || 0) / 100);
+  const ht = lines.reduce((s, l) => s + lineHt(l), 0);
+  const rateOf = (itemId: string) => props.items.find((i) => i.id === itemId)?.taxRate ?? props.vatRate;
+  const tax = lines.reduce((s, l) => s + (lineHt(l) * rateOf(l.itemId)) / 100, 0);
+  const mixedVat = lines.some((l) => rateOf(l.itemId) !== props.vatRate);
+
+  // Client choisi : ses factures ; sinon les derniers documents de ce type.
+  const history = customerId ? props.invoices.filter((d) => d.customerId === customerId).slice(0, 10) : [];
+  const listed = customerId ? history : props.recent;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const payload = lines.filter((l) => l.description.trim() && Number(l.quantity) > 0).map((l) => ({
+      itemId: l.itemId || null,
+      description: l.description.trim(),
+      quantity: Number(l.quantity),
+      unitPrice: Number(l.unitPrice) || 0,
+      discount: Number(l.discount) || 0,
+    }));
+    if (!customerId) return setError("Choisissez un client.");
+    if (!payload.length) return setError("Ajoutez au moins une ligne (article ou désignation libre).");
+    startTransition(async () => {
+      const res = await createSalesDocAction({ type: props.docType, customerId, agencyId, lines: payload });
+      if (!res.ok) return setError(res.error ?? "Erreur.");
+      // Le document créé s'ouvre pour impression / validation.
+      if (res.documentId) router.push(`/documents/${res.documentId}`);
+      else router.refresh();
+    });
+  }
+
+  return (
+    <Window domain="ventes" eyebrow="Ventes" title={meta.title} subtitle={meta.help} icon={meta.icon}>
+      <Flash error={error} />
+      <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
+      {!props.customers.length ? (
+        <section className="card" style={{ padding: 28, textAlign: "center", color: "var(--muted)" }}>
+          Aucun client. <Link href="/clients" style={{ color: "var(--accent-strong)" }}>Créez d&apos;abord un client</Link>.
+        </section>
+      ) : (
+        <div className="win-split wide-form">
+          <form className="card win-form" onSubmit={submit}>
+            <header className="card-head"><div><h2>Saisie</h2><p>Créé en brouillon — la validation déclenche les contrôles (stock, crédit).</p></div></header>
+            <div className="card-body">
+              <div className="form-grid-2">
+                <label className="field"><span>Client *</span>
+                  <select style={fieldInput} value={customerId} onChange={(e) => setCustomerId(e.target.value)} autoFocus>
+                    <option value="">— Choisir un client —</option>
+                    {props.customers.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+                  </select>
+                </label>
+                {props.canChooseAgency && props.agencies.length > 1 && (
+                  <label className="field"><span>Agence</span>
+                    <select style={fieldInput} value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
+                      {props.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                    </select>
+                  </label>
+                )}
+              </div>
+              <div className="table-wrap">
+                <table className="tbl tbl-lines">
+                  <thead><tr><th>Article / désignation</th><th className="num" style={{ width: 80 }}>Qté</th><th className="num" style={{ width: 110 }}>P.U. HT</th><th className="num" style={{ width: 75 }}>Rem. %</th><th className="num" style={{ width: 105 }}>Total HT</th><th style={{ width: 36 }} /></tr></thead>
+                  <tbody>
+                    {lines.map((l) => (
+                      <tr key={l.key}>
+                        <td>
+                          <select style={fieldInput} value={l.itemId} onChange={(e) => {
+                            const it = props.items.find((i) => i.id === e.target.value);
+                            upd(l.key, { itemId: e.target.value, description: it?.name ?? l.description, unitPrice: it ? String(it.salePrice) : l.unitPrice });
+                          }}>
+                            <option value="">— Article du catalogue —</option>
+                            {props.items.map((i) => <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>)}
+                          </select>
+                          <input style={{ ...fieldInput, marginTop: 6 }} placeholder="Désignation libre…" value={l.description} onChange={(e) => upd(l.key, { description: e.target.value })} />
+                        </td>
+                        <td><input style={fieldInput} type="number" min={0} step="any" value={l.quantity} onChange={(e) => upd(l.key, { quantity: e.target.value })} /></td>
+                        <td><input style={fieldInput} type="number" min={0} step="any" value={l.unitPrice} onChange={(e) => upd(l.key, { unitPrice: e.target.value })} /></td>
+                        <td><input style={fieldInput} type="number" min={0} max={100} step="any" value={l.discount} onChange={(e) => upd(l.key, { discount: e.target.value })} /></td>
+                        <td className="num cell-strong">{amount(lineHt(l))}</td>
+                        <td><button type="button" className="icon-btn" disabled={lines.length === 1} aria-label="Supprimer la ligne" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 size={14} /></button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div><button type="button" className="btn btn-secondary btn-sm" onClick={() => setLines((ls) => [...ls, newLine(nextKey)])}><Plus size={14} /> Ajouter une ligne</button></div>
+              <div className="totals-box">
+                <div><span>Total HT</span><b className="num">{amount(ht)} FCFA</b></div>
+                <div><span>{mixedVat ? "TVA" : `TVA ${props.vatRate} %`}</span><b className="num">{amount(tax)} FCFA</b></div>
+                <div className="grand"><span>Total TTC</span><b className="num">{amount(ht + tax)} FCFA</b></div>
+              </div>
+            </div>
+            <footer className="win-form-foot">
+              <button type="submit" className="btn btn-primary" disabled={pending}>
+                {pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> Créer le {meta.noun}</>}
+              </button>
+            </footer>
+          </form>
+
+          <section className="card">
+            <header className="card-head">
+              <div><h2>{customerId ? "Historique du client" : "Derniers documents"}</h2><p>{customerId ? "Ses dernières factures — cliquez pour l'aperçu." : "Cliquez pour l'aperçu. Le suivi complet est dans « Documents de vente »."}</p></div>
+              <Link className="btn btn-secondary btn-sm" href={`/ventes?tab=${props.docType}`}>Suivi</Link>
+            </header>
+            <div className="table-wrap">
+              <table className="tbl">
+                <thead><tr><th>Référence</th><th>Client</th><th className="num">Total TTC</th><th>Statut</th></tr></thead>
+                <tbody>
+                  {listed.map((d) => (
+                    <tr key={d.id} className="is-clickable" onClick={() => setPreview(d)}>
+                      <td><button type="button" className="link-btn num">{d.reference}</button></td>
+                      <td>{d.customer}</td>
+                      <td className="num">{amount(d.total)}</td>
+                      <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
+                    </tr>
+                  ))}
+                  {listed.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>{customerId ? "Aucune facture pour ce client." : "Aucun document."}</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+    </Window>
+  );
+}

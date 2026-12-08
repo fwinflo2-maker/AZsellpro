@@ -32,7 +32,7 @@ const TEMPLATE_CODE: Record<DocType, string> = {
 
 async function loadCompanyDocDefaults(companyId: string) {
   const rows = await prisma.companySetting.findMany({
-    where: { companyId, key: { in: ["document.header", "document.footer", "document.quote_label"] } },
+    where: { companyId, key: { in: ["document.header", "document.footer", "document.quote_label", "document.header_image"] } },
     select: { key: true, value: true },
   });
   const map = new Map(rows.map((r) => [r.key, typeof r.value === "string" ? r.value.trim() : ""]));
@@ -40,6 +40,7 @@ async function loadCompanyDocDefaults(companyId: string) {
     headerText: map.get("document.header") || null,
     footerText: map.get("document.footer") || null,
     quoteLabel: map.get("document.quote_label") || null,
+    headerImageUrl: map.get("document.header_image") || null,
   };
 }
 
@@ -132,6 +133,18 @@ export async function getPrintDocument(documentId: string, companyId: string): P
           ? "Validé"
           : STATUS_LABELS[doc.status] ?? doc.status;
 
+  // Vente au client comptoir : le nom saisi de l'acheteur remplace « client comptoir ».
+  const { isCounterCustomer } = await import("@/lib/sales");
+  const buyer = doc.customer && isCounterCustomer(doc.customer)
+    ? await (await import("@/lib/counter-buyers")).documentBuyerMap([doc.id, doc.parentId ?? ""]).then((m) => m.get(doc.id) ?? (doc.parentId ? m.get(doc.parentId) : undefined) ?? null).catch(() => null)
+    : null;
+
+  const { getCertification } = await import("@/lib/sfec");
+  const cert = doc.type === "INVOICE" || doc.type === "CREDIT_NOTE" ? await getCertification(companyId, doc.id) : null;
+  const sfec = cert?.status === "certified"
+    ? { signature: cert.signature ?? "", shortSignature: cert.shortSignature ?? "", certificationDate: cert.certificationDate ?? "", qrCode: cert.qrCode ?? "", env: cert.env }
+    : null;
+
   return {
     doc: {
       id: doc.id,
@@ -153,6 +166,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       parentTypeLabel: parentDoc ? DOC_LABEL[parentDoc.type] : null,
       creatorName: doc.creator?.name ?? null,
       partyRoleLabel,
+      sfec,
     },
     lines: doc.lines.map((l) => ({
       id: l.id,
@@ -174,10 +188,10 @@ export async function getPrintDocument(documentId: string, companyId: string): P
     })),
     customer: doc.customer
       ? {
-          name: doc.customer.name,
-          code: doc.customer.code,
-          address: doc.customer.address,
-          phone: doc.customer.phone,
+          name: buyer ? buyer.name : doc.customer.name,
+          code: buyer ? `${doc.customer.code} (client comptoir)` : doc.customer.code,
+          address: buyer ? null : doc.customer.address,
+          phone: buyer ? buyer.phone : doc.customer.phone,
           email: doc.customer.email,
           paymentTermsDays: doc.customer.paymentTermsDays,
         }
@@ -187,6 +201,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       : null,
     company: {
       ...companyRow,
+      headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
       bankName: primaryBank?.bankName ?? null,
       bankAccount: primaryBank?.accountNumber ?? null,
@@ -272,6 +287,7 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
     agency,
     company: {
       ...companyRow,
+      headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
     template: mergeTemplateWithCompanyDefaults(template, docDefaults),
@@ -351,6 +367,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
     agency,
     company: {
       ...companyRow,
+      headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
     template: mergeTemplateWithCompanyDefaults(null, docDefaults),

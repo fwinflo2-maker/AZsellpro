@@ -1,5 +1,7 @@
 import bcrypt from "bcryptjs";
+import { ensureJobProfiles } from "@/lib/job-profiles";
 import { prisma } from "@/lib/prisma";
+import { loginError, normalizeLogin } from "@/lib/login-id";
 import { getPlatformSettings } from "@/lib/platform-settings";
 import { OHADA_STANDARD } from "@/lib/ohada-plan";
 import { PERMISSION_ACTIONS, PERM_MODULES } from "@/lib/profiles";
@@ -26,9 +28,12 @@ export interface OnboardingInput {
   adminPasswordHash: string;
   /** Agences optionnelles — la gestion courante se fait dans Administration → Agences & sites. */
   agencies?: OnboardingAgencyInput[];
+  /** Téléphone de l'administrateur (directeur général). */
+  adminPhone?: string;
+  /** Création par le superadmin : entreprise active d'emblée, mot de passe provisoire à changer. */
+  createdBySuperadmin?: boolean;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const AGENCY_TYPES = new Set(["AGENCE", "DEPOT", "POINT_OF_SALE"]);
 
 function clean(value: string | undefined | null): string | null {
@@ -57,9 +62,8 @@ function uniqueAgencyCode(base: string, used: Set<string>): string {
 export function validateOnboarding(input: Omit<OnboardingInput, "adminPasswordHash"> & { adminPassword?: string }): string | null {
   if (!input.companyName.trim()) return "Le nom de l'entreprise est obligatoire.";
   if (!input.adminName.trim()) return "Le nom du coordinateur de l’entreprise est obligatoire.";
-  const email = input.adminEmail.trim().toLowerCase();
-  if (!email) return "L'email du coordinateur est obligatoire.";
-  if (!EMAIL_RE.test(email)) return "Adresse email administrateur invalide.";
+  const invalidLogin = loginError(input.adminEmail);
+  if (invalidLogin) return invalidLogin;
   if (!input.adminPassword || input.adminPassword.length < 12) return "Mot de passe du coordinateur : 12 caractères minimum.";
   const agencies = input.agencies ?? [];
   if (agencies.length > 10) return "Maximum 10 agences/sites par enregistrement.";
@@ -81,7 +85,7 @@ export function validateOnboarding(input: Omit<OnboardingInput, "adminPasswordHa
  * Les agences/sites sont gérés ensuite via Administration → Agences & sites.
  */
 export async function provisionCompany(input: OnboardingInput): Promise<{ companyId: string; userId: string; agencyCount: number }> {
-  const adminEmail = input.adminEmail.trim().toLowerCase();
+  const adminEmail = normalizeLogin(input.adminEmail);
   const existing = await prisma.user.findUnique({ where: { email: adminEmail }, select: { id: true } });
   if (existing) throw new Error("EMAIL_USED");
 
@@ -117,21 +121,14 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
         email: clean(input.email),
         currency: settings.defaultCurrency,
         country: settings.defaultCountry,
-        isActive: false,
-        onboardingStatus: "PENDING",
+        isActive: Boolean(input.createdBySuperadmin),
+        onboardingStatus: input.createdBySuperadmin ? "APPROVED" : "PENDING",
       },
     });
 
-    // Une entreprise démarre avec trois profils métiers communs. Le premier
+    // Une entreprise démarre avec deux profils de direction. Le premier
     // compte inscrit devient coordinateur, mais reste bloqué jusqu’à validation.
     const roleDefinitions = [
-      {
-        key: "employee",
-        name: "Utilisateur d’agence",
-        description: "Interface opérationnelle commune, limitée à son agence.",
-        scope: "AGENCY" as const,
-        actions: PERMISSION_ACTIONS.filter((action) => ["view", "create", "edit", "print", "export"].includes(action)),
-      },
       {
         key: "director",
         name: "Directeur d’agence",
@@ -142,7 +139,7 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
       {
         key: "coordinator",
         name: "Coordinateur d’entreprise",
-        description: "Superviseur de toutes les agences de l’entreprise.",
+        description: "Administrateur de l’entreprise (directeur général) : supervise toutes les agences.",
         scope: "COMPANY" as const,
         actions: [...PERMISSION_ACTIONS],
       },
@@ -156,7 +153,8 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
           description: definition.description,
           scope: definition.scope,
           isSystem: true,
-          requiresTwoFactor: definition.key !== "employee",
+          // L'administrateur n'est pas forcé de configurer la 2FA à sa première connexion.
+          requiresTwoFactor: definition.key !== "coordinator",
         },
       });
       roles.set(definition.key, role);
@@ -166,6 +164,10 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
           .flatMap((module) => definition.actions.map((action) => ({ roleId: role.id, module, action }))),
       });
     }
+    const admin = roles.get("coordinator");
+    if (admin) await tx.specialRight.create({ data: { roleId: admin.id, code: "VOIR_PRIX_ACHAT" } });
+    // Profils métiers (comptable, caissier, magasinier…).
+    await ensureJobProfiles(company.id, tx);
     const coordinatorRole = roles.get("coordinator");
     if (!coordinatorRole) throw new Error("COORDINATOR_ROLE_CREATE_FAILED");
 
@@ -176,7 +178,8 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
         name: input.adminName.trim(),
         email: adminEmail,
         passwordHash: input.adminPasswordHash,
-        mustChangePassword: false,
+        phone: clean(input.adminPhone),
+        mustChangePassword: Boolean(input.createdBySuperadmin),
         passwordChangedAt: new Date(),
       },
     });
@@ -204,6 +207,7 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
       data: [
         { companyId: company.id, code: "TVA", label: "TVA sur ventes — 18 %", rate: 18, type: "VAT" },
         { companyId: company.id, code: "TVA18B", label: "TVA sur achats — 18 %", rate: 18, type: "VAT" },
+        { companyId: company.id, code: "EXO", label: "Exonéré de TVA", rate: 0, type: "VAT" },
         { companyId: company.id, code: "RS", label: "Retenue à la source", rate: 5, type: "WITHHOLDING" },
       ],
     });
@@ -234,7 +238,7 @@ export async function provisionCompany(input: OnboardingInput): Promise<{ compan
     });
 
     return { companyId: company.id, userId: user.id, agencyCount: agencies.length };
-  });
+  }, { maxWait: 10000, timeout: 60000 });
 }
 
 export async function hashOnboardingPassword(password: string): Promise<string> {

@@ -1,3 +1,4 @@
+import { loginError } from "@/lib/login-id";
 // Résolution des droits effectifs — pur et sans dépendance Prisma/Next.
 // Source de vérité : tables roles / role_permissions / user_agencies /
 // user_permission_overrides (voir prisma/schema.prisma).
@@ -151,15 +152,13 @@ export interface UserDraftError {
   message: string;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Valide le brouillon de création/édition d'utilisateur. Retourne les erreurs. */
 export function validateUserDraft(input: UserDraftInput, opts: { requirePassword: boolean }): UserDraftError[] {
   const errors: UserDraftError[] = [];
   if (!input.name.trim()) errors.push({ field: "name", message: "Le nom complet est obligatoire." });
-  const email = input.email.trim().toLowerCase();
-  if (!email) errors.push({ field: "email", message: "L'adresse email est obligatoire." });
-  else if (!EMAIL_RE.test(email)) errors.push({ field: "email", message: "Adresse email invalide." });
+  const invalidLogin = loginError(input.email);
+  if (invalidLogin) errors.push({ field: "email", message: invalidLogin });
   if (opts.requirePassword) {
     if (!input.password || input.password.length < 8) {
       errors.push({ field: "password", message: "Mot de passe temporaire requis (8 caractères min.)." });

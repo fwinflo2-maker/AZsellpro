@@ -1,0 +1,142 @@
+"use client";
+
+import { DeleteButton } from "@/components/delete-button";
+import { useState, useTransition, type FormEvent } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { CheckCircle2, Printer, RotateCcw } from "lucide-react";
+import { Window, Flash, fieldInput } from "@/components/window";
+import { Spinner } from "@/components/spinner";
+import { amount } from "@/lib/format";
+import { createCreditNoteAction, validateSalesDocAction } from "../actions";
+import { STATUS_PILL, type SalesDoc } from "../types";
+
+export function AvoirsWindow(props: {
+  invoices: SalesDoc[];
+  creditNotes: SalesDoc[];
+  initialId: string | null;
+  canCreate: boolean;
+  canValidate: boolean;
+}) {
+  const router = useRouter();
+  const [invoiceId, setInvoiceId] = useState(props.invoices.some((i) => i.id === props.initialId) ? props.initialId! : "");
+  const [qty, setQty] = useState<Record<number, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  const invoice = props.invoices.find((i) => i.id === invoiceId) ?? null;
+  const total = invoice ? invoice.lineItems.reduce((s, l, i) => s + (Number(qty[i]) || 0) * l.unitPrice * (1 - l.discount / 100) * (1 + l.taxRate / 100), 0) : 0;
+
+  function pick(id: string) {
+    setInvoiceId(id);
+    setQty({});
+    setError(null);
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    if (!invoice) return setError("Choisissez la facture concernée.");
+    const lines = invoice.lineItems
+      .map((l, i) => ({ ...l, quantity: Math.min(l.quantity, Number(qty[i]) || 0) }))
+      .filter((l) => l.quantity > 0)
+      .map((l) => ({ itemId: l.itemId, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount, taxRate: l.taxRate }));
+    if (!lines.length) return setError("Indiquez au moins une quantité retournée.");
+    startTransition(async () => {
+      const res = await createCreditNoteAction({ customerId: invoice.customerId, agencyId: invoice.agencyId, parentId: invoice.id, lines });
+      if (!res.ok) return setError(res.error ?? "Erreur lors de la création de l'avoir.");
+      setNotice(`Avoir ${res.reference ?? ""} créé en brouillon — validez-le ci-contre pour réintégrer le stock et passer l'écriture.`);
+      setInvoiceId("");
+      setQty({});
+      router.refresh();
+    });
+  }
+
+  function validate(d: SalesDoc) {
+    setError(null);
+    setNotice(null);
+    setPendingId(d.id);
+    startTransition(async () => {
+      const res = await validateSalesDocAction(d.id);
+      setPendingId(null);
+      if (!res.ok) setError(res.error ?? "Erreur.");
+      else { setNotice(`Avoir ${d.reference} validé. Client comptoir : rendez l'argent depuis Caisse → Décaissement.`); router.refresh(); }
+    });
+  }
+
+  return (
+    <Window domain="ventes" eyebrow="Ventes" title="Retours ventes (avoirs)" subtitle="Retour de marchandises d'un client : avoir sur facture, réintégration en stock à la validation." icon={RotateCcw}>
+      <Flash notice={notice} error={error} />
+      <div className={props.canCreate ? "win-split wide-form" : undefined}>
+        {props.canCreate && (
+          <form className="card win-form" onSubmit={submit}>
+            <header className="card-head"><div><h2>Nouvel avoir</h2><p>Choisissez la facture, puis les quantités retournées.</p></div></header>
+            <div className="card-body">
+              <label className="field"><span>Facture d&apos;origine *</span>
+                <select style={fieldInput} value={invoiceId} onChange={(e) => pick(e.target.value)} autoFocus>
+                  <option value="">— Choisir une facture —</option>
+                  {props.invoices.map((i) => <option key={i.id} value={i.id}>{i.reference} — {i.customer} — {amount(i.total)} FCFA</option>)}
+                </select>
+              </label>
+              {invoice && (
+                <>
+                  <div className="table-wrap">
+                    <table className="tbl tbl-lines">
+                      <thead><tr><th>Désignation</th><th className="num" style={{ width: 80 }}>Facturé</th><th className="num" style={{ width: 110 }}>Qté retour</th><th className="num" style={{ width: 110 }}>P.U. HT</th></tr></thead>
+                      <tbody>
+                        {invoice.lineItems.map((l, i) => (
+                          <tr key={i}>
+                            <td className="cell-strong">{l.description}</td>
+                            <td className="num cell-muted">{amount(l.quantity)}</td>
+                            <td><input style={fieldInput} type="number" min={0} max={l.quantity} step="any" placeholder="0" value={qty[i] ?? ""} onChange={(e) => setQty((q) => ({ ...q, [i]: e.target.value }))} /></td>
+                            <td className="num">{amount(l.unitPrice)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div className="totals-box"><div className="grand"><span>Montant TTC de l&apos;avoir</span><b className="num">{amount(total)} FCFA</b></div></div>
+                </>
+              )}
+            </div>
+            <footer className="win-form-foot">
+              <button type="submit" className="btn btn-primary" disabled={pending || !invoice}>
+                {pending && !pendingId ? <><Spinner size={13} /> Création…</> : "Créer l'avoir"}
+              </button>
+            </footer>
+          </form>
+        )}
+        <section className="card">
+          <header className="card-head"><div><h2>Avoirs émis</h2><p>{props.creditNotes.length} avoir(s).</p></div></header>
+          <div className="table-wrap">
+            <table className="tbl">
+              <thead><tr><th>Référence</th><th>Client</th><th className="num">Montant</th><th>Statut</th><th /></tr></thead>
+              <tbody>
+                {props.creditNotes.map((d) => (
+                  <tr key={d.id}>
+                    <td className="cell-strong num">{d.reference}</td>
+                    <td>{d.customer}</td>
+                    <td className="num">{amount(d.total)}</td>
+                    <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
+                    <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                      <Link className="icon-btn" href={`/documents/${d.id}`} title="Aperçu / impression" aria-label={`Aperçu ${d.reference}`} style={{ display: "inline-grid", verticalAlign: "middle", marginRight: 4 }}><Printer size={14} /></Link>
+                      {d.statusKey === "DRAFT" && props.canCreate && <DeleteButton kind="salesDraft" id={d.id} name={d.reference} />}
+                      {d.statusKey === "DRAFT" && props.canValidate && (
+                        <button className="btn btn-secondary btn-sm" disabled={pendingId === d.id} onClick={() => validate(d)}>
+                          {pendingId === d.id ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {props.creditNotes.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun avoir.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </Window>
+  );
+}

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Fragment } from "react";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -70,7 +71,7 @@ export default async function DsfImpressionPage({
           Télécharger PDF
         </a>
         <PrintButton />
-        <a className="btn btn-secondary btn-sm" href={`/comptabilite/dsf?ex=${year.id}`}>← Retour</a>
+        <Link className="btn btn-secondary btn-sm" href={`/comptabilite/dsf?ex=${year.id}`}>← Retour</Link>
       </div>
 
       {/* ─── Page de garde ─────────────────────────────────────────── */}

@@ -1,10 +1,12 @@
 "use client";
 
+import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
 import { saveCurrencyAction, saveTaxRateAction } from "../actions";
 import { Spinner } from "@/components/spinner";
+import { rowEdit } from "@/components/popup";
 
 interface CurrencyRow { id: string; code: string; name: string; symbol: string; rate: number; effectiveFrom: string; isActive: boolean }
 interface TaxRow { id: string; code: string; label: string; rate: number; type: string; effectiveFrom: string; effectiveTo: string; isActive: boolean }
@@ -79,12 +81,12 @@ export function ReferentielsSection({ currencies, taxRates, canEdit }: {
             <thead><tr><th>Code</th><th>Nom</th><th>Symbole</th><th className="num">Taux (FCFA)</th><th>En vigueur du</th><th>Statut</th><th /></tr></thead>
             <tbody>
               {currencies.map((c) => (
-                <tr key={c.id}>
+                <tr key={c.id} {...rowEdit(canEdit && (() => openCur(c)))}>
                   <td className="cell-strong num">{c.code}</td><td>{c.name}</td><td className="cell-muted">{c.symbol || "—"}</td>
                   <td className="num cell-strong">{c.rate.toLocaleString("fr-FR")}</td>
                   <td className="cell-muted">{c.effectiveFrom || "—"}</td>
                   <td><span className={`pill ${c.isActive ? "green" : "gray"}`}><i />{c.isActive ? "Active" : "Inactive"}</span></td>
-                  <td style={{ textAlign: "right" }}>{canEdit && <button className="icon-btn" onClick={() => openCur(c)}><Pencil size={14} /></button>}</td>
+                  <td style={{ textAlign: "right" }}>{canEdit && <button className="icon-btn" onClick={() => openCur(c)}><Pencil size={14} /></button>}{canEdit && <DeleteButton kind="currency" id={c.id} name={c.code} />}</td>
                 </tr>
               ))}
               {currencies.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune devise (XOF implicite).</td></tr>}
@@ -103,14 +105,14 @@ export function ReferentielsSection({ currencies, taxRates, canEdit }: {
             <thead><tr><th>Code</th><th>Libellé</th><th>Type</th><th className="num">Taux</th><th>Du</th><th>Au</th><th>Statut</th><th /></tr></thead>
             <tbody>
               {taxRates.map((t) => (
-                <tr key={t.id}>
+                <tr key={t.id} {...rowEdit(canEdit && (() => openTax(t)))}>
                   <td className="cell-strong num">{t.code}</td><td>{t.label}</td>
                   <td><span className="pill blue"><i />{TAX_TYPES.find((x) => x.v === t.type)?.l ?? t.type}</span></td>
                   <td className="num cell-strong">{t.rate} %</td>
                   <td className="cell-muted">{t.effectiveFrom || "—"}</td>
                   <td className="cell-muted">{t.effectiveTo || "—"}</td>
                   <td><span className={`pill ${t.isActive ? "green" : "gray"}`}><i />{t.isActive ? "Active" : "Inactive"}</span></td>
-                  <td style={{ textAlign: "right" }}>{canEdit && <button className="icon-btn" onClick={() => openTax(t)}><Pencil size={14} /></button>}</td>
+                  <td style={{ textAlign: "right" }}>{canEdit && <button className="icon-btn" onClick={() => openTax(t)}><Pencil size={14} /></button>}{canEdit && <DeleteButton kind="taxRate" id={t.id} name={t.code} />}</td>
                 </tr>
               ))}
               {taxRates.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune taxe configurée.</td></tr>}

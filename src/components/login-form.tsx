@@ -2,7 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, User } from "lucide-react";
 import { BrandLoader } from "@/components/brand-loader";
 
 function LoginFormInner() {
@@ -39,8 +39,20 @@ function LoginFormInner() {
         return;
       }
       setRedirecting(true);
+      // Poste desktop : enregistre l'appareil pour la synchro hors ligne (échec silencieux).
+      if (!data.superadmin && !data.portal) {
+        const az = (window as unknown as { azElectron?: { deviceLogin: (i: { email: string; password: string; code?: string }) => Promise<unknown> } }).azElectron;
+        if (az) {
+          await Promise.race([
+            az.deviceLogin({ email, password, code: totpCode || undefined }).catch(() => null),
+            new Promise((r) => setTimeout(r, 6000)),
+          ]);
+        }
+      }
       if (data.superadmin) {
         router.replace("/superadmin");
+      } else if (data.portal) {
+        router.replace(data.mustChangePassword ? "/portail/mot-de-passe" : "/portail");
       } else if (data.mustChangePassword) {
         router.replace("/changer-mot-de-passe");
       } else {
@@ -75,12 +87,12 @@ function LoginFormInner() {
       ) : (
         <>
           <div className="f-dark">
-            <label htmlFor="email">Adresse email</label>
+            <label htmlFor="email">Login</label>
             <div className="f-control">
-              <Mail size={15} />
+              <User size={15} />
               <input
-                id="email" type="email" required autoComplete="email" autoFocus
-                placeholder="vous@entreprise.cg"
+                id="email" type="text" required autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus
+                placeholder="Votre login"
                 value={email} onChange={(e) => setEmail(e.target.value)}
               />
             </div>

@@ -1,8 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { grantPortalAccess, setPortalEnabled } from "@/lib/customer-portal";
+import { logAudit } from "@/lib/audit";
+import { syncAuxLabel } from "@/lib/tiers-accounts";
 import { getSessionContext } from "@/lib/session";
 import { upsertTiers, setTiersActive, type TiersInput } from "@/lib/tiers";
+import { saveCustomerFiscal, type CustomerFiscal } from "@/lib/sfec";
 
 export interface ActionResult {
   ok: boolean;
@@ -18,14 +22,16 @@ function canTiers(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>
   return ctx.can("tiers", action) || ctx.can("sales", action) || ctx.can("purchases", action);
 }
 
-export async function saveTiersAction(input: TiersInput & { id?: string }): Promise<ActionResult> {
+export async function saveTiersAction(input: TiersInput & { id?: string; fiscal?: CustomerFiscal }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   const needed = input.id ? "edit" : "create";
   if (!canTiers(ctx, needed)) return { ok: false, error: "Permission refusée sur les tiers." };
   try {
-    await upsertTiers(scope(ctx), input, input.id);
-    revalidatePath("/tiers");
+    const row = await upsertTiers(scope(ctx), input, input.id);
+    if (row && input.kind === "customer" && input.fiscal) await saveCustomerFiscal(ctx.companyId!, row.id, input.fiscal, ctx.dbUser?.id ?? null);
+    if (input.id && row) await syncAuxLabel(ctx.companyId!, input.kind === "supplier" ? "supplier" : "customer", row.id, row.name, row.code);
+    for (const p of ["/tiers", "/clients", "/fournisseurs"]) revalidatePath(p);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
@@ -38,7 +44,43 @@ export async function toggleTiersAction(kind: "customer" | "supplier", id: strin
   if (!canTiers(ctx, isActive ? "edit" : "delete")) return { ok: false, error: "Permission refusée sur les tiers." };
   try {
     await setTiersActive(scope(ctx), kind, id, isActive);
-    revalidatePath("/tiers");
+    for (const p of ["/tiers", "/clients", "/fournisseurs"]) revalidatePath(p);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// ─── Accès au portail client ─────────────────────────────────────────────────
+
+export async function grantPortalAccessAction(customerId: string, email: string): Promise<ActionResult & { email?: string; password?: string }> {
+  const ctx = await getSessionContext();
+  if (!ctx?.companyId) return { ok: false, error: "Session expirée." };
+  if (!canTiers(ctx, "edit")) return { ok: false, error: "Permission refusée sur les tiers." };
+  try {
+    const res = await grantPortalAccess(ctx.companyId, customerId, email, ctx.dbUser?.id);
+    await logAudit({
+      companyId: ctx.companyId, userId: ctx.dbUser?.id ?? null, action: "update", entity: "customer", entityId: customerId,
+      detail: `Accès espace client créé / réinitialisé (${res.email})`,
+    });
+    revalidatePath("/clients");
+    return { ok: true, ...res };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+export async function setPortalEnabledAction(customerId: string, enabled: boolean): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx?.companyId) return { ok: false, error: "Session expirée." };
+  if (!canTiers(ctx, "edit")) return { ok: false, error: "Permission refusée sur les tiers." };
+  try {
+    await setPortalEnabled(ctx.companyId, customerId, enabled, ctx.dbUser?.id);
+    await logAudit({
+      companyId: ctx.companyId, userId: ctx.dbUser?.id ?? null, action: enabled ? "reactivate" : "deactivate", entity: "customer", entityId: customerId,
+      detail: `Accès espace client ${enabled ? "réactivé" : "désactivé"}`,
+    });
+    revalidatePath("/clients");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };

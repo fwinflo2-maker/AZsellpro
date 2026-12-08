@@ -11,9 +11,11 @@ import { ComptableSection } from "./sections/comptable";
 import { SauvegardesSection } from "./sections/sauvegardes";
 import { ImportsSection } from "./sections/imports";
 import type { ImportKind } from "@/lib/imports";
+import type { PlanVersionStatusView } from "./sections/comptable";
 
 interface Props {
   initialTab?: string;
+  planStatus: PlanVersionStatusView | null;
   canEdit: boolean; canDelete: boolean; canClose: boolean; canReopen: boolean; canExport: boolean;
   company: {
     name: string; legalForm: string; taxId: string; rccm: string;
@@ -77,7 +79,7 @@ export function ParametrageClient(props: Props) {
       {tab === "referentiels" && <ReferentielsSection currencies={props.currencies} taxRates={props.taxRates} canEdit={canEdit} />}
       {tab === "numerotation" && <NumerotationSection sequences={props.sequences} agencies={props.agencies} canEdit={canEdit} />}
       {tab === "modeles" && <ModelesSection templates={props.templates} companyName={props.company?.name ?? ""} canEdit={canEdit} canDelete={canDelete} />}
-      {tab === "comptable" && <ComptableSection accounts={props.accounts} defaultAccounts={props.defaultAccounts} defaultAccountKeys={props.defaultAccountKeys} canEdit={canEdit} />}
+      {tab === "comptable" && <ComptableSection planStatus={props.planStatus} accounts={props.accounts} defaultAccounts={props.defaultAccounts} defaultAccountKeys={props.defaultAccountKeys} canEdit={canEdit} />}
       {tab === "sauvegardes" && <SauvegardesSection backups={props.backups} canEdit={canEdit} canView={canEdit || canExport} />}
       {tab === "imports" && <ImportsSection specs={props.importSpecs} imports={props.imports} canEdit={canEdit} />}
     </div>

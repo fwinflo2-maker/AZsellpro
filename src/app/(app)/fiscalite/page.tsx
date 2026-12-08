@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { Landmark, Percent, ReceiptText, Scale } from "lucide-react";
@@ -28,7 +29,7 @@ export default async function FiscalitePage({ searchParams }: { searchParams: Pr
         </div>
         <nav className="seg" aria-label="Période">
           {[["month", "Mois"], ["year", "Année"], ["all", "Tout"]].map(([k, l]) => (
-            <a key={k} className={period === k ? "is-active" : undefined} aria-current={period === k ? "page" : undefined} href={`/fiscalite?periode=${k}`}>{l}</a>
+            <Link key={k} className={period === k ? "is-active" : undefined} aria-current={period === k ? "page" : undefined} href={`/fiscalite?periode=${k}`}>{l}</Link>
           ))}
         </nav>
       </header>

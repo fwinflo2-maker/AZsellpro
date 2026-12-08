@@ -1,13 +1,13 @@
 "use client";
 
+import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Dices, KeyRound, Power, Trash2, X } from "lucide-react";
 import { deleteUserAction, saveUserAction, toggleUserAction } from "../actions";
 import { generateTempPassword } from "@/lib/permissions";
 import { AgencyAssignments } from "./agency-assignments";
-import { UserSpecialRightsEditor } from "./special-rights-editor";
-import { SCOPE_LABEL } from "./labels";
+import { ProfilePicker } from "./profile-picker";
 import type { AccessDraft, AdminPerms, AgencyOption, RoleRow, UserRow } from "./types";
 import { Spinner } from "@/components/spinner";
 
@@ -116,7 +116,10 @@ export function UserSheet({
     });
   }
 
-  const canSave = canEdit && !!name.trim() && !!email.trim() && !!draft.roleId
+  const selectedRole = roles.find((r) => r.id === draft.roleId);
+  const needsAgency = !!selectedRole && selectedRole.scope !== "COMPANY";
+  const missingAgency = needsAgency && draft.agencyIds.length === 0;
+  const canSave = canEdit && !missingAgency && !!name.trim() && !!email.trim() && !!draft.roleId
     && (isNew ? password.length >= 8 : true);
 
   return (
@@ -138,23 +141,29 @@ export function UserSheet({
           {error && <p className="form-error">{error}</p>}
           {notice && <p style={{ padding: "9px 12px", borderRadius: 8, background: "var(--green-soft, #ecfdf5)", color: "var(--green)", fontSize: 12.5, fontWeight: 600 }}>{notice}</p>}
 
+          {/* Profil métier */}
+          <div style={{ marginBottom: 16 }}>
+            <ProfilePicker roles={roles} value={draft.roleId} disabled={!canEdit}
+              onChange={(roleId) => {
+                const r = roles.find((x) => x.id === roleId);
+                // Profil d'entreprise = accès consolidé : on retire les rattachements.
+                setDraft(r?.scope === "COMPANY"
+                  ? { ...draft, roleId, agencyIds: [], agencyRoles: {}, overrides: draft.overrides.filter((o) => o.agencyId === "") }
+                  : { ...draft, roleId });
+              }} />
+          </div>
+
           {/* Informations générales */}
           <div className="form-grid-2" style={{ marginBottom: 16 }}>
             <label className="field"><span>Nom complet</span>
               <input style={inputStyle} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
             </label>
             <label className="field"><span>Email</span>
-              <input style={inputStyle} type="email" value={email} disabled={!canEdit} onChange={(e) => setEmail(e.target.value)} />
-            </label>
-            <label className="field"><span>Profil principal</span>
-              <select style={inputStyle} value={draft.roleId} disabled={!canEdit}
-                onChange={(e) => setDraft({ ...draft, roleId: e.target.value })}>
-                {roles.map((r) => <option key={r.id} value={r.id}>{r.name} — {SCOPE_LABEL[r.scope]}</option>)}
-              </select>
+              <input style={inputStyle} type="text" autoCapitalize="none" value={email} disabled={!canEdit} onChange={(e) => setEmail(e.target.value)} />
             </label>
             <label className="field"><span>{isNew ? "Mot de passe temporaire" : "Nouveau mot de passe"}</span>
               <div style={{ display: "flex", gap: 6 }}>
-                <input style={{ ...inputStyle, flex: 1 }} type="password" autoComplete="new-password"
+                <PasswordInput style={inputStyle} autoComplete="new-password"
                   placeholder={isNew ? "8 caractères min." : "Laisser vide pour ne pas changer"}
                   value={password} onChange={(e) => setPassword(e.target.value)} />
                 {canEdit && (
@@ -181,14 +190,17 @@ export function UserSheet({
             <KeyRound size={11} style={{ verticalAlign: -1 }} /> Tout mot de passe défini ici est temporaire : l&apos;utilisateur devra le changer à sa prochaine connexion.
           </p>
 
-          {/* Rattachements multi-agences */}
-          <AgencyAssignments
+          {/* Rattachements multi-agences (profils d'agence uniquement) */}
+          {missingAgency && (
+            <p className="form-error" style={{ marginBottom: 8 }}>Ce profil agit dans des agences : cochez au moins une agence.</p>
+          )}
+          {needsAgency && <AgencyAssignments
             draft={draft}
             onChange={setDraft}
             agencies={agencies}
             roles={roles}
             disabled={!canEdit}
-          />
+          />}
 
           {/* Restrictions de connexion (PROMPT D §4) */}
           <div style={{ marginTop: 18 }}>
@@ -205,17 +217,6 @@ export function UserSheet({
               <input style={inputStyle} placeholder="192.168.1.10, 10.0.0.* — vide = toutes" value={ips} disabled={!canEdit} onChange={(e) => setIps(e.target.value)} /></label>
           </div>
 
-          {/* Droits spéciaux — surcharges par rapport au profil (toutes agences) */}
-          <div style={{ marginTop: 18 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 650, color: "var(--ink-3)", marginBottom: 6 }}>
-              Droits spéciaux — surcharges (toutes agences)
-            </div>
-            <UserSpecialRightsEditor
-              overrides={draft.specialRights.map((s) => ({ code: s.code, numericLimit: s.numericLimit, granted: s.granted }))}
-              onChange={(specialRights) => setDraft({ ...draft, specialRights: specialRights.map((s) => ({ agencyId: "", ...s })) })}
-              disabled={!canEdit}
-            />
-          </div>
         </div>
 
         <footer className="sheet-foot">

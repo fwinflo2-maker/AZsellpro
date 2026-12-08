@@ -48,7 +48,42 @@ export interface SalesDocPayload {
   paymentMethod?: string;
   /** Document d'origine (devis/commande/livraison/facture) pour la conversion et les avoirs. */
   parentId?: string;
+  /** Vendeuse (commerciale) qui a amené le client comptoir — obligatoire si des vendeuses existent. */
+  salesRepId?: string;
+  /** Nom (et téléphone) de l'acheteur pour une vente au client comptoir. */
+  counterBuyerName?: string;
+  counterBuyerPhone?: string;
   lines: SalesLineInput[];
+}
+
+/** Contrôle la vendeuse avant création (client comptoir → vendeuse obligatoire). */
+async function checkSalesRep(companyId: string, agencyId: string, input: SalesDocPayload): Promise<string | null> {
+  const { isCounterCustomer } = await import("@/lib/sales");
+  const { requiresRepForCounter } = await import("@/lib/sales-reps");
+  const customer = await prisma.customer.findFirst({ where: { id: input.customerId, companyId }, select: { code: true } });
+  if (!isCounterCustomer(customer)) return null;
+  if (!(input.counterBuyerName ?? "").trim()) return "Indiquez le nom de l'acheteur (client comptoir).";
+  if (input.salesRepId) return null;
+  if (await requiresRepForCounter(companyId, agencyId)) {
+    return "Indiquez la vendeuse qui a amené ce client comptoir.";
+  }
+  return null;
+}
+
+async function attachSalesRep(companyId: string, documentId: string, input: SalesDocPayload) {
+  if (!input.salesRepId && !input.counterBuyerName) return;
+  // Seules les ventes au client comptoir portent une vendeuse et un acheteur.
+  const { isCounterCustomer } = await import("@/lib/sales");
+  const doc = await prisma.salesDocument.findFirst({ where: { id: documentId, companyId }, select: { agencyId: true, customer: { select: { code: true } } } });
+  if (!isCounterCustomer(doc?.customer)) return;
+  if (input.salesRepId) {
+    const { assignDocumentRep } = await import("@/lib/sales-reps");
+    await assignDocumentRep(companyId, documentId, input.salesRepId);
+  }
+  if (input.counterBuyerName) {
+    const { attachCounterBuyer } = await import("@/lib/counter-buyers");
+    await attachCounterBuyer(companyId, documentId, { name: input.counterBuyerName, phone: input.counterBuyerPhone, agencyId: doc?.agencyId });
+  }
 }
 
 function parseDate(s?: string): Date | undefined {
@@ -67,6 +102,10 @@ export async function createSalesDocAction(input: {
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
+    if (input.type === "INVOICE") {
+      const repError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);
+      if (repError) return { ok: false, error: repError };
+    }
     const doc = await createSalesDocument(scope, {
       type: DocType[input.type],
       customerId: input.customerId,
@@ -76,7 +115,8 @@ export async function createSalesDocAction(input: {
       parentId: input.parentId || undefined,
       lines: input.lines,
     });
-    revalidatePath("/ventes");
+    await attachSalesRep(ctx.companyId!, doc.id, input);
+    revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création." };
@@ -101,7 +141,7 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
       parentId: input.parentId || undefined,
       lines: input.lines,
     });
-    revalidatePath("/ventes");
+    revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création de l'avoir." };
@@ -119,6 +159,8 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
+    const repError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);
+    if (repError) return { ok: false, error: repError };
     const doc = await createSalesDocument(scope, {
       type: DocType.INVOICE,
       customerId: input.customerId,
@@ -127,8 +169,9 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
       paymentMethod: input.paymentMethod || null,
       lines: input.lines,
     });
+    await attachSalesRep(ctx.companyId!, doc.id, input);
     await validateSalesDocument(scope, doc.id);
-    revalidatePath("/ventes");
+    revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création et validation." };
@@ -162,7 +205,7 @@ export async function validateSalesDocAction(documentId: string): Promise<Action
       return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
     await validateSalesDocument(scope, documentId);
-    revalidatePath("/ventes");
+    revalidatePath("/ventes", "layout");
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la validation." };
@@ -189,7 +232,7 @@ export async function convertSalesDocAction(documentId: string): Promise<ActionR
 
   try {
     const doc = await convertSalesDocument(scope, documentId);
-    revalidatePath("/ventes");
+    revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la conversion." };
@@ -233,12 +276,12 @@ export async function registerPaymentAction(input: {
       },
     });
     if (req) {
-      revalidatePath("/ventes");
+      revalidatePath("/ventes", "layout");
       revalidatePath("/validation");
       return { ok: true, pending: true };
     }
     const payment = await registerCustomerPayment(scope, input);
-    revalidatePath("/ventes");
+    revalidatePath("/ventes", "layout");
     return { ok: true, reference: payment.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };

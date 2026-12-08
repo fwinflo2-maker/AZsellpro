@@ -253,7 +253,6 @@ export const NAV_GROUPS: { key: ModuleMeta["group"]; label: string }[] = [
 
 export const EXTRA_NAV: { href: string; label: string; icon: LucideIcon; perm: PermModule[] }[] = [
   { href: "/inventaires", label: "Inventaires", icon: Truck, perm: ["stock"] },
-  { href: "/caisses-banque", label: "Caisses & banque", icon: Landmark, perm: ["cash", "bank"] },
 ];
 
 export function getModule(href: string): ModuleMeta | undefined {

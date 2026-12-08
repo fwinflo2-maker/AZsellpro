@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import {
-  COOKIE_2FA, COOKIE_PROFILE, COOKIE_SESSION, MAX_AGE,
-  profileCookieValue, signSession, signTwoFactorTicket, verifyTwoFactorTicket,
+  COOKIE_2FA, COOKIE_PORTAL, COOKIE_PROFILE, COOKIE_SESSION, MAX_AGE, PORTAL_MAX_AGE,
+  profileCookieValue, signPortalSession, signSession, signTwoFactorTicket, verifyTwoFactorTicket,
 } from "@/lib/auth";
+import { authenticatePortal } from "@/lib/customer-portal";
 import { prisma } from "@/lib/prisma";
 import { buildSessionProfile } from "@/lib/session-profile";
 import {
@@ -159,6 +160,21 @@ export async function POST(request: Request) {
       });
       return res;
     }
+
+    // Espace client : mêmes écran et identifiants que ceux créés depuis la fiche client.
+    const portal = await authenticatePortal(email, body.password ?? "");
+    if (portal) {
+      resetRateLimit(limitKey);
+      const res = NextResponse.json({ ok: true, portal: true, mustChangePassword: portal.mustChange });
+      res.cookies.set(COOKIE_PORTAL, signPortalSession(portal.companyId, portal.customerId, portal.version), {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: PORTAL_MAX_AGE,
+        path: "/",
+      });
+      return res;
+    }
   }
 
   if (!user || !user.isActive || !(await bcrypt.compare(body.password ?? "", user.passwordHash))) {
@@ -174,16 +190,13 @@ export async function POST(request: Request) {
         }
       }
     }
-    return NextResponse.json({ error: "Identifiants incorrects. Vérifiez votre email et votre mot de passe." }, { status: 401 });
+    return NextResponse.json({ error: "Identifiants incorrects. Vérifiez votre login et votre mot de passe." }, { status: 401 });
   }
 
   const companyAccess = await prisma.company.findUnique({
     where: { id: user.companyId },
-    select: { isActive: true, onboardingStatus: true },
+    select: { isActive: true },
   });
-  if (companyAccess?.onboardingStatus === "PENDING") {
-    return NextResponse.json({ error: "Votre demande d’inscription est en attente de validation par le superadmin." }, { status: 403 });
-  }
   if (!companyAccess?.isActive) {
     return NextResponse.json({ error: "L’espace de cette entreprise est désactivé. Contactez le support." }, { status: 403 });
   }

@@ -12,6 +12,8 @@ export default async function PermissionsPage() {
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
+  // Droits et profils sont nationaux : réservés au périmètre entreprise.
+  if (ctx.profile.scope === "agency") redirect("/administration");
 
   const roles = await prisma.role.findMany({
     where: { OR: [{ companyId: ctx.companyId! }, { companyId: null }] },
@@ -20,7 +22,14 @@ export default async function PermissionsPage() {
   });
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <header className="page-head erp-home-head">
+        <div>
+          <span className="eyebrow">Administration · permissions</span>
+          <h1>Permissions &amp; profils</h1>
+          <p>Actions autorisées par profil, tous modules confondus.</p>
+        </div>
+      </header>
       <AdminTabs />
       <PermissionsClient
         roles={roles.map((r) => ({

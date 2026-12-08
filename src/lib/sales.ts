@@ -1,4 +1,5 @@
 import { DocStatus, DocType, Prisma } from "@prisma/client";
+import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
@@ -45,10 +46,28 @@ export async function getDefaultVatRate(companyId: string): Promise<number> {
   return defaultVat ? Number(defaultVat.rate) : 18;
 }
 
+/**
+ * Taux de TVA propres aux articles (fiche article → taxe), par id d'article.
+ * Un article sans taxe propre suit le taux par défaut « TVA ».
+ */
+export async function getItemTaxRates(companyId: string, db: Pick<Prisma.TransactionClient, "item" | "taxRate"> = prisma): Promise<Map<string, number>> {
+  const [items, rates] = await Promise.all([
+    db.item.findMany({ where: { companyId, taxRateId: { not: null } }, select: { id: true, taxRateId: true } }),
+    db.taxRate.findMany({ where: { companyId, isActive: true }, select: { id: true, rate: true } }),
+  ]);
+  const byId = new Map(rates.map((r) => [r.id, Number(r.rate)]));
+  const out = new Map<string, number>();
+  for (const i of items) {
+    const r = i.taxRateId ? byId.get(i.taxRateId) : undefined;
+    if (r !== undefined) out.set(i.id, r);
+  }
+  return out;
+}
+
 const PAYMENT_ACCOUNT: Record<string, string> = {
   cash: "571",
   bank: "521",
-  mobile_money: "521",
+  mobile_money: "552",
   check: "511",
 };
 
@@ -95,6 +114,8 @@ export async function computeLines(
   if (!lines.length) throw new Error("Le document doit contenir au moins une ligne.");
   const defaultVat = await tx.taxRate.findFirst({ where: { companyId, code: "TVA", isActive: true } });
   const vatRate = defaultVat ? Number(defaultVat.rate) : 18;
+  // Taxe propre à l'article (fiche article) : prioritaire sur le taux saisi.
+  const itemRates = await getItemTaxRates(companyId, tx);
 
   let subtotal = 0;
   let taxTotal = 0;
@@ -104,7 +125,7 @@ export async function computeLines(
     const qty = Number(l.quantity);
     const price = Number(l.unitPrice);
     const discount = Number(l.discount ?? 0);
-    const taxRate = Number(l.taxRate ?? vatRate);
+    const taxRate = Number((l.itemId ? itemRates.get(l.itemId) : undefined) ?? l.taxRate ?? vatRate);
     if (!(qty > 0)) throw new Error(`Quantité invalide pour « ${l.description} ».`);
     if (!(price >= 0)) throw new Error(`Prix invalide pour « ${l.description} ».`);
     if (discount < 0 || discount > 100) throw new Error(`Remise invalide pour « ${l.description} ».`);
@@ -126,6 +147,36 @@ export async function computeLines(
     });
   }
   return { lines: computed, subtotal, taxTotal, total: subtotal + taxTotal };
+}
+
+/**
+ * Remise globale HT : le HT net est ventilé sur la TVA (taux effectif des lignes)
+ * pour que 701 / 444 restent cohérents. Droit spécial REMISE_MAX : la remise
+ * totale (lignes + globale) est contrôlée par rapport au brut HT.
+ */
+export function applyDiscount(
+  computed: { lines: { quantity: number; unitPrice: number }[]; subtotal: number; taxTotal: number; total: number },
+  raw: number | undefined,
+  remiseLimitPct?: number | null,
+) {
+  let { subtotal, taxTotal, total } = computed;
+  const discount = Math.round(Number(raw ?? 0) * 100) / 100;
+  if (!(discount >= 0)) throw new Error("Remise invalide.");
+  if (discount > 0) {
+    if (discount >= subtotal) throw new Error("La remise ne peut pas atteindre le total HT.");
+    const rate = subtotal > 0 ? taxTotal / subtotal : 0;
+    subtotal = Math.round((subtotal - discount) * 100) / 100;
+    taxTotal = Math.round(subtotal * rate * 100) / 100;
+    total = Math.round((subtotal + taxTotal) * 100) / 100;
+  }
+  if (remiseLimitPct != null) {
+    const gross = computed.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
+    const remisePct = gross > 0 ? ((gross - subtotal) / gross) * 100 : 0;
+    if (remisePct > remiseLimitPct + 1e-9) {
+      throw new Error(`Remise de ${remisePct.toFixed(1)} % supérieure au plafond autorisé (${remiseLimitPct} %). Validation requise.`);
+    }
+  }
+  return { subtotal, taxTotal, total, discount };
 }
 
 // ─── Création d'un document commercial ──────────────────────────────────────
@@ -157,29 +208,7 @@ export async function createSalesDocument(
 
     const computed = await computeLines(tx, ctx.companyId, input.lines);
     const { lines } = computed;
-    let { subtotal, taxTotal, total } = computed;
-
-    // Remise globale HT : le HT net est ventilé sur la TVA (taux effectif
-    // des lignes) pour que 701 / 444 restent cohérents.
-    const discount = Math.round(Number(input.discount ?? 0) * 100) / 100;
-    if (discount < 0) throw new Error("Remise invalide.");
-    if (discount > 0) {
-      if (discount >= subtotal) throw new Error("La remise ne peut pas atteindre le total HT.");
-      const rate = subtotal > 0 ? taxTotal / subtotal : 0;
-      subtotal = Math.round((subtotal - discount) * 100) / 100;
-      taxTotal = Math.round(subtotal * rate * 100) / 100;
-      total = Math.round((subtotal + taxTotal) * 100) / 100;
-    }
-
-    // Droit spécial REMISE_MAX : la remise totale (lignes + globale) est
-    // contrôlée par rapport au brut HT, côté serveur.
-    if (ctx.remiseLimitPct != null) {
-      const gross = lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
-      const remisePct = gross > 0 ? ((gross - subtotal) / gross) * 100 : 0;
-      if (remisePct > ctx.remiseLimitPct + 1e-9) {
-        throw new Error(`Remise de ${remisePct.toFixed(1)} % supérieure au plafond autorisé (${ctx.remiseLimitPct} %). Validation requise.`);
-      }
-    }
+    const { subtotal, taxTotal, total, discount } = applyDiscount(computed, input.discount, ctx.remiseLimitPct);
 
     const reference = await nextReference(tx, ctx.companyId, SEQ_BY_TYPE[input.type], null);
 
@@ -336,7 +365,7 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
       agencyId: doc.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: customerCode, debit: total, agencyId: doc.agencyId },
+        { accountCode: await auxAccountCode(tx, ctx.companyId, "customer", doc.customerId, customerCode), debit: total, agencyId: doc.agencyId },
         { accountCode: revenueCode, credit: subtotal, agencyId: doc.agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, credit: taxTotal, agencyId: doc.agencyId }] : []),
       ],
@@ -554,7 +583,7 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
       agencyId: doc.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: customerCode, credit: total, agencyId: doc.agencyId },
+        { accountCode: await auxAccountCode(tx, ctx.companyId, "customer", doc.customerId, customerCode), credit: total, agencyId: doc.agencyId },
         { accountCode: revenueCode, debit: subtotal, agencyId: doc.agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, debit: taxTotal, agencyId: doc.agencyId }] : []),
       ],
@@ -611,7 +640,54 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
 }
 
 /** Validation générique : QUOTE/ORDER/DELIVERY → VALIDATED ; INVOICE → validateInvoice ; CREDIT_NOTE → validateCreditNote. */
-export async function validateSalesDocument(ctx: SalesContext & { userId?: string | null }, documentId: string) {
+// ─── Client comptoir (client divers / général) ──────────────────────────────
+// Les ventes au comptoir sont faites au nom d'un client unique « Client
+// comptoir » (code COMPT-OIR) : aucune vente à crédit, la facture est
+// encaissée intégralement dès sa validation. Les clients enregistrés (fiche
+// client) peuvent, eux, recevoir de la marchandise à crédit et payer ensuite
+// (plafond de crédit de la fiche, 0 = sans plafond).
+
+export const COUNTER_CUSTOMER_CODE = "COMPT-OIR";
+
+export function isCounterCustomer(customer: { code: string } | null | undefined): boolean {
+  return customer?.code === COUNTER_CUSTOMER_CODE;
+}
+
+export async function ensureCounterCustomer(companyId: string) {
+  const existing = await prisma.customer.findFirst({ where: { companyId, code: COUNTER_CUSTOMER_CODE } });
+  if (existing) {
+    if (!existing.isActive) return prisma.customer.update({ where: { id: existing.id }, data: { isActive: true } });
+    return existing;
+  }
+  return prisma.customer.create({
+    data: { companyId, code: COUNTER_CUSTOMER_CODE, name: "Client comptoir", type: "CUSTOMER", creditLimit: 0, paymentTermsDays: 0 },
+  });
+}
+
+/** Facture validée d'un client comptoir : encaissement immédiat du reste à payer. */
+async function settleCounterInvoice(ctx: SalesContext, documentId: string) {
+  const doc = await prisma.salesDocument.findFirst({
+    where: { id: documentId, companyId: ctx.companyId, type: DocType.INVOICE },
+    select: { id: true, reference: true, total: true, paidAmount: true, paymentMethod: true, customerId: true, customer: { select: { code: true } } },
+  });
+  if (!doc || !isCounterCustomer(doc.customer)) return;
+  const remaining = Math.round((Number(doc.total) - Number(doc.paidAmount)) * 100) / 100;
+  if (remaining <= 0.005) return;
+  const method = (doc.paymentMethod && PAYMENT_ACCOUNT[doc.paymentMethod] ? doc.paymentMethod : "cash") as "cash" | "bank" | "mobile_money" | "check";
+  await registerCustomerPayment(ctx, {
+    customerId: doc.customerId,
+    documentId: doc.id,
+    method,
+    amount: remaining,
+    reference: `Comptant ${doc.reference}`,
+  });
+}
+
+export async function validateSalesDocument(
+  ctx: SalesContext & { userId?: string | null },
+  documentId: string,
+  opts: { settleCounter?: boolean } = {},
+) {
   const { assertNoPendingApproval } = await import("@/lib/approvals");
   await assertNoPendingApproval(ctx.companyId, "REMISE", documentId);
   await assertNoPendingApproval(ctx.companyId, "AVOIR", documentId);
@@ -620,8 +696,15 @@ export async function validateSalesDocument(ctx: SalesContext & { userId?: strin
     select: { type: true },
   });
   if (!doc) throw new Error("Document introuvable.");
-  if (doc.type === DocType.INVOICE) return validateInvoice(ctx, documentId);
-  if (doc.type === DocType.CREDIT_NOTE) return validateCreditNote(ctx, documentId);
+  // Facture / avoir : certification SFEC (Congo) après validation, sans
+  // bloquer la vente en cas d'indisponibilité du service.
+  if (doc.type === DocType.INVOICE || doc.type === DocType.CREDIT_NOTE) {
+    const validated = doc.type === DocType.INVOICE ? await validateInvoice(ctx, documentId) : await validateCreditNote(ctx, documentId);
+    if (doc.type === DocType.INVOICE && opts.settleCounter !== false) await settleCounterInvoice(ctx, documentId);
+    const { certifyAfterValidation } = await import("@/lib/sfec");
+    await certifyAfterValidation(ctx.companyId, documentId, ctx.userId ?? null);
+    return validated;
+  }
 
   return prisma.$transaction(async (tx) => {
     const d = await tx.salesDocument.findFirst({
@@ -747,7 +830,22 @@ export async function registerCustomerPayment(
       });
     }
 
-    // Écriture : Débit caisse/banque / Crédit 411 Clients
+    // Écriture : Débit caisse/banque (chèque reçu : 513 Chèques à encaisser,
+    // SYSCOHADA révisé) / Crédit compte clients paramétré (411 par défaut).
+    const { customerCode: collective } = await resolveSalesAccounts(tx, ctx.companyId);
+    // Règlement d'une facture : même compte tiers que la facture (lettrage) ;
+    // acompte sans facture : compte auxiliaire du client.
+    const customerCode = (doc ? await accountUsedBySource(tx, ctx.companyId, "invoice", doc.id, collective) : null)
+      ?? await auxAccountCode(tx, ctx.companyId, "customer", customer.id, collective);
+    let debitCode = accountCode;
+    if (input.method === "mobile_money") {
+      const has552 = await tx.account.findFirst({ where: { companyId: ctx.companyId, code: "552", isActive: true }, select: { id: true } });
+      debitCode = has552 ? "552" : "521";
+    }
+    if (input.method === "check") {
+      const has513 = await tx.account.findFirst({ where: { companyId: ctx.companyId, code: "513", isActive: true }, select: { id: true } });
+      debitCode = has513 ? "513" : "511";
+    }
     const methodLabel = { cash: "Espèces", bank: "Banque", mobile_money: "Mobile Money", check: "Chèque" }[input.method];
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
@@ -760,8 +858,8 @@ export async function registerCustomerPayment(
       agencyId: ctx.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode, debit: input.amount, agencyId: ctx.agencyId },
-        { accountCode: "411", credit: input.amount, agencyId: ctx.agencyId },
+        { accountCode: debitCode, debit: input.amount, agencyId: ctx.agencyId },
+        { accountCode: customerCode, credit: input.amount, agencyId: ctx.agencyId },
       ],
     });
 

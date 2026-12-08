@@ -420,6 +420,7 @@ export const DSF_DEFAULT_MAPPINGS: DsfDefaultMapping[] = [
   { accountCode: "3", sheet: "BILAN_ACTIF", poste: "STK" },
   { accountCode: "39", sheet: "BILAN_ACTIF", poste: "STK_DEP", note: "Provisions pour dépréciation des stocks" },
   { accountCode: "485", sheet: "BILAN_ACTIF", poste: "HAO_A" },
+  { accountCode: "40", sheet: "BILAN_ACTIF", poste: "F_DEB", note: "Fournisseurs à solde débiteur (comptes auxiliaires 401xxxx → 409)" },
   { accountCode: "409", sheet: "BILAN_ACTIF", poste: "F_DEB", note: "Fournisseurs débiteurs" },
   { accountCode: "41", sheet: "BILAN_ACTIF", poste: "CLI" },
   { accountCode: "419", sheet: "BILAN_ACTIF", poste: "EXCL", note: "Clients créditeurs = passif" },
@@ -456,6 +457,7 @@ export const DSF_DEFAULT_MAPPINGS: DsfDefaultMapping[] = [
   { accountCode: "4", sheet: "BILAN_PASSIF", poste: "AUT_DET", note: "Autres dettes (soldes créditeurs des comptes de tiers)" },
   { accountCode: "40", sheet: "BILAN_PASSIF", poste: "FRS" },
   { accountCode: "409", sheet: "BILAN_PASSIF", poste: "FRS", note: "Fournisseurs (solde créditeur)" },
+  { accountCode: "41", sheet: "BILAN_PASSIF", poste: "CLI_REC", note: "Clients à solde créditeur (comptes auxiliaires 411xxxx → 419)" },
   { accountCode: "419", sheet: "BILAN_PASSIF", poste: "CLI_REC" },
   { accountCode: "42", sheet: "BILAN_PASSIF", poste: "FIS" },
   { accountCode: "43", sheet: "BILAN_PASSIF", poste: "FIS" },
@@ -519,13 +521,21 @@ export const DSF_DEFAULT_MAPPINGS: DsfDefaultMapping[] = [
   { accountCode: "65", sheet: "COMPTE_RESULTAT", poste: "AUT_CH" },
   { accountCode: "66", sheet: "COMPTE_RESULTAT", poste: "PER" },
   { accountCode: "68", sheet: "COMPTE_RESULTAT", poste: "DOT" },
+  { accountCode: "69", sheet: "COMPTE_RESULTAT", poste: "DOT", note: "Dotations aux provisions et dépréciations (SYSCOHADA révisé)" },
 
   // Reprises et produits financiers (classe 7, solde créditeur).
-  { accountCode: "78", sheet: "COMPTE_RESULTAT", poste: "REPR" },
-  { accountCode: "77", sheet: "COMPTE_RESULTAT", poste: "PFIN" },
-  { accountCode: "79", sheet: "COMPTE_RESULTAT", poste: "REPR_FIN" },
+  // SYSCOHADA révisé : 78 = transferts de charges (781 exploitation,
+  // 787 financiers) ; 79 = reprises (791/798/799 exploitation, 797 financières).
+  { accountCode: "78", sheet: "COMPTE_RESULTAT", poste: "TRANSF" },
+  { accountCode: "787", sheet: "COMPTE_RESULTAT", poste: "TFIN" },
   { accountCode: "788", sheet: "COMPTE_RESULTAT", poste: "TFIN" },
+  { accountCode: "77", sheet: "COMPTE_RESULTAT", poste: "PFIN" },
+  { accountCode: "779", sheet: "COMPTE_RESULTAT", poste: "REPR_FIN", note: "Reprises de charges provisionnées financières" },
+  { accountCode: "79", sheet: "COMPTE_RESULTAT", poste: "REPR" },
+  { accountCode: "797", sheet: "COMPTE_RESULTAT", poste: "REPR_FIN" },
   { accountCode: "67", sheet: "COMPTE_RESULTAT", poste: "CFIN" },
+  { accountCode: "687", sheet: "COMPTE_RESULTAT", poste: "CFIN", note: "Dotations aux amortissements à caractère financier" },
+  { accountCode: "697", sheet: "COMPTE_RESULTAT", poste: "CFIN", note: "Dotations aux provisions et dépréciations financières" },
 
   // Classe 8 — HAO, participation et impôt sur le résultat.
   // Comptes de charge (81, 83, 85, 87, 89) : sign normal.

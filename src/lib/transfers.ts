@@ -98,7 +98,7 @@ export async function createTransfer(
         type: "validation",
         title: `Transfert ${reference} à réceptionner`,
         body: `${source.name} → ${target.name} — en attente de validation/expédition`,
-        href: "/stocks",
+        href: "/transferts",
       },
       tx,
     );
@@ -109,7 +109,7 @@ export async function createTransfer(
         type: "info",
         title: `Transfert ${reference} créé`,
         body: `${source.name} → ${target.name}`,
-        href: "/stocks",
+        href: "/transferts",
       },
       tx,
     );
@@ -148,7 +148,7 @@ export async function validateTransfer(ctx: TransferContext & { agencyIds: strin
         type: "info",
         title: `Transfert ${t.reference} validé`,
         body: `Prêt pour expédition — ${t.source.name} → ${t.target.name}`,
-        href: "/stocks",
+        href: "/transferts",
       },
       tx,
     );
@@ -213,7 +213,7 @@ export async function shipTransfer(ctx: TransferContext & { agencyIds: string[] 
         type: "validation",
         title: `Transfert ${t.reference} en transit`,
         body: `${t.source.name} a expédié ${t.lines.length} ligne(s) — réception à confirmer`,
-        href: "/stocks",
+        href: "/transferts",
       },
       tx,
     );
@@ -307,7 +307,7 @@ export async function receiveTransfer(
           type: "info",
           title: `Transfert ${t.reference} réceptionné`,
           body: `${t.target.name} a confirmé la réception complète.`,
-          href: "/stocks",
+          href: "/transferts",
         },
         tx,
       );
@@ -320,7 +320,7 @@ export async function receiveTransfer(
           type: "alert",
           title: `Écart sur transfert ${t.reference}`,
           body: discrepancies.length ? discrepancies.join(" · ") : "Réception partielle — solde restant en transit.",
-          href: "/stocks",
+          href: "/transferts",
         },
         tx,
       );
@@ -331,7 +331,7 @@ export async function receiveTransfer(
           type: "alert",
           title: `Écart sur transfert ${t.reference}`,
           body: discrepancies.length ? discrepancies.join(" · ") : "Réception partielle confirmée par la destination.",
-          href: "/stocks",
+          href: "/transferts",
         },
         tx,
       );

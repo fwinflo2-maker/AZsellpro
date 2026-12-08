@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -46,6 +47,8 @@ interface CatalogItem {
   category: string;
   price: number;
   stock: number;
+  /** TVA propre à l'article (null = taux par défaut). */
+  taxRate?: number | null;
 }
 
 interface CartLine {
@@ -71,6 +74,7 @@ interface TicketResult {
   change: number;
   methodLabel: string;
   paidAt: string;
+  buyerName?: string;
 }
 
 function tileColor(seed: string): string {
@@ -109,8 +113,15 @@ export function PosScreen(props: {
   canClose: boolean;
   /** Taux de TVA par défaut (paramétrage société) — affichage cohérent avec le calcul serveur. */
   vatRate: number;
+  /** Vendeuses de l'agence : celle qui a amené le client comptoir est obligatoire. */
+  salesReps?: { id: string; name: string }[];
+  /** Acheteurs comptoir déjà connus (autocomplétion). */
+  counterBuyers?: { id: string; name: string; phone: string | null }[];
 }) {
   const router = useRouter();
+  const [salesRepId, setSalesRepId] = useState("");
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState("");
@@ -159,7 +170,8 @@ export function PosScreen(props: {
     const pct = Math.min(100, Math.max(0, Number(remisePct) || 0));
     const remiseAmt = (ht * pct) / 100;
     const netHt = ht - remiseAmt;
-    const tva = (netHt * VAT) / 100;
+    // TVA ligne par ligne (taxe de l'article), remise globale répartie au prorata.
+    const tva = cart.reduce((s, l) => s + (l.item.price * l.qty * (1 - pct / 100) * (l.item.taxRate ?? VAT)) / 100, 0);
     return { ht, remiseAmt, netHt, tva, ttc: netHt + tva, pct };
   }, [cart, remisePct, VAT]);
 
@@ -249,6 +261,14 @@ export function PosScreen(props: {
 
   function checkout() {
     if (!canCheckout) return;
+    if (!buyerName.trim()) {
+      setError("Indiquez le nom de l'acheteur.");
+      return;
+    }
+    if ((props.salesReps?.length ?? 0) > 0 && !salesRepId) {
+      setError("Choisissez la vendeuse qui a amené ce client.");
+      return;
+    }
     setError(null);
     setPending("checkout");
     const snapshotLines = cart.map((l) => ({
@@ -282,6 +302,9 @@ export function PosScreen(props: {
           : { method }),
         receivedAmount: cashDue > 0 && received ? receivedNum : undefined,
         discount: Math.round(totals.remiseAmt * 100) / 100,
+        salesRepId: salesRepId || undefined,
+        buyerName: buyerName.trim(),
+        buyerPhone: buyerPhone.trim() || undefined,
       });
       setPending(null);
       if (res.ok) {
@@ -296,7 +319,10 @@ export function PosScreen(props: {
           change: res.change!,
           methodLabel: snapshotMethodLabel,
           paidAt: new Date().toLocaleString("fr-FR"),
+          buyerName: buyerName.trim(),
         });
+        setBuyerName("");
+        setBuyerPhone("");
         setCart([]);
         setRemisePct("0");
         setReceived("");
@@ -571,6 +597,47 @@ export function PosScreen(props: {
             )}
           </header>
 
+          <div className="counter-buyer-box pos-buyer-box" style={{ margin: "0 16px 10px" }}>
+            <label className="field">
+              <span>Nom de l&apos;acheteur *</span>
+              <input
+                className="pos-rep-select"
+                list="pos-counter-buyers"
+                value={buyerName}
+                maxLength={120}
+                autoComplete="off"
+                placeholder="Client comptoir"
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setBuyerName(v);
+                  const known = (props.counterBuyers ?? []).find((b) => b.name.toLowerCase() === v.trim().toLowerCase());
+                  if (known?.phone && !buyerPhone) setBuyerPhone(known.phone);
+                }}
+              />
+              <datalist id="pos-counter-buyers">
+                {(props.counterBuyers ?? []).map((b) => <option key={b.id} value={b.name}>{b.phone ?? ""}</option>)}
+              </datalist>
+            </label>
+            <label className="field">
+              <span>Téléphone</span>
+              <input className="pos-rep-select" type="tel" value={buyerPhone} maxLength={30} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="Facultatif" />
+            </label>
+          </div>
+
+          <div className="field rep-counter-box" style={{ margin: "0 16px 10px" }}>
+            <span>Vendeuse (commerciale) du client comptoir *</span>
+            {(props.salesReps?.length ?? 0) > 0 ? (
+              <select className="pos-rep-select" value={salesRepId} onChange={(e) => setSalesRepId(e.target.value)} aria-label="Vendeuse">
+                <option value="">— Qui a amené le client ? —</option>
+                {props.salesReps!.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+              </select>
+            ) : (
+              <small className="rep-counter-empty">
+                Aucune vendeuse déclarée pour cette agence. <Link href="/vendeuses">Ajouter une vendeuse</Link>
+              </small>
+            )}
+          </div>
+
           <div style={{ maxHeight: 300, overflowY: "auto", padding: "0 16px" }}>
             {cart.map((l) => (
               <div
@@ -663,7 +730,7 @@ export function PosScreen(props: {
                 </div>
               )}
               <div style={{ display: "flex", justifyContent: "space-between" }}>
-                <span>TVA {VAT} %</span><span className="num">{amount(Math.round(totals.tva))}</span>
+                <span>{cart.some((l) => (l.item.taxRate ?? VAT) !== VAT) ? "TVA" : `TVA ${VAT} %`}</span><span className="num">{amount(Math.round(totals.tva))}</span>
               </div>
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 750, fontSize: 19, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span>Total TTC</span><span className="num">{fcfa(Math.round(totals.ttc))}</span>
@@ -847,7 +914,7 @@ export function PosScreen(props: {
                 const ht = t.lines.reduce((s, l) => s + l.item.price * l.qty, 0);
                 const pct = Number(t.remisePct) || 0;
                 const net = ht * (1 - pct / 100);
-                const ttc = net * (1 + VAT / 100);
+                const ttc = net + t.lines.reduce((s, l) => s + (l.item.price * l.qty * (1 - pct / 100) * (l.item.taxRate ?? VAT)) / 100, 0);
                 return (
                   <div
                     key={t.id}
@@ -1038,6 +1105,7 @@ export function PosScreen(props: {
         <div style={{ fontSize: 11, marginBottom: 8 }}>
           <div><strong>Ticket :</strong> {ticket.reference}</div>
           <div><strong>Date :</strong> {ticket.paidAt}</div>
+          {ticket.buyerName && <div><strong>Client :</strong> {ticket.buyerName}</div>}
           <div><strong>Agence :</strong> {props.agencyLabel}</div>
           <div><strong>Caisse :</strong> {props.registerLabel} · {props.cashierName}</div>
         </div>
@@ -1072,7 +1140,7 @@ export function PosScreen(props: {
             <span>Sous-total HT</span><span>{fcfa(ticket.subtotal)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span>TVA ({VAT}%)</span><span>{fcfa(ticket.taxTotal)}</span>
+            <span>TVA</span><span>{fcfa(ticket.taxTotal)}</span>
           </div>
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 14, borderTop: "1px solid #222", paddingTop: 4, marginTop: 2 }}>
             <span>TOTAL TTC</span><span>{fcfa(ticket.total)}</span>

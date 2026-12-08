@@ -1,3 +1,4 @@
+import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { NextResponse } from "next/server";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -87,11 +88,5 @@ export async function POST(request: Request) {
   });
 
   const safeKey = (body.filename ?? body.key ?? "rapport").replace(/[^\w-]+/g, "-");
-  return new NextResponse(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="${safeKey}-${new Date().toISOString().slice(0, 10)}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(buffer, `attachment; filename="${safeKey}-${new Date().toISOString().slice(0, 10)}.pdf"`);
 }

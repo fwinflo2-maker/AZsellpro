@@ -332,12 +332,12 @@ async function main() {
   });
   ok(!!apportEntry && apportEntry.lines.length === 2, "Apport initial : écriture BQ 521/101 générée");
 
-  // Dépôt + retrait + frais sur le compte AGA
-  await bankOperation(ctxCompta, { type: "deposit", accountId: bankA.id, amount: 500_000, label: "Dépôt espèces caisse" });
-  await bankOperation(ctxCompta, { type: "withdrawal", accountId: bankA.id, amount: 200_000, label: "Retrait pour mission" });
+  // Apport + retrait + frais sur le compte AGA
+  await bankOperation(ctxCompta, { type: "receipt", counterpart: "462", accountId: bankA.id, amount: 500_000, label: "Apport d'associé" });
+  await bankOperation(ctxCompta, { type: "expense", counterpart: "638", accountId: bankA.id, amount: 200_000, label: "Frais de mission" });
   await bankOperation(ctxCompta, { type: "fee", accountId: bankA.id, amount: 5_000, label: "Commission" });
   const afterOps = await prisma.bankAccount.findUniqueOrThrow({ where: { id: bankA.id } });
-  ok(Number(afterOps.balance) === 1_295_000, `Solde AGA après dépôt/retrait/frais : ${Number(afterOps.balance)} FCFA`);
+  ok(Number(afterOps.balance) === 1_295_000, `Solde AGA après apport/retrait/frais : ${Number(afterOps.balance)} FCFA`);
 
   // Virement interne AGA → DEP
   await bankOperation(ctxCompta, { type: "transfer", accountId: bankA.id, targetAccountId: bankD.id, amount: 300_000, label: "Alimentation dépôt" });
@@ -351,7 +351,7 @@ async function main() {
   const bqEntries = await prisma.journalEntry.count({
     where: { companyId: COMPANY, journal: { code: "BQ" }, sourceType: "manual" },
   });
-  ok(bqEntries >= 5, `Écritures journal BQ : ${bqEntries} (apports×2 + dépôt + retrait + frais + virement)`);
+  ok(bqEntries >= 5, `Écritures journal BQ : ${bqEntries} (apports×2 + entrée + retrait + frais + virement)`);
 
   // Transactions créées et pointage
   const txs = await prisma.bankTransaction.findMany({ where: { accountId: { in: [bankA.id, bankD.id] } } });
@@ -366,8 +366,8 @@ async function main() {
   ok(gap2 === -5_000, `Écart relevé détecté : ${gap2} FCFA`);
 
   // Contrôles : retrait > solde, compte hors périmètre
-  await throws(() => bankOperation(ctxCompta, { type: "withdrawal", accountId: bankA.id, amount: 9_999_999 }), "Retrait supérieur au solde bloqué");
-  await throws(() => bankOperation(ctxStockScope, { type: "deposit", accountId: bankA.id, amount: 1 }), "Compte hors périmètre agence bloqué");
+  await throws(() => bankOperation(ctxCompta, { type: "expense", counterpart: "638", accountId: bankA.id, amount: 9_999_999 }), "Paiement supérieur au solde bloqué");
+  await throws(() => bankOperation(ctxStockScope, { type: "receipt", counterpart: "462", accountId: bankA.id, amount: 1 }), "Compte hors périmètre agence bloqué");
 
   const overview = await listBankOverview(ctxCompta);
   ok(overview.length >= 2 && overview.every((a) => a.transactions.length > 0), `Vue d'ensemble bancaire : ${overview.length} compte(s) avec opérations`);

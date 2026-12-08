@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { getAvatars } from "@/lib/user-avatar";
+import { ensureJobProfiles } from "@/lib/job-profiles";
 import { UtilisateursTabs } from "./utilisateurs-tabs";
 import { AdminTabs } from "../admin-tabs";
 
@@ -24,9 +26,21 @@ export default async function UtilisateursPage() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
+  // Périmètre agence : comptes et journaux limités aux agences autorisées,
+  // profils limités aux profils à périmètre agence.
+  const agencyScope = ctx.profile.scope === "agency";
+  const userScope = agencyScope
+    ? { role: { scope: "AGENCY" as const }, agencies: { some: { agencyId: { in: ctx.agencyIds } } } }
+    : {};
+  const agencyFilter = agencyScope ? { id: { in: ctx.agencyIds } } : {};
+  const logScope = agencyScope ? { agencyId: { in: ctx.agencyIds } } : {};
+  const roleFilter = agencyScope ? { scope: "AGENCY" as const } : {};
+
+  // Les profils métiers (comptable, caissier, commercial…) sont toujours proposés.
+  await ensureJobProfiles(companyId);
   const [users, roles, agencies, activeUsers, disabledUsers, loginsToday, sensitiveLogs, auditLogs, allUsers, allAgencies] = await Promise.all([
     prisma.user.findMany({
-      where: { companyId },
+      where: { companyId, ...userScope },
       include: {
         role: { select: { id: true, name: true, scope: true } },
         agencies: {
@@ -41,7 +55,7 @@ export default async function UtilisateursPage() {
       orderBy: { name: "asc" },
     }),
     prisma.role.findMany({
-      where: { OR: [{ companyId }, { companyId: null }] },
+      where: { OR: [{ companyId }, { companyId: null }], ...roleFilter },
       include: {
         permissions: true,
         specialRights: true,
@@ -50,39 +64,41 @@ export default async function UtilisateursPage() {
       orderBy: { name: "asc" },
     }),
     prisma.agency.findMany({
-      where: { companyId },
+      where: { companyId, ...agencyFilter },
       orderBy: { code: "asc" },
       include: { _count: { select: { userAgencies: true, cashRegisters: true, documents: true } } },
     }),
-    prisma.user.count({ where: { companyId, isActive: true } }),
-    prisma.user.count({ where: { companyId, isActive: false } }),
-    prisma.auditLog.count({ where: { companyId, action: "login", createdAt: { gte: today } } }),
+    prisma.user.count({ where: { companyId, isActive: true, ...userScope } }),
+    prisma.user.count({ where: { companyId, isActive: false, ...userScope } }),
+    prisma.auditLog.count({ where: { companyId, action: "login", createdAt: { gte: today }, ...logScope } }),
     prisma.auditLog.findMany({
-      where: { companyId, action: { in: SENSITIVE_ACTIONS } },
+      where: { companyId, action: { in: SENSITIVE_ACTIONS }, ...logScope },
       orderBy: { createdAt: "desc" },
       take: 12,
     }),
     prisma.auditLog.findMany({
-      where: { companyId },
+      where: { companyId, ...logScope },
       orderBy: { createdAt: "desc" },
       take: 300,
     }),
-    prisma.user.findMany({ where: { companyId }, select: { id: true, name: true, email: true } }),
-    prisma.agency.findMany({ where: { companyId }, select: { id: true, code: true, name: true } }),
+    prisma.user.findMany({ where: { companyId, ...userScope }, select: { id: true, name: true, email: true } }),
+    prisma.agency.findMany({ where: { companyId, ...agencyFilter }, select: { id: true, code: true, name: true } }),
   ]);
 
   const userName = new Map(allUsers.map((u) => [u.id, `${u.name} (${u.email})`]));
   const agencyCode = new Map(allAgencies.map((a) => [a.id, a.code]));
   const agencyName = new Map(allAgencies.map((a) => [a.id, a.name]));
+  const avatars = await getAvatars(companyId, users.map((u) => u.id));
 
   return (
-    <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+    <div className="page-stack erp-home" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <AdminTabs />
       <UtilisateursTabs
         currentUserId={ctx.dbUser?.id ?? ""}
         kpis={{ active: activeUsers, disabled: disabledUsers, loginsToday }}
         users={users.map((u) => ({
           id: u.id,
+          avatar: avatars.get(u.id) ?? null,
           name: u.name,
           email: u.email,
           roleId: u.roleId,

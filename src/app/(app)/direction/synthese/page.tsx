@@ -7,6 +7,7 @@ import { getSupervision } from "@/lib/supervision";
 import { DirectionTabs } from "../direction-tabs";
 import { SalesChart, ShareBars } from "@/components/charts";
 import { fcfa } from "@/lib/format";
+import { WelcomeBanner } from "@/components/welcome-banner";
 
 export const instant = false;
 
@@ -24,14 +25,23 @@ export default async function DirectionSynthesePage({ searchParams }: { searchPa
   const agencyFilter = str(params.agence);
 
   const agencyIds = scopeAgencyIds(ctx);
-  const [synth, sup] = await Promise.all([
+  // Chaque bloc est chargé indépendamment : une erreur de données ne bloque plus la page.
+  const [synthRes, supRes] = await Promise.allSettled([
     directionSynthesis(ctx.companyId!, agencyIds, periode, agencyFilter),
     getSupervision(ctx.companyId!, { agencyIds, agencyFilter, period: periode }),
   ]);
+  if (synthRes.status === "rejected") console.error("[SYNTHESE] directionSynthesis", synthRes.reason);
+  if (supRes.status === "rejected") console.error("[SYNTHESE] getSupervision", supRes.reason);
+  const synth = synthRes.status === "fulfilled" ? synthRes.value : {
+    period: "Période", byAgency: [], variations: { ca: null, marge: null },
+    kpis: { ca: 0, caCount: 0, marge: 0, margeRate: null, receivable: 0, payable: 0, treasury: 0, stockValue: 0, pendingApprovals: 0, alerts: 0 },
+  };
+  const sup = supRes.status === "fulfilled" ? supRes.value : null;
+  const degraded = synthRes.status === "rejected" || supRes.status === "rejected";
 
   const k = synth.kpis;
   const kpis = [
-    { label: "Chiffre d'affaires", value: fcfa(k.ca, true), sub: `${k.caCount} facture(s)`, delta: synth.variations.ca },
+    { label: "Chiffre d'affaires HT", value: fcfa(k.ca, true), sub: `${k.caCount} facture(s)`, delta: synth.variations.ca },
     { label: "Marge commerciale", value: fcfa(k.marge, true), sub: k.margeRate != null ? `${k.margeRate} % du CA` : undefined, delta: synth.variations.marge },
     { label: "Créances clients", value: fcfa(k.receivable, true), sub: "non soldées" },
     { label: "Dettes fournisseurs", value: fcfa(k.payable, true), sub: "non payées" },
@@ -57,6 +67,14 @@ export default async function DirectionSynthesePage({ searchParams }: { searchPa
           ))}
         </div>
       </header>
+
+      <WelcomeBanner ctx={ctx} />
+
+      {degraded && (
+        <div className="card" style={{ padding: "12px 16px", borderLeft: "3px solid var(--amber, #d98c00)" }}>
+          Certains indicateurs n&apos;ont pas pu être calculés pour le moment. Les autres données restent affichées ; réessayez dans quelques instants.
+        </div>
+      )}
 
       {/* Filtre agence */}
       {ctx.agencies.length > 1 && (
@@ -86,9 +104,9 @@ export default async function DirectionSynthesePage({ searchParams }: { searchPa
         ))}
       </section>
 
-      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
+      {sup && <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(340px, 1fr))" }}>
         <section className="card">
-          <header className="card-head"><div><h2>Ventes vs achats — 6 mois</h2><p>En millions de FCFA.</p></div></header>
+          <header className="card-head"><div><h2>Ventes vs achats — 6 mois</h2><p>HT, en millions de FCFA.</p></div></header>
           <div className="card-body"><SalesChart data={sup.monthlySeries} /></div>
         </section>
         <section className="card">
@@ -97,7 +115,7 @@ export default async function DirectionSynthesePage({ searchParams }: { searchPa
             <ShareBars rows={sup.caByAgency.map((a) => ({ name: `${a.code} — ${a.name}`, value: a.share }))} />
           </div>
         </section>
-      </div>
+      </div>}
 
       <section className="card">
         <header className="card-head">

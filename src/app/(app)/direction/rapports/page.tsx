@@ -5,6 +5,7 @@ import { canAccessDirection, directionSynthesis, directionReceivablesPayables, a
 import { getReportsData } from "@/lib/reports";
 import { DirectionTabs } from "../direction-tabs";
 import { DirectionRapportsClient } from "./rapports-client";
+import { Eye, FileDown, FileText } from "lucide-react";
 
 export const instant = false;
 
@@ -38,7 +39,7 @@ export default async function DirectionRapportsPage({ searchParams }: { searchPa
       title: `Synthèse consolidée — ${synth.period}`,
       headers: ["Indicateur", "Valeur"],
       rows: [
-        ["Chiffre d'affaires", synth.kpis.ca],
+        ["Chiffre d'affaires HT", synth.kpis.ca],
         ["Marge commerciale", synth.kpis.marge],
         ["Créances clients", synth.kpis.receivable],
         ["Dettes fournisseurs", synth.kpis.payable],
@@ -48,7 +49,7 @@ export default async function DirectionRapportsPage({ searchParams }: { searchPa
     },
     agences: {
       title: `Performance par agence — ${synth.period}`,
-      headers: ["Agence", "Code", "CA", "Marge", "Factures"],
+      headers: ["Agence", "Code", "CA HT", "Marge", "Factures"],
       rows: synth.byAgency.map((a) => [a.name, a.code, a.ca, a.marge, a.invoices]),
     },
     balanceAgee: {
@@ -74,7 +75,7 @@ export default async function DirectionRapportsPage({ searchParams }: { searchPa
     },
     comparaisonAgences: {
       title: `Comparaison des agences — ${synth.period}`,
-      headers: ["Agence", "CA", "Factures", "Stock (qté)", "Stock (valeur)", "Créances", "Caisse"],
+      headers: ["Agence", "CA HT", "Factures", "Stock (qté)", "Stock (valeur)", "Créances", "Caisse"],
       rows: agencies.map((a) => [a.name, a.ca, a.invoices, a.stockQty, a.stockValue, a.receivable, a.cash]),
     },
   };
@@ -86,7 +87,7 @@ export default async function DirectionRapportsPage({ searchParams }: { searchPa
         <div>
           <span className="eyebrow">Direction générale · rapports</span>
           <h1>Rapports prédéfinis</h1>
-          <p>Données consolidées exportables en CSV et imprimables en PDF (via le navigateur).</p>
+          <p>Rapport de gestion complet et extractions thématiques (PDF, CSV, impression).</p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           {PERIODS.map(([key, label]) => (
@@ -95,6 +96,27 @@ export default async function DirectionRapportsPage({ searchParams }: { searchPa
           ))}
         </div>
       </header>
+
+      <article className="card" style={{ padding: "18px 20px", display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", borderLeft: "4px solid var(--accent, #4338ca)" }}>
+        <FileText size={34} style={{ color: "var(--accent, #4338ca)", flexShrink: 0 }} />
+        <div style={{ flex: 1, minWidth: 260 }}>
+          <div className="cell-strong" style={{ fontSize: 15 }}>Rapport de gestion — Direction générale</div>
+          <small className="cell-muted">
+            Document PDF complet calculé par le serveur ({synth.period}) : synthèse et analyse commentée, activité commerciale,
+            compte de résultat SYSCOHADA (SIG, période précédente), performance du réseau, trésorerie et prévision à 30 jours,
+            balance âgée, stocks (CMUP), alertes, visas DAF / DG.
+          </small>
+        </div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <a className="btn btn-primary" href={`/api/rapports/direction?periode=${periode ?? "month"}`} download>
+            <FileDown size={14} /> Télécharger le rapport
+          </a>
+          <a className="btn btn-secondary" href={`/api/rapports/direction?periode=${periode ?? "month"}&inline=1`} target="_blank" rel="noreferrer">
+            <Eye size={14} /> Aperçu
+          </a>
+        </div>
+      </article>
+
       <DirectionRapportsClient bundles={bundles} />
     </div>
   );

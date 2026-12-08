@@ -1,3 +1,4 @@
+import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { NextResponse } from "next/server";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { getPurchaseOrderPrintDocument, getSupplierInvoicePrintDocument } from "@/lib/documents";
@@ -28,13 +29,7 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (!data) return NextResponse.json({ error: "Facture fournisseur introuvable." }, { status: 404 });
     const buffer = await generateDocumentPdfBuffer(data);
     const safeRef = data.doc.reference.replace(/[^\w-]+/g, "-");
-    return new NextResponse(new Uint8Array(buffer), {
-      headers: {
-        "Content-Type": "application/pdf",
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`,
-        "Cache-Control": "no-store",
-      },
-    });
+    return pdfResponse(buffer, `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`);
   }
 
   const order = await prisma.purchaseOrder.findFirst({
@@ -49,11 +44,5 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
   if (!data) return NextResponse.json({ error: "Commande fournisseur introuvable." }, { status: 404 });
   const buffer = await generateDocumentPdfBuffer(data);
   const safeRef = data.doc.reference.replace(/[^\w-]+/g, "-");
-  return new NextResponse(new Uint8Array(buffer), {
-    headers: {
-      "Content-Type": "application/pdf",
-      "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`,
-      "Cache-Control": "no-store",
-    },
-  });
+  return pdfResponse(buffer, `${inline ? "inline" : "attachment"}; filename="${safeRef}.pdf"`);
 }

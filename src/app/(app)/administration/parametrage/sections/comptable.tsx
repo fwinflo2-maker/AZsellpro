@@ -1,19 +1,22 @@
 "use client";
 
+import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Download, FileDown, Pencil, Plus, X } from "lucide-react";
 import { importOhadaAction, saveAccountAction, saveDefaultAccountAction } from "../actions";
 import { Spinner } from "@/components/spinner";
+import { rowEdit } from "@/components/popup";
 
 interface AccountRow { id: string; code: string; label: string; class: number; parentId: string | null }
+export interface PlanVersionStatusView { version: string; appliedAt: string; created: number; relabeled: number; warnings: string[]; errors: string[]; upToDate: boolean }
 interface DefaultKey { key: string; label: string; example: string }
 
 const input = { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 13, color: "var(--ink)" };
 const CLASSES = ["", "Capitaux", "Immobilisations", "Stocks", "Tiers", "Trésorerie", "Charges", "Produits", "H.A.O.", "Engagements"];
 
-export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys, canEdit }: {
-  accounts: AccountRow[]; defaultAccounts: Record<string, string>; defaultAccountKeys: DefaultKey[]; canEdit: boolean;
+export function ComptableSection({ planStatus, accounts, defaultAccounts, defaultAccountKeys, canEdit }: {
+  planStatus?: PlanVersionStatusView | null; accounts: AccountRow[]; defaultAccounts: Record<string, string>; defaultAccountKeys: DefaultKey[]; canEdit: boolean;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -78,7 +81,7 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
       a.href = url;
       a.download = `plan-comptable-syscohada-${new Date().toISOString().slice(0, 10)}.pdf`;
       a.click();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Erreur PDF.");
     }
@@ -103,6 +106,29 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       {error && <p className="form-error">{error}</p>}
       {notice && <p style={{ color: "var(--green)", fontSize: 12.5, fontWeight: 600 }}>{notice}</p>}
+
+      {/* Statut de la mise à niveau SYSCOHADA révisé (appliquée automatiquement au démarrage du serveur) */}
+      <section className="card">
+        <header className="card-head">
+          <div>
+            <h2>Conformité SYSCOHADA révisé</h2>
+            <p>
+              {planStatus
+                ? <>Plan comptable mis à niveau automatiquement le {planStatus.appliedAt ? new Date(planStatus.appliedAt).toLocaleString("fr-FR") : "—"} (version {planStatus.version}) : {planStatus.created} compte(s) ajouté(s), {planStatus.relabeled} libellé(s) corrigé(s).{planStatus.upToDate ? "" : " Une nouvelle version est disponible : elle sera appliquée au prochain démarrage, ou immédiatement avec le bouton d'import."}</>
+                : "La mise à niveau automatique du plan comptable n'a pas encore été appliquée à cette société. Elle le sera au prochain démarrage du serveur, ou immédiatement avec le bouton « Import SYSCOHADA révisé »."}
+            </p>
+          </div>
+        </header>
+        {planStatus && (planStatus.warnings.length > 0 || planStatus.errors.length > 0) && (
+          <div style={{ padding: "0 18px 16px", fontSize: 12.5, display: "flex", flexDirection: "column", gap: 6 }}>
+            <strong style={{ color: "var(--amber, #b45309)" }}>{planStatus.warnings.length} compte(s) mouvementé(s) à reclasser manuellement (libellé non modifié pour préserver l&apos;historique) :</strong>
+            <ul style={{ margin: 0, paddingLeft: 18 }}>
+              {planStatus.warnings.map((w) => <li key={w}>{w}</li>)}
+              {planStatus.errors.map((e) => <li key={e} style={{ color: "var(--red, #b91c1c)" }}>{e}</li>)}
+            </ul>
+          </div>
+        )}
+      </section>
 
       {/* Comptes par défaut */}
       <section className="card">
@@ -188,13 +214,14 @@ export function ComptableSection({ accounts, defaultAccounts, defaultAccountKeys
             <thead><tr><th>Code</th><th>Libellé</th><th>Classe</th><th>Parent</th><th /></tr></thead>
             <tbody>
               {filtered.map((a) => (
-                <tr key={a.id}>
+                <tr key={a.id} {...rowEdit(canEdit && (() => { setEditing(a); setForm({ code: a.code, label: a.label, class: String(a.class), parentId: a.parentId ?? "" }); setShowForm(true); }))}>
                   <td className="cell-strong num">{a.code}</td>
                   <td>{a.label}</td>
                   <td className="cell-muted">{a.class} — {CLASSES[a.class]}</td>
                   <td className="cell-muted" style={{ fontSize: 11.5 }}>{parentLabel(a.parentId) || "—"}</td>
                   <td style={{ textAlign: "right" }}>
                     {canEdit && <button className="icon-btn" onClick={() => { setEditing(a); setForm({ code: a.code, label: a.label, class: String(a.class), parentId: a.parentId ?? "" }); setShowForm(true); }}><Pencil size={14} /></button>}
+                    {canEdit && <DeleteButton kind="account" id={a.id} name={`${a.code} ${a.label}`} />}
                   </td>
                 </tr>
               ))}

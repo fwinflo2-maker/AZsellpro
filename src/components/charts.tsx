@@ -72,7 +72,7 @@ export function Sparkline({ values, color = "#4f46e5", width = 90, height = 30 }
   const area = `${d} L${width},${height} L0,${height} Z`;
   const gid = `spark-${color.replace("#", "")}`;
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
+    <svg className="chart-spark" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden>
       <defs>
         <linearGradient id={gid} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0%" stopColor={color} stopOpacity="0.25" />
@@ -116,7 +116,7 @@ export function DonutChart({ data, size = 180 }: { data: { label: string; value:
         return el;
       })}
       <text x={cx} y={cy - 4} textAnchor="middle" fontSize="15" fontWeight="700" fill="#0f1b33" fontFamily="inherit">
-        {total >= 1_000_000 ? `${(total / 1_000_000).toFixed(1)}M` : total.toLocaleString("fr-FR")}
+        {total.toLocaleString("fr-FR", { maximumFractionDigits: 0 })}
       </text>
       <text x={cx} y={cy + 14} textAnchor="middle" fontSize="9.5" fill="#7a879c" fontFamily="inherit">FCFA</text>
     </svg>
