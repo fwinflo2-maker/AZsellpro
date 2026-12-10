@@ -77,7 +77,7 @@ export const HELP_SECTIONS: HelpSection[] = [
     keywords: ["vente", "ventes", "facture", "devis", "commande", "client", "avoir", "livraison", "facturer", "sfec", "certifiee", "relance", "creance", "comptoir", "credit", "comptant"],
   },
   {
-    id: "caisse", requires: ["/caisses", "/pos"], title: "Caisse et point de vente", icon: "cash", color: "#db2777",
+    id: "caisse", requires: ["/caisses", "/caisses/interrogation", "/pos"], title: "Caisse et point de vente", icon: "cash", color: "#db2777",
     intro: "Chaque caissier travaille dans une session de caisse : ouverture avec un fond de caisse, ventes et mouvements, puis clôture avec comptage.",
     steps: [
       { title: "Journée type", items: [
@@ -85,9 +85,10 @@ export const HELP_SECTIONS: HelpSection[] = [
         "Point de vente : scannez ou recherchez les articles, choisissez le mode de paiement, imprimez le ticket.",
         "Encaissement / décaissement de caisse pour les entrées et sorties hors ventes.",
         "En fin de journée, comptez les espèces et clôturez : l'écart éventuel est enregistré et visible dans la performance des équipes.",
+        "Interrogation de caisse (administrateur et comptable) : ventes ventilées par article, catégorie, famille de clients, client/acheteur, vendeuse, agence ou mode de paiement ; consultez également les mouvements d'entrée et de sortie par période, agence et caisse.",
       ] },
     ],
-    links: [{ label: "Sessions de caisse", href: "/caisses" }],
+    links: [{ label: "Sessions de caisse", href: "/caisses" }, { label: "Interrogation de caisse", href: "/caisses/interrogation" }],
     keywords: ["caisse", "caissier", "pos", "point", "ticket", "session", "fond", "especes", "cloture"],
   },
   {
@@ -288,6 +289,9 @@ export const HELP_FAQ: HelpFaq[] = [
   { id: "caisses-banque", requires: ["/caisses", "/banque", "/comptabilite"], keywords: ["+tresorerie", "solde", "caisses", "banques", "disponible", "argent"], title: "Voir la trésorerie (caisses et banques)",
     steps: ["Les soldes des caisses sont dans **Sessions de caisse**, ceux des banques dans **Comptes bancaires & rapprochement**.", "Le détail des flux est dans **Comptabilité → Flux de trésorerie** et le Journal de gestion."],
     links: [{ label: "Sessions de caisse", href: "/caisses" }, { label: "Comptes bancaires", href: "/banque" }, { label: "Flux de trésorerie", href: "/comptabilite/flux" }] },
+  { id: "interrogation-caisse", requires: ["/caisses/interrogation"], keywords: ["+interrogation", "+ventes", "+mouvements", "caisse", "article", "famille", "client"], title: "Interroger les ventes et les mouvements de caisse",
+    steps: ["Ouvrez **Ventes → Interrogation de caisse** (administrateur ou comptable).", "Dans **Ventes**, choisissez la période, l'agence et les critères de regroupement : article, famille d'articles, famille de clients, client/acheteur, vendeuse, agence ou mode de paiement.", "Les factures et avoirs validés sont consolidés en montant HT net ; le détail permet de retrouver les lignes correspondantes.", "Dans **Mouvements de caisse**, filtrez par période, agence, caisse et sens pour consulter les entrées/sorties, leurs motifs, références et opérateurs.", "Cliquez sur **PDF / Imprimer** pour télécharger le rapport PDF correspondant à la vue et aux filtres affichés, puis l'imprimer."],
+    links: [{ label: "Interrogation de caisse", href: "/caisses/interrogation" }] },
   { id: "declaration-tva", keywords: ["+declaration", "+fiscalite", "tva", "impot", "deposer", "mensuelle", "+declarer"], title: "Préparer la déclaration de TVA",
     steps: ["Ouvrez **Fiscalité / TVA**.", "Choisissez la période : TVA collectée (443), déductible (445) et TVA à reverser sont calculées.", "Le détail par facture est dans **Journal de gestion → Registre TVA**."],
     links: [{ label: "Fiscalité", href: "/fiscalite" }, { label: "Registre TVA", href: "/statistiques#tva" }] },

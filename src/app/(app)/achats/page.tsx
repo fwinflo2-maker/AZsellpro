@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { loadOrders, requirePurchases } from "./data";
 import { CommandesWindow } from "./commandes-window";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 
 export const instant = false;
 
@@ -16,6 +17,7 @@ export default async function AchatsPage({ searchParams }: { searchParams: Promi
       canCreate={ctx.can("purchases", "create")}
       canEdit={ctx.can("purchases", "edit")}
       canValidate={ctx.can("purchases", "validate")}
+      isAdmin={canEditValidated(ctx)}
     />
   );
 }

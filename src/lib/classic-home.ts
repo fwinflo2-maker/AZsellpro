@@ -23,7 +23,7 @@ export type ClassicIcon =
   | "orders" | "quote" | "delivery" | "invoice" | "salesDocs" | "saleReturn" | "customer" | "partyIn" | "pos"
   | "netSales" | "grossProfit"
   | "item" | "categories" | "stock" | "inventory" | "adjustments" | "transfer" | "price" | "priceList"
-  | "cashPay" | "cashIn" | "cashSessions" | "bankPay" | "bankIn" | "bankTransfer" | "bankAccounts" | "cashBank"
+  | "cashPay" | "cashIn" | "cashSessions" | "cashQuery" | "bankPay" | "bankIn" | "bankTransfer" | "bankAccounts" | "cashBank"
   | "dayBook" | "ledger" | "trialBalance" | "lettrage" | "recPay" | "aging" | "expenses" | "profitLoss"
   | "bilan" | "flux" | "dsf" | "assets" | "tax" | "accounts"
   | "dashboard" | "supervision" | "direction" | "trophy" | "reports" | "validation"
@@ -63,6 +63,13 @@ export function seesMargins(ctx: SessionContext): boolean {
   if (ctx.hasSpecial("VOIR_MARGES")) return true;
   const role = getWorkspaceHome(ctx).role;
   return role === "admin" || role === "dg";
+}
+
+export function canInterrogateCash(ctx: SessionContext): boolean {
+  const role = getWorkspaceHome(ctx).role;
+  return (role === "admin" || role === "dg" || role === "compta") &&
+    ctx.can("cash", "view") &&
+    ctx.can("sales", "view");
 }
 
 interface TileDef { id: string; label: string; icon: ClassicIcon; rule: Rule }
@@ -166,7 +173,7 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
       L("sale-delivery", "Nouveau bon de livraison", "delivery", need("sales", "/ventes/livraisons/nouvelle", "create")),
     ],
   },
-  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
+  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("cash-query", "Interrogation de caisse", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
   { label: "Retours ventes", items: [T("sale-return")] },
   {
     label: "Trésorerie",
@@ -231,6 +238,7 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
       L("users", "Utilisateurs", "users", need("administration", "/administration/utilisateurs")),
       L("permissions", "Profils & droits", "security", need("administration", "/administration/permissions")),
       L("circuits", "Circuits de validation", "circuits", need("administration", "/administration/circuits")),
+      L("company-card", "Fiche de l'entreprise (capital, NIU, RCCM)", "settings", (ctx) => (ctx.profile.scope !== "agency" && ctx.can("administration", "view") ? "/administration/parametrage?tab=societe" : null)),
       L("branding", "Logo & en-tête des documents", "branding", (ctx) => (ctx.profile.scope !== "agency" && ctx.can("administration", "view") ? "/administration/identite-visuelle" : null)),
       L("imports", "Importer clients, fournisseurs, articles", "imports", (ctx) => (ctx.profile.scope !== "agency" && ctx.can("administration", "view") ? "/administration/parametrage?tab=imports" : null)),
       L("params", "Paramétrage", "settings", need("administration", "/administration/parametrage")),
@@ -247,6 +255,7 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
   {
     label: "Base de données",
     items: [
+      L("company-data", "Sauvegarde, réinitialisation et suppression des données", "database", (ctx) => (ctx.profile.scope !== "agency" && ctx.can("administration", "edit") ? "/administration/donnees" : null)),
       L("backups", "Sécurité & sauvegardes", "database", need("administration", "/administration/securite")),
       L("audit", "Journal d'audit", "audit", need("administration", "/administration/journal")),
       L("azi-questions", "Questions d'Azi (amélioration)", "audit", need("administration", "/administration/azi")),

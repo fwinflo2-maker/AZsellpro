@@ -10,7 +10,7 @@ import {
   FileSpreadsheet, FileStack, Files, FileText, FolderInput, FolderTree, Gauge, HandCoins, History, Hourglass, ImageIcon,
   KeyRound, Landmark, LayoutDashboard, Link2, ListChecks, LifeBuoy, LogOut, ChartColumnBig, MessagesSquare, MapPinned, MonitorSmartphone, NotebookTabs,
   Package, PackageCheck, PackageSearch, Percent, PiggyBank, Printer, Receipt, RefreshCw, Scale, Settings2,
-  ShieldCheck, ShoppingCart, SlidersHorizontal, Stamp, Store, Tag, TrendingUp, Trophy, Truck, Undo2, UserPlus,
+  Search, ShieldCheck, ShoppingCart, SlidersHorizontal, Stamp, Store, Tag, TrendingUp, Trophy, Truck, Undo2, UserPlus,
   Users, Vault, Wallet, Warehouse, Waves, Workflow, type LucideIcon,
 } from "lucide-react";
 import type { ClassicIcon } from "@/lib/classic-home";
@@ -48,6 +48,7 @@ export const CLASSIC_ICONS: Record<ClassicIcon, { Icon: LucideIcon; color: strin
   cashPay: { Icon: Wallet, color: "#166534" },
   cashIn: { Icon: HandCoins, color: "#f59e0b" },
   cashSessions: { Icon: Vault, color: "#92400e" },
+  cashQuery: { Icon: Search, color: "#92400e" },
   bankPay: { Icon: BadgeDollarSign, color: "#10b981" },
   bankIn: { Icon: Landmark, color: "#334155" },
   bankTransfer: { Icon: ArrowRightLeft, color: "#0284c7" },

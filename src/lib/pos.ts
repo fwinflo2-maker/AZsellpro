@@ -1,5 +1,6 @@
 import { DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { assertOpenCashSession } from "@/lib/cash";
 import {
   createSalesDocument, validateSalesDocument, registerCustomerPayment, ensureCounterCustomer,
   type SalesContext, type SalesLineInput,
@@ -32,6 +33,8 @@ export async function posCheckout(
   },
 ) {
   if (!input.lines.length) throw new Error("Le ticket est vide.");
+  // Avant toute écriture : pas de vente au comptoir sans caisse ouverte.
+  await assertOpenCashSession(prisma, ctx.agencyId);
   const customerId = input.customerId ?? (await ensureCounterCustomer(ctx.companyId)).id;
 
   const doc = await createSalesDocument(ctx, {

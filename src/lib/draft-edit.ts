@@ -9,6 +9,8 @@ import { logAudit } from "@/lib/audit";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
 import { applyDiscount, computeLines, getDefaultVatRate, getItemTaxRates, isCounterCustomer } from "@/lib/sales";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
+import { canEditValidated, correctInvoice } from "@/lib/admin-invoice-edit";
+import { correctPurchaseOrder } from "@/lib/admin-corrections";
 
 export type DraftKind = "sales" | "purchase";
 
@@ -20,6 +22,8 @@ export interface DraftForm {
   partyId: string;
   parties: { id: string; label: string }[];
   partyLocked: string | null;
+  /** Message affiché quand l'administrateur corrige un document déjà validé. */
+  warning?: string;
   date: string;
   dueDate: string;
   discount: string;
@@ -49,7 +53,8 @@ async function salesDraft(ctx: SessionContext, id: string) {
     include: { lines: true, customer: true, _count: { select: { payments: true } } },
   });
   if (!d) throw new Error("Document introuvable.");
-  if (d.status !== DocStatus.DRAFT || d._count.payments > 0) throw new Error("Seul un brouillon se modifie ; un document validé se corrige par un avoir.");
+  if (d.status === DocStatus.CANCELLED) throw new Error("Document annulé : il ne se modifie pas.");
+  if ((d.status !== DocStatus.DRAFT || d._count.payments > 0) && !canEditValidated(ctx)) throw new Error("Seul un brouillon se modifie ; un document validé se corrige par un avoir ou par l'administrateur.");
   if (d.type === DocType.CREDIT_NOTE) throw new Error("Un avoir en brouillon se supprime puis se refait depuis la facture.");
   if (await prisma.salesDocument.count({ where: { parentId: id } })) throw new Error("Un autre document découle de celui-ci.");
   return d;
@@ -61,7 +66,8 @@ async function purchaseDraft(ctx: SessionContext, id: string) {
     include: { lines: true },
   });
   if (!o) throw new Error("Commande introuvable.");
-  if (o.status !== PurchaseStatus.DRAFT) throw new Error("Seule une commande en brouillon se modifie.");
+  if (o.status === PurchaseStatus.CANCELLED) throw new Error("Commande annulée : elle ne se modifie pas.");
+  if (o.status !== PurchaseStatus.DRAFT && !canEditValidated(ctx)) throw new Error("Seule une commande en brouillon se modifie.");
   return o;
 }
 
@@ -90,6 +96,10 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
       partyId: d.customerId,
       parties: customers.filter((c) => c.id === d.customerId || !isCounterCustomer(c)).map((c) => ({ id: c.id, label: c.name })),
       partyLocked: locked,
+      warning: d.status === DocStatus.DRAFT ? undefined
+        : d.type === DocType.INVOICE
+          ? "Facture validée : le stock et la comptabilité seront corrigés à la date choisie. Les règlements déjà enregistrés gardent leur date."
+          : "Document validé : la correction est tracée dans le journal d'audit.",
       date: iso(d.issueDate),
       dueDate: iso(d.dueDate),
       discount: String(Number(d.discount)),
@@ -108,6 +118,7 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
     partyId: o.supplierId,
     parties: suppliers.map((s) => ({ id: s.id, label: s.name })),
     partyLocked: null,
+    warning: o.status === PurchaseStatus.DRAFT ? undefined : "Commande déjà envoyée : le stock reçu et le coût d'achat seront corrigés à la date choisie. La facture fournisseur se modifie à part.",
     date: iso(o.orderDate),
     dueDate: iso(o.expectedAt),
     discount: "0",
@@ -148,20 +159,25 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
         unitPrice: decimal(l.unitPrice), discount: decimal(l.discount), taxRate: l.taxRate ?? undefined,
       })));
       const totals = applyDiscount(computed, decimal(input.discount), ctx.specialLimit("REMISE_MAX"));
-      // Verrou : le document doit encore être un brouillon au moment d'écrire.
+      if (d.type === DocType.INVOICE && d.status !== DocStatus.DRAFT) return { totals, computed };
+      // Verrou : le document ne doit pas avoir changé d'état au moment d'écrire.
       const locked = await tx.salesDocument.updateMany({
-        where: { id: d.id, status: DocStatus.DRAFT },
+        where: { id: d.id, status: d.status },
         data: { customerId: input.partyId, issueDate: date, dueDate: toDate(input.dueDate), ...totals },
       });
-      if (!locked.count) throw new Error("Ce document vient d'être validé.");
+      if (!locked.count) throw new Error("Ce document vient de changer d'état : rouvrez-le.");
       await tx.documentLine.deleteMany({ where: { documentId: d.id } });
       await tx.documentLine.createMany({
         data: computed.lines.map((l) => ({ documentId: d.id, itemId: l.itemId, description: l.description, quantity: l.quantity, unitPrice: l.unitPrice, discount: l.discount, taxRate: l.taxRate, total: l.total })),
       });
       await dropApprovals(tx, companyId, d.id);
-      await logAudit({ companyId, userId, agencyId: d.agencyId, action: "update", entity: "sales_document", entityId: d.id, detail: `Brouillon ${d.reference} modifié — ${totals.total} FCFA TTC` }, tx);
+      await logAudit({ companyId, userId, agencyId: d.agencyId, action: "update", entity: "sales_document", entityId: d.id, detail: `${d.status === DocStatus.DRAFT ? "Brouillon" : "Document validé"} ${d.reference} modifié — ${totals.total} FCFA TTC` }, tx);
       return { totals, computed };
     });
+    if (d.status !== DocStatus.DRAFT) {
+      if (d.type !== DocType.INVOICE) return `${d.reference} modifié.`;
+      return correctInvoice(ctx, d.id, { customerId: input.partyId, date, dueDate: toDate(input.dueDate), lines: result.computed.lines, totals: result.totals });
+    }
     const remise = result.totals.discount + result.computed.lines.reduce((s, l) => s + l.quantity * l.unitPrice * (l.discount / 100), 0);
     if (remise > 0) {
       await maybeCreateApprovalRequest({ companyId, documentType: "REMISE", documentId: d.id, requesterId: userId, agencyId: d.agencyId, amount: Math.round(remise * 100) / 100 });
@@ -177,6 +193,9 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
     if (!l.itemId) throw new Error("Choisissez l'article de chaque ligne.");
     if (!(l.quantity > 0)) throw new Error("Quantité invalide.");
     if (!(l.unitPrice >= 0)) throw new Error("Prix invalide.");
+  }
+  if (o.status !== PurchaseStatus.DRAFT) {
+    return correctPurchaseOrder(ctx, o.id, { supplierId: supplier.id, date, expectedAt: toDate(input.dueDate), lines });
   }
   const total = lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
   await prisma.$transaction(async (tx) => {

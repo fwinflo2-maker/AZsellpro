@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { loadCash, requireCash } from "./data";
 import { SessionsWindow } from "./sessions-window";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { listDestinationBanks } from "@/lib/cash-transfers";
 
 export const instant = false;
 
@@ -10,6 +12,6 @@ export default async function CaissesPage({ searchParams }: { searchParams: Prom
   if (sens === "in") redirect("/caisses/encaissement");
   if (sens === "out") redirect("/caisses/decaissement");
   const ctx = await requireCash();
-  const { sessions, registers } = await loadCash(ctx);
-  return <SessionsWindow sessions={sessions} registers={registers} canCreate={ctx.can("cash", "create")} canClose={ctx.can("cash", "close")} />;
+  const [{ sessions, registers }, banks] = await Promise.all([loadCash(ctx), listDestinationBanks(ctx.companyId!)]);
+  return <SessionsWindow sessions={sessions} registers={registers} banks={banks.map((b) => ({ id: b.id, name: b.name }))} canCreate={ctx.can("cash", "create")} canClose={ctx.can("cash", "close")} isAdmin={canEditValidated(ctx)} />;
 }

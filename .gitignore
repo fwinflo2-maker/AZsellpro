@@ -53,3 +53,4 @@ backups/db/
 
 # archives de déploiement
 *.zip
+.hostinger/

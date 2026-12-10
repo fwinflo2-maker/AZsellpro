@@ -18,7 +18,7 @@ const FILTERS = [
   { key: "ALL", label: "Toutes" },
 ] as const;
 
-export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; canEdit: boolean; canValidate: boolean }) {
+export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; canEdit: boolean; canValidate: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const [filter, setFilter] = useState<"ACTIVE" | "ALL">("ACTIVE");
   const [search, setSearch] = useState("");
@@ -116,6 +116,9 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
                           onClick={() => run(o.id, () => createSupplierInvoiceAction({ supplierId: o.supplierId, orderId: o.id }), "Facture fournisseur créée")}>
                           {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Facturer
                         </button>
+                      )}
+                      {props.isAdmin && o.status !== "DRAFT" && o.status !== "CANCELLED" && (
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} onClick={() => setDraftId(o.id)}><Pencil size={13} /> Modifier</button>
                       )}
                       {isReturnable(o) && (props.canEdit || props.canValidate) && (
                         <Link className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} href={`/achats/retours?commande=${o.id}`} title="Retourner des articles au fournisseur">

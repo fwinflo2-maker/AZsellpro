@@ -23,6 +23,7 @@ import { PrintDocument } from "@/components/print-document";
 import type { PrintDocumentData } from "@/lib/documents";
 import type { SalesLineInput } from "@/lib/sales";
 import { amount, dateFr } from "@/lib/format";
+import { ComboSelect } from "@/components/combo-select";
 
 const PAYMENT_METHODS = [
   { value: "cash", label: "Espèces" },
@@ -808,12 +809,12 @@ export function NewInvoiceForm(props: {
                       return (
                         <tr key={l.key}>
                           <td>
-                            <select style={inputStyle} value={l.itemId} onChange={(e) => pickItem(l.key, e.target.value)}>
+                            <ComboSelect style={inputStyle} value={l.itemId} onChange={(e) => pickItem(l.key, e.target.value)}>
                               <option value="">— Article du catalogue —</option>
                               {props.items.map((i) => (
-                                <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>
+                                <option key={i.id} value={i.id} data-search={i.barcode}>{i.sku} · {i.name}</option>
                               ))}
-                            </select>
+                            </ComboSelect>
                             <input
                               style={{ ...inputStyle, marginTop: 6 }}
                               placeholder="Désignation libre…"

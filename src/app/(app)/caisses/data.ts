@@ -12,6 +12,8 @@ export interface CashSession {
   openedAt: string; closedAt: string | null;
   opening: number; theoretical: number; closing: number | null; variance: number | null;
   status: string; ins: number; outs: number; movements: CashMovement[];
+  /** Envoyé au siège / en banque à la clôture, et ce qui reste dans la caisse. */
+  sent: number; remaining: number;
 }
 export interface CashRegister { id: string; name: string; agency: string }
 
@@ -28,8 +30,13 @@ type SessionPayload = Prisma.CashSessionGetPayload<{ include: { register: { incl
 function serialize(s: SessionPayload): CashSession {
   const ins = s.movements.filter((m) => m.direction === "IN").reduce((a, m) => a + Number(m.amount), 0);
   const outs = s.movements.filter((m) => m.direction === "OUT").reduce((a, m) => a + Number(m.amount), 0);
+  // À la clôture, le versement sort de la caisse après le calcul du théorique (conservé sur la session).
+  const computed = Number(s.openingAmount) + ins - outs;
+  const sent = s.status === "CLOSED" && s.theoreticalAmount != null ? Math.round((Number(s.theoreticalAmount) - computed) * 100) / 100 : 0;
   return {
     id: s.id,
+    sent,
+    remaining: s.closingAmount != null ? Math.round((Number(s.closingAmount) - sent) * 100) / 100 : computed,
     register: s.register.name,
     registerId: s.registerId,
     agency: s.register.agency.name,
@@ -42,7 +49,7 @@ function serialize(s: SessionPayload): CashSession {
     variance: s.variance != null ? Number(s.variance) : null,
     status: s.status,
     ins,
-    outs,
+    outs: outs - sent,
     movements: s.movements.map((m) => ({
       id: m.id,
       time: m.createdAt.toISOString(),

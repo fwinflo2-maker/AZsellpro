@@ -81,6 +81,17 @@ export async function attachCounterBuyer(
     ON DUPLICATE KEY UPDATE buyer_id = VALUES(buyer_id)`;
 }
 
+/** Conversion d'un document (devis → commande → …) : l'acheteur et la vendeuse suivent. */
+export async function copyCounterLinks(companyId: string, fromId: string, toId: string): Promise<void> {
+  await ensureSalesRepTables();
+  await prisma.$executeRaw`
+    INSERT IGNORE INTO counter_buyer_documents (document_id, buyer_id, company_id)
+    SELECT ${toId}, buyer_id, company_id FROM counter_buyer_documents WHERE document_id = ${fromId} AND company_id = ${companyId}`;
+  await prisma.$executeRaw`
+    INSERT IGNORE INTO sales_rep_documents (document_id, rep_id, company_id)
+    SELECT ${toId}, rep_id, company_id FROM sales_rep_documents WHERE document_id = ${fromId} AND company_id = ${companyId}`;
+}
+
 /** Acheteur comptoir de chaque document (document d'origine pour un avoir). */
 export async function documentBuyerMap(documentIds: string[]): Promise<Map<string, { id: string; name: string; phone: string | null }>> {
   const out = new Map<string, { id: string; name: string; phone: string | null }>();

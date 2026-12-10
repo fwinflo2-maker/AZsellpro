@@ -222,6 +222,33 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
   };
 }
 
+/** Tables créées au démarrage hors Prisma (vendeuses, acheteurs au comptoir). */
+const RAW_TABLES: { name: string; where: string }[] = [
+  { name: "sales_reps", where: "company_id = ?" },
+  { name: "sales_rep_targets", where: "rep_id IN (SELECT id FROM sales_reps WHERE company_id = ?)" },
+  { name: "sales_rep_documents", where: "company_id = ?" },
+  { name: "sales_rep_customers", where: "company_id = ?" },
+  { name: "sales_rep_product_targets", where: "company_id = ?" },
+  { name: "counter_buyers", where: "company_id = ?" },
+  { name: "counter_buyer_documents", where: "company_id = ?" },
+];
+
+async function dumpRawTables(companyId: string): Promise<Record<string, unknown[]>> {
+  const out: Record<string, unknown[]> = {};
+  for (const t of RAW_TABLES) {
+    try {
+      out[t.name] = await prisma.$queryRawUnsafe<unknown[]>(`SELECT * FROM \`${t.name}\` WHERE ${t.where}`, companyId);
+    } catch {
+      out[t.name] = []; // table absente sur cette base
+    }
+  }
+  const [budgetLine, periodClose] = await Promise.all([
+    prisma.budgetLine.findMany({ where: { companyId } }),
+    prisma.periodClose.findMany({ where: { companyId } }),
+  ]);
+  return { ...out, budgetLine, periodClose };
+}
+
 /** Exécute une sauvegarde strictement isolée à la société et enregistre le BackupRun. */
 export async function runBackup(
   ctx: { companyId: string; dbUser?: { id: string } | null },
@@ -237,12 +264,12 @@ export async function runBackup(
     const fileName = `azsellpro-${shortCompany}-${stamp}.json`;
     const filePath = path.join(BACKUP_DIR, fileName);
 
-    const tables = await dumpCompanyTables(ctx.companyId);
+    const tables = { ...(await dumpCompanyTables(ctx.companyId)), ...(await dumpRawTables(ctx.companyId)) };
     const dump = {
       meta: { app: "AZsellpro+", companyId: ctx.companyId, createdAt: new Date().toISOString(), version: 2 },
       tables,
     };
-    await writeFile(filePath, JSON.stringify(dump), "utf8");
+    await writeFile(filePath, JSON.stringify(dump, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), "utf8");
     const { size } = await stat(filePath);
 
     const stats: Record<string, number> = {};
@@ -268,6 +295,18 @@ export async function runBackup(
       data: { status: "FAILED", error: message, finishedAt: new Date() },
     });
     return { ok: false as const, error: message };
+  }
+}
+
+/** Contenu d'une sauvegarde réussie de la société (téléchargement). */
+export async function readBackupFile(companyId: string, runId: string): Promise<{ fileName: string; content: Buffer } | null> {
+  const run = await prisma.backupRun.findFirst({ where: { id: runId, companyId, status: "SUCCESS" } });
+  if (!run?.filePath) return null;
+  try {
+    const abs = resolveBackupPath(BACKUP_DIR, run.filePath);
+    return { fileName: path.basename(abs), content: await readFile(abs) };
+  } catch {
+    return null;
   }
 }
 

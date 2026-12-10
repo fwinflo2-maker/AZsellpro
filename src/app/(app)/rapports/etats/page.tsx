@@ -11,6 +11,7 @@ import { listSalesReps } from "@/lib/sales-reps";
 import { runReport, type ReportColumn, type ReportRow } from "@/lib/report-builder";
 import { availableReports, canUseReports, readReportParams, reportAgencyIds } from "@/lib/report-params";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
+import { ComboSelect } from "@/components/combo-select";
 
 export const instant = false;
 
@@ -124,10 +125,10 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
               )}
               {has("article") && (
                 <label className="field rpt-wide"><span>Article</span>
-                  <select name="article" defaultValue={params.itemId ?? ""}>
+                  <ComboSelect name="article" defaultValue={params.itemId ?? ""}>
                     <option value="">Tous les articles</option>
                     {items.map((i) => <option key={i.id} value={i.id}>{i.sku} — {i.name}</option>)}
-                  </select>
+                  </ComboSelect>
                 </label>
               )}
               {has("client") && (
@@ -166,7 +167,7 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
               </header>
               {result.note && <p className="rpt-note">{result.note}</p>}
               <div className="table-wrap">
-                <table className="tbl tbl-compact rpt-table">
+                <table className={`tbl tbl-compact rpt-table${result.fit ? " rpt-fit" : ""}`}>
                   <thead>
                     <tr>{result.columns.map((c) => <th key={c.key} className={c.kind && c.kind !== "text" && c.kind !== "date" ? "num" : undefined}>{c.label}</th>)}</tr>
                   </thead>

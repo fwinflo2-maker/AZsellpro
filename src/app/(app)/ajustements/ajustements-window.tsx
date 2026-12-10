@@ -8,6 +8,7 @@ import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
 import { adjustStockAction } from "../stocks/actions";
 import type { AgencyCol, ItemOption } from "../stocks/types";
+import { ComboSelect } from "@/components/combo-select";
 
 interface Row { id: string; date: string; item: string; sku: string; agencyCode: string; direction: string; quantity: number; reference: string | null }
 
@@ -26,7 +27,6 @@ export function AjustementsWindow(props: {
   const [agencyId, setAgencyId] = useState(props.defaultAgencyId || props.agencies[0]?.id || "");
   const [itemId, setItemId] = useState(props.defaultItemId ?? "");
   const [direction, setDirection] = useState<"IN" | "OUT" | "SET">("SET");
-  const [itemQuery, setItemQuery] = useState("");
   const [qty, setQty] = useState("");
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -36,8 +36,6 @@ export function AjustementsWindow(props: {
   const current = itemId ? props.levels[`${agencyId}:${itemId}`] ?? 0 : null;
   const q = Number(qty);
   const after = current != null && (direction === "SET" ? qty.trim() !== "" && q >= 0 : q > 0) ? (direction === "SET" ? q : current + (direction === "IN" ? q : -q)) : null;
-  const iq = itemQuery.trim().toLowerCase();
-  const itemChoices = iq ? props.items.filter((i) => i.name.toLowerCase().includes(iq) || (i.barcode ?? "").includes(iq)) : props.items;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -67,14 +65,11 @@ export function AjustementsWindow(props: {
             <header className="card-head"><div><h2>Modifier le stock d&apos;un article</h2><p>« Fixer le stock » remplace la quantité par celle comptée ; entrée (+) / sortie (−) corrige d&apos;un écart. Motif obligatoire.</p></div></header>
             <div className="card-body">
               <div className="form-grid-2">
-                <label className="field" style={{ gridColumn: "1 / -1" }}><span>Rechercher l&apos;article</span>
-                  <input style={fieldInput} value={itemQuery} onChange={(e) => setItemQuery(e.target.value)} placeholder="Nom ou référence…" autoFocus />
-                </label>
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Article *</span>
-                  <select style={fieldInput} value={itemId} onChange={(e) => setItemId(e.target.value)}>
-                    <option value="">— Choisir un article ({itemChoices.length}) —</option>
-                    {itemChoices.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                  </select>
+                  <ComboSelect style={fieldInput} value={itemId} onChange={(e) => setItemId(e.target.value)}>
+                    <option value="">— Choisir un article ({props.items.length}) —</option>
+                    {props.items.map((i) => <option key={i.id} value={i.id} data-search={i.barcode}>{i.name}</option>)}
+                  </ComboSelect>
                 </label>
                 {props.agencies.length > 1 && (
                   <label className="field"><span>Agence</span>

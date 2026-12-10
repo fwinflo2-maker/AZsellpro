@@ -23,7 +23,7 @@ const TABS = [
 
 const NEXT_LABEL: Record<string, string> = { QUOTE: "Commande", ORDER: "Livraison", DELIVERY: "Facture" };
 
-export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean }) {
+export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState(TABS.some((t) => t.key === props.initialTab) ? props.initialTab : "ALL");
   const [search, setSearch] = useState("");
@@ -97,9 +97,22 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       )}
                       {d.statusKey === "DRAFT" && props.canCreate && <DeleteButton kind="salesDraft" id={d.id} name={d.reference} />}
                       {d.statusKey === "DRAFT" && d.type !== "CREDIT_NOTE" && props.canCreate && <button type="button" className="icon-btn" title="Modifier le brouillon" aria-label={`Modifier ${d.reference}`} onClick={() => setDraftId(d.id)}><Pencil size={14} /></button>}
+                      {props.isAdmin && d.statusKey !== "DRAFT" && d.statusKey !== "CANCELLED" && (
+                        <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 4 }} onClick={() => setDraftId(d.id)}><Pencil size={13} /> Modifier</button>
+                      )}
                       {d.statusKey === "VALIDATED" && NEXT_LABEL[d.type] && props.canCreate && (
                         <button className="btn btn-secondary btn-sm" disabled={busy} title={`Convertir en ${NEXT_LABEL[d.type].toLowerCase()}`} onClick={() => run(d.id, convertSalesDocAction, "Document converti.")}>
                           {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} {NEXT_LABEL[d.type]}
+                        </button>
+                      )}
+                      {d.statusKey === "VALIDATED" && d.type === "QUOTE" && props.canCreate && (
+                        <button className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} disabled={busy} title="Créer la facture depuis ce devis — le stock sort à sa validation"
+                          onClick={() => run(d.id, async (id) => {
+                            const res = await convertSalesDocAction(id, "INVOICE");
+                            if (res.ok) setTab("INVOICE");
+                            return res.ok ? { ok: true } : res;
+                          }, `Facture créée depuis ${d.reference} : cliquez « Valider » pour sortir le stock.`)}>
+                          {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} Facture
                         </button>
                       )}
                       {props.canCreate && isPayable(d) && (

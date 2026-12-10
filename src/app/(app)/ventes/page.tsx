@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { loadDocs, requireSales } from "./data";
 import { DocumentsWindow } from "./documents-window";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 
 export const instant = false;
 
@@ -16,6 +17,7 @@ export default async function VentesPage({ searchParams }: { searchParams: Promi
       initialTab={tab}
       canCreate={ctx.can("sales", "create")}
       canValidate={ctx.can("sales", "validate")}
+      isAdmin={canEditValidated(ctx)}
     />
   );
 }

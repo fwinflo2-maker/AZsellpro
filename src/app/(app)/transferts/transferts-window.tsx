@@ -2,7 +2,7 @@
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, PackageCheck, Plus, Send, Trash2, Truck, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, PackageCheck, Plus, Printer, Send, Trash2, Truck, XCircle } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -14,6 +14,7 @@ import {
   cancelTransferAction,
 } from "../stocks/actions";
 import type { AgencyCol, ItemOption } from "../stocks/types";
+import { ComboSelect } from "@/components/combo-select";
 
 interface Transfer {
   id: string;
@@ -122,10 +123,10 @@ export function TransfertsWindow(props: {
                     {lines.map((l) => (
                       <tr key={l.key}>
                         <td>
-                          <select style={fieldInput} value={l.itemId} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, itemId: e.target.value } : x)))}>
+                          <ComboSelect style={fieldInput} value={l.itemId} onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, itemId: e.target.value } : x)))}>
                             <option value="">— Article —</option>
                             {props.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                          </select>
+                          </ComboSelect>
                         </td>
                         <td><input style={fieldInput} type="number" min={0} step="any" value={l.quantity}
                           onChange={(e) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, quantity: e.target.value } : x)))} /></td>
@@ -190,6 +191,9 @@ export function TransfertsWindow(props: {
                     {t.lines.map((l) => `${l.item} ×${amount(l.quantity)}`).join(", ")}
                   </small>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <a className="btn btn-secondary btn-sm" href={`/api/transferts/${t.id}/pdf`} target="_blank" rel="noopener">
+                      <Printer size={13} /> Reçu
+                    </a>
                     {t.status === "REQUESTED" && props.canValidate && inScope(t) && (
                       <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(t.id, validateTransferAction, `Transfert ${t.reference} validé.`)}>
                         {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
@@ -225,7 +229,7 @@ export function TransfertsWindow(props: {
         <header className="card-head"><div><h2>Historique</h2><p>Transferts reçus ou annulés.</p></div></header>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Référence</th><th>Date</th><th>Source</th><th>Destination</th><th>Articles</th><th>Statut</th></tr></thead>
+            <thead><tr><th>Référence</th><th>Date</th><th>Source</th><th>Destination</th><th>Articles</th><th>Statut</th><th>Reçu</th></tr></thead>
             <tbody>
               {history.map((t) => (
                 <tr key={t.id}>
@@ -235,9 +239,10 @@ export function TransfertsWindow(props: {
                   <td>{t.target}</td>
                   <td className="cell-muted" style={{ fontSize: 12 }}>{t.lines.map((l) => `${l.item} ×${amount(l.received || l.quantity)}`).join(", ")}</td>
                   <td><span className={`pill ${PILL[t.status] ?? "gray"}`}><i />{t.statusLabel}</span></td>
+                  <td><a className="btn btn-secondary btn-sm" href={`/api/transferts/${t.id}/pdf`} target="_blank" rel="noopener" aria-label={`Reçu du transfert ${t.reference}`}><Printer size={13} /> Reçu</a></td>
                 </tr>
               ))}
-              {history.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun transfert terminé.</td></tr>}
+              {history.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun transfert terminé.</td></tr>}
             </tbody>
           </table>
         </div>

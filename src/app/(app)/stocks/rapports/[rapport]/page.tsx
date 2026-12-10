@@ -15,6 +15,7 @@ import {
 import { canSeeCost } from "../../data";
 import { MOVEMENT_REASON_LABEL } from "../../types";
 import { PrintButton } from "../print-button";
+import { ComboSelect } from "@/components/combo-select";
 
 export const instant = false;
 
@@ -105,10 +106,10 @@ export default async function StockReportPage({ params, searchParams }: { params
           )}
           {slug === "fiche-stock" && body.itemOptions && (
             <label style={{ display: "grid", gap: 4, fontSize: 12, minWidth: 260 }}>Article
-              <select name="article" defaultValue={one(sp.article)} style={fieldInput}>
+              <ComboSelect name="article" defaultValue={one(sp.article)} style={fieldInput}>
                 <option value="">— Choisir un article —</option>
                 {body.itemOptions.map((i) => <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>)}
-              </select>
+              </ComboSelect>
             </label>
           )}
           <button type="submit" className="btn btn-primary btn-sm">Afficher</button>

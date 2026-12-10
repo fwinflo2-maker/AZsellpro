@@ -10,9 +10,10 @@ import { amount } from "@/lib/format";
 import { createSalesDocAction } from "./actions";
 import { DocumentPreview } from "@/components/document-preview";
 import { STATUS_PILL, type SalesDoc } from "./types";
+import { ComboSelect } from "@/components/combo-select";
 
 const META = {
-  QUOTE: { title: "Nouveau devis / proforma", noun: "devis", icon: FileSignature, help: "Proposition commerciale — convertible ensuite en commande." },
+  QUOTE: { title: "Nouveau devis / proforma", noun: "devis", icon: FileSignature, help: "Proposition commerciale — convertible ensuite en commande ou en facture (le stock sort à la validation de la facture)." },
   ORDER: { title: "Nouvelle commande client", noun: "commande", icon: ClipboardList, help: "Commande ferme du client — convertible ensuite en bon de livraison." },
   DELIVERY: { title: "Nouveau bon de livraison", noun: "bon de livraison", icon: Truck, help: "Livraison de marchandises — convertible ensuite en facture." },
 } as const;
@@ -22,7 +23,8 @@ const newLine = (key: number): Line => ({ key, itemId: "", description: "", quan
 
 export function DocFormWindow(props: {
   docType: "QUOTE" | "ORDER" | "DELIVERY";
-  customers: { id: string; name: string; code: string }[];
+  customers: { id: string; name: string; code: string; isCounter?: boolean }[];
+  counterBuyers: { id: string; name: string; phone: string | null }[];
   items: { id: string; name: string; sku: string; salePrice: number; taxRate?: number | null }[];
   agencies: { id: string; name: string; code: string }[];
   defaultAgencyId: string;
@@ -33,9 +35,13 @@ export function DocFormWindow(props: {
   initialCustomerId?: string;
 }) {
   const meta = META[props.docType];
+  const counterCustomer = props.customers.find((c) => c.isCounter) ?? null;
+  const accountCustomers = props.customers.filter((c) => !c.isCounter);
   const router = useRouter();
-  const [customerId, setCustomerId] = useState(props.initialCustomerId ?? "");
+  const [customerId, setCustomerId] = useState(props.initialCustomerId ?? counterCustomer?.id ?? "");
   const [agencyId, setAgencyId] = useState(props.defaultAgencyId);
+  const [buyerName, setBuyerName] = useState("");
+  const [buyerPhone, setBuyerPhone] = useState("");
   const [lines, setLines] = useState<Line[]>([newLine(1)]);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<{ id: string; reference: string } | null>(null);
@@ -48,9 +54,11 @@ export function DocFormWindow(props: {
   const tax = lines.reduce((s, l) => s + (lineHt(l) * rateOf(l.itemId)) / 100, 0);
   const mixedVat = lines.some((l) => rateOf(l.itemId) !== props.vatRate);
 
+  const isCounter = props.customers.find((c) => c.id === customerId)?.isCounter ?? false;
+
   // Client choisi : ses factures ; sinon les derniers documents de ce type.
-  const history = customerId ? props.invoices.filter((d) => d.customerId === customerId).slice(0, 10) : [];
-  const listed = customerId ? history : props.recent;
+  const history = customerId && !isCounter ? props.invoices.filter((d) => d.customerId === customerId).slice(0, 10) : [];
+  const listed = customerId && !isCounter ? history : props.recent;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -63,9 +71,13 @@ export function DocFormWindow(props: {
       discount: Number(l.discount) || 0,
     }));
     if (!customerId) return setError("Choisissez un client.");
+    if (isCounter && !buyerName.trim()) return setError("Indiquez le nom de l'acheteur (client comptoir).");
     if (!payload.length) return setError("Ajoutez au moins une ligne (article ou désignation libre).");
     startTransition(async () => {
-      const res = await createSalesDocAction({ type: props.docType, customerId, agencyId, lines: payload });
+      const res = await createSalesDocAction({ type: props.docType, customerId, agencyId, lines: payload,
+        counterBuyerName: isCounter ? buyerName.trim() : undefined,
+        counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
+      });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       // Le document créé s'ouvre pour impression / validation.
       if (res.documentId) router.push(`/documents/${res.documentId}`);
@@ -86,19 +98,53 @@ export function DocFormWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Saisie</h2><p>Créé en brouillon — la validation déclenche les contrôles (stock, crédit).</p></div></header>
             <div className="card-body">
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Type de client">
+                <button type="button" role="radio" aria-checked={isCounter} className={`btn btn-sm ${isCounter ? "btn-primary" : "btn-secondary"}`} disabled={!counterCustomer} onClick={() => counterCustomer && setCustomerId(counterCustomer.id)}>
+                  Client comptoir (comptant)
+                </button>
+                <button type="button" role="radio" aria-checked={!isCounter} className={`btn btn-sm ${!isCounter ? "btn-primary" : "btn-secondary"}`} onClick={() => { if (isCounter) setCustomerId(accountCustomers[0]?.id ?? ""); }}>
+                  Client enregistré
+                </button>
+              </div>
               <div className="form-grid-2">
-                <label className="field"><span>Client *</span>
-                  <select style={fieldInput} value={customerId} onChange={(e) => setCustomerId(e.target.value)} autoFocus>
-                    <option value="">— Choisir un client —</option>
-                    {props.customers.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
-                  </select>
-                </label>
+                {!isCounter && (
+                  <label className="field"><span>Client enregistré *</span>
+                    <select style={fieldInput} value={customerId} onChange={(e) => setCustomerId(e.target.value)} autoFocus>
+                      <option value="">— Choisir un client —</option>
+                      {accountCustomers.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {props.canChooseAgency && props.agencies.length > 1 && (
                   <label className="field"><span>Agence</span>
                     <select style={fieldInput} value={agencyId} onChange={(e) => setAgencyId(e.target.value)}>
                       {props.agencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select>
                   </label>
+                )}
+                {isCounter && (
+                  <div className="counter-buyer-box">
+                    <label className="field">
+                      <span>Nom de l&apos;acheteur *</span>
+                      <input
+                        style={fieldInput} list="doc-counter-buyers" value={buyerName} maxLength={120} autoComplete="off" placeholder="Ex. : Mme Mabiala" aria-required
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setBuyerName(v);
+                          const known = props.counterBuyers.find((b) => b.name.toLowerCase() === v.trim().toLowerCase());
+                          if (known?.phone && !buyerPhone) setBuyerPhone(known.phone);
+                        }}
+                      />
+                      <datalist id="doc-counter-buyers">
+                        {props.counterBuyers.map((b) => <option key={b.id} value={b.name}>{b.phone ?? ""}</option>)}
+                      </datalist>
+                    </label>
+                    <label className="field">
+                      <span>Téléphone (facultatif)</span>
+                      <input style={fieldInput} type="tel" value={buyerPhone} maxLength={30} onChange={(e) => setBuyerPhone(e.target.value)} placeholder="Pour les relances" />
+                    </label>
+                    <small>Enregistré comme client comptoir (pas de compte client) — repris sur le document et ses conversions.</small>
+                  </div>
                 )}
               </div>
               <div className="table-wrap">
@@ -108,13 +154,13 @@ export function DocFormWindow(props: {
                     {lines.map((l) => (
                       <tr key={l.key}>
                         <td>
-                          <select style={fieldInput} value={l.itemId} onChange={(e) => {
+                          <ComboSelect style={fieldInput} value={l.itemId} onChange={(e) => {
                             const it = props.items.find((i) => i.id === e.target.value);
                             upd(l.key, { itemId: e.target.value, description: it?.name ?? l.description, unitPrice: it ? String(it.salePrice) : l.unitPrice });
                           }}>
                             <option value="">— Article du catalogue —</option>
                             {props.items.map((i) => <option key={i.id} value={i.id}>{i.sku} · {i.name}</option>)}
-                          </select>
+                          </ComboSelect>
                           <input style={{ ...fieldInput, marginTop: 6 }} placeholder="Désignation libre…" value={l.description} onChange={(e) => upd(l.key, { description: e.target.value })} />
                         </td>
                         <td><input style={fieldInput} type="number" min={0} step="any" value={l.quantity} onChange={(e) => upd(l.key, { quantity: e.target.value })} /></td>
@@ -143,7 +189,7 @@ export function DocFormWindow(props: {
 
           <section className="card">
             <header className="card-head">
-              <div><h2>{customerId ? "Historique du client" : "Derniers documents"}</h2><p>{customerId ? "Ses dernières factures — cliquez pour l'aperçu." : "Cliquez pour l'aperçu. Le suivi complet est dans « Documents de vente »."}</p></div>
+              <div><h2>{customerId && !isCounter ? "Historique du client" : "Derniers documents"}</h2><p>{customerId && !isCounter ? "Ses dernières factures — cliquez pour l'aperçu." : "Cliquez pour l'aperçu. Le suivi complet est dans « Documents de vente »."}</p></div>
               <Link className="btn btn-secondary btn-sm" href={`/ventes?tab=${props.docType}`}>Suivi</Link>
             </header>
             <div className="table-wrap">
@@ -158,7 +204,7 @@ export function DocFormWindow(props: {
                       <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
                     </tr>
                   ))}
-                  {listed.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>{customerId ? "Aucune facture pour ce client." : "Aucun document."}</td></tr>}
+                  {listed.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>{customerId && !isCounter ? "Aucune facture pour ce client." : "Aucun document."}</td></tr>}
                 </tbody>
               </table>
             </div>

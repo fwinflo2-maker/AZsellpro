@@ -420,7 +420,7 @@ export async function convertSalesDocument(
   documentId: string,
   targetType?: DocType,
 ) {
-  return prisma.$transaction(async (tx) => {
+  const converted = await prisma.$transaction(async (tx) => {
     const doc = await tx.salesDocument.findFirst({
       where: { id: documentId, companyId: ctx.companyId },
       include: { lines: true, customer: true, agency: true },
@@ -429,7 +429,9 @@ export async function convertSalesDocument(
     if (doc.agencyId !== ctx.agencyId) throw new Error("Document hors de votre agence.");
     const expected = NEXT_TYPE[doc.type];
     const target = targetType ?? expected;
-    if (!target || target !== expected) {
+    // Un devis peut aussi être facturé directement (le stock sort à la validation de la facture).
+    const quoteToInvoice = doc.type === DocType.QUOTE && target === DocType.INVOICE;
+    if (!target || (target !== expected && !quoteToInvoice)) {
       throw new Error(`Un ${TYPE_LABEL[doc.type].toLowerCase()} ne peut pas être converti en ${target ? TYPE_LABEL[target].toLowerCase() : "ce type"}.`);
     }
     if (doc.status !== DocStatus.VALIDATED) {
@@ -438,9 +440,10 @@ export async function convertSalesDocument(
 
     // Empêche les doublons : un seul document « suivant » par parent.
     const existing = await tx.salesDocument.findFirst({
-      where: { companyId: ctx.companyId, parentId: doc.id, type: target },
+      // Un devis ne suit qu'une voie : commande OU facture (jamais les deux).
+      where: { companyId: ctx.companyId, parentId: doc.id, type: doc.type === DocType.QUOTE ? { in: [DocType.ORDER, DocType.INVOICE] } : target },
     });
-    if (existing) throw new Error(`Un ${TYPE_LABEL[target].toLowerCase()} existe déjà (${existing.reference}).`);
+    if (existing) throw new Error(`Ce document a déjà été converti (${existing.reference}).`);
 
     const reference = await nextReference(tx, ctx.companyId, SEQ_BY_TYPE[target], null);
     const created = await tx.salesDocument.create({
@@ -452,7 +455,8 @@ export async function convertSalesDocument(
         reference,
         customerId: doc.customerId,
         issueDate: new Date(),
-        dueDate: doc.dueDate,
+        // La date d'un devis est sa limite de validité, pas une échéance de paiement.
+        dueDate: quoteToInvoice ? null : doc.dueDate,
         subtotal: doc.subtotal,
         taxTotal: doc.taxTotal,
         total: doc.total,
@@ -494,6 +498,9 @@ export async function convertSalesDocument(
     );
     return created;
   });
+  const { copyCounterLinks } = await import("@/lib/counter-buyers");
+  await copyCounterLinks(ctx.companyId, documentId, converted.id);
+  return converted;
 }
 
 // ─── Validation d'un avoir : stock IN + extourne VE + imputation facture ────
@@ -665,7 +672,7 @@ export async function ensureCounterCustomer(companyId: string) {
 }
 
 /** Facture validée d'un client comptoir : encaissement immédiat du reste à payer. */
-async function settleCounterInvoice(ctx: SalesContext, documentId: string) {
+export async function settleCounterInvoice(ctx: SalesContext, documentId: string) {
   const doc = await prisma.salesDocument.findFirst({
     where: { id: documentId, companyId: ctx.companyId, type: DocType.INVOICE },
     select: { id: true, reference: true, total: true, paidAmount: true, paymentMethod: true, customerId: true, customer: { select: { code: true } } },
@@ -699,6 +706,17 @@ export async function validateSalesDocument(
   // Facture / avoir : certification SFEC (Congo) après validation, sans
   // bloquer la vente en cas d'indisponibilité du service.
   if (doc.type === DocType.INVOICE || doc.type === DocType.CREDIT_NOTE) {
+    if (doc.type === DocType.INVOICE && opts.settleCounter !== false) {
+      // Facture comptoir réglée en espèces : la caisse doit être ouverte AVANT la validation.
+      const inv = await prisma.salesDocument.findFirst({
+        where: { id: documentId, companyId: ctx.companyId },
+        select: { paymentMethod: true, customer: { select: { code: true } } },
+      });
+      if (inv && isCounterCustomer(inv.customer) && (!inv.paymentMethod || inv.paymentMethod === "cash")) {
+        const { assertOpenCashSession } = await import("@/lib/cash");
+        await assertOpenCashSession(prisma, ctx.agencyId);
+      }
+    }
     const validated = doc.type === DocType.INVOICE ? await validateInvoice(ctx, documentId) : await validateCreditNote(ctx, documentId);
     if (doc.type === DocType.INVOICE && opts.settleCounter !== false) await settleCounterInvoice(ctx, documentId);
     const { certifyAfterValidation } = await import("@/lib/sfec");

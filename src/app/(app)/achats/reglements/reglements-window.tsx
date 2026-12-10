@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
@@ -12,7 +12,7 @@ import { INV_LABEL, INV_PILL, type SupplierInvoice } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (i: SupplierInvoice) => Math.max(0, Math.round((i.total - i.paid) * 100) / 100);
 
-export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[]; initialId: string | null; canPay: boolean }) {
+export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[]; initialId: string | null; canPay: boolean; history?: ReactNode }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [invoiceId, setInvoiceId] = useState(initial?.id ?? "");
@@ -109,6 +109,7 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
           </div>
         </section>
       </div>
+      {props.history}
     </Window>
   );
 }

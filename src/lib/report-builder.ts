@@ -23,6 +23,8 @@ export interface ReportResult {
   rows: ReportRow[];
   totals?: ReportRow;
   note?: string;
+  /** Tableau resserré (texte à la ligne) pour que toutes les colonnes restent visibles. */
+  fit?: boolean;
 }
 
 export type ReportFilter = "agence" | "vendeuse" | "article" | "categorie" | "client" | "periode" | "liste";
@@ -112,6 +114,12 @@ function sumRows(rows: ReportRow[], keys: string[], label: string, labelKey: str
   const t: ReportRow = { [labelKey]: label };
   for (const k of keys) t[k] = round(rows.reduce((s, r) => s + num(r[k]), 0));
   return t;
+}
+
+/** Nom de la caissière de chaque session = la personne qui l'a ouverte. */
+async function cashierNames(userIds: string[]) {
+  const users = await prisma.user.findMany({ where: { id: { in: [...new Set(userIds)] } }, select: { id: true, name: true } });
+  return new Map(users.map((u) => [u.id, u.name]));
 }
 
 /** Retire les colonnes de marge / prix d'achat si l'utilisateur ne les voit pas. */
@@ -411,27 +419,29 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       const n = await names(p.companyId);
       const moves = await prisma.cashMovement.findMany({
         where: { createdAt: rangeOf(p), session: { register: { agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
-        select: { createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { register: { select: { code: true, name: true, agencyId: true } } } } },
+        select: { createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
         orderBy: { createdAt: "asc" },
         take: 10000,
       });
+      const cashiers = await cashierNames(moves.map((m) => m.session.openedById));
       let balance = 0;
       const rows: ReportRow[] = moves.map((m) => {
         const a = num(m.amount);
         balance += m.direction === "IN" ? a : -a;
         return {
-          date: m.createdAt.toISOString().slice(0, 16).replace("T", " "), register: `${m.session.register.code} — ${m.session.register.name}`,
+          date: m.createdAt.toISOString().slice(0, 16).replace("T", " "), register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
           agency: n.agency.get(m.session.register.agencyId) ?? "—", label: m.reason ?? "—", ref: m.reference ?? "",
           inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
         };
       });
       return {
         columns: [
-          { key: "date", label: "Date / heure" }, { key: "register", label: "Caisse" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
+          { key: "date", label: "Date / heure" }, { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
           { key: "ref", label: "Pièce" }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
         ],
         rows,
         totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },
+        fit: true,
         note: "Mouvements de la période (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
       };
     }
@@ -443,25 +453,31 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         include: { register: true, movements: { select: { direction: true, amount: true } } },
         orderBy: { openedAt: "asc" },
       });
+      const cashiers = await cashierNames(sessions.map((s) => s.openedById));
       const rows: ReportRow[] = sessions.map((s) => {
         const inA = s.movements.filter((m) => m.direction === "IN").reduce((t, m) => t + num(m.amount), 0);
         const outA = s.movements.filter((m) => m.direction === "OUT").reduce((t, m) => t + num(m.amount), 0);
-        const theo = num(s.openingAmount) + inA - outA;
+        // Le versement de clôture sort après le calcul du théorique (conservé sur la session).
+        const computed = num(s.openingAmount) + inA - outA;
+        const theo = s.status === "CLOSED" && s.theoreticalAmount != null ? num(s.theoreticalAmount) : computed;
+        const sent = round(theo - computed);
         return {
-          register: `${s.register.code} — ${s.register.name}`, agency: n.agency.get(s.register.agencyId) ?? "—",
+          register: `${s.register.code} — ${s.register.name}`, cashier: cashiers.get(s.openedById) ?? "—", agency: n.agency.get(s.register.agencyId) ?? "—",
           opened: s.openedAt.toISOString().slice(0, 16).replace("T", " "), closed: s.closedAt ? s.closedAt.toISOString().slice(0, 16).replace("T", " ") : "Ouverte",
-          opening: num(s.openingAmount), inA, outA, theo: round(theo), counted: s.closingAmount != null ? num(s.closingAmount) : null,
+          opening: num(s.openingAmount), inA, outA: round(outA - sent), sent, theo: round(theo), counted: s.closingAmount != null ? num(s.closingAmount) : null,
           gap: s.closingAmount != null ? round(num(s.closingAmount) - theo) : null,
         };
       });
       return {
         columns: [
-          { key: "register", label: "Caisse" }, { key: "agency", label: "Agence" }, { key: "opened", label: "Ouverture" }, { key: "closed", label: "Clôture" },
+          { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "opened", label: "Ouverture" }, { key: "closed", label: "Clôture" },
           { key: "opening", label: "Fond initial", kind: "money" }, { key: "inA", label: "Entrées", kind: "money" }, { key: "outA", label: "Sorties", kind: "money" },
-          { key: "theo", label: "Théorique", kind: "money" }, { key: "counted", label: "Compté", kind: "money" }, { key: "gap", label: "Écart", kind: "money" },
+          { key: "theo", label: "Théorique", kind: "money" }, { key: "counted", label: "Compté", kind: "money" }, { key: "gap", label: "Écart", kind: "money" }, { key: "sent", label: "Envoyé siège / banque", kind: "money" },
         ],
         rows,
-        totals: sumRows(rows, ["inA", "outA", "gap"], "Total", "register"),
+        totals: sumRows(rows, ["opening", "inA", "outA", "theo", "counted", "gap", "sent"], "Total", "register"),
+        note: "Écart = compté − théorique (négatif : manquant). Compté et écart sont renseignés à la clôture de la session.",
+        fit: true,
       };
     }
 

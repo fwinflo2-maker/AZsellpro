@@ -7,6 +7,7 @@ import { Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import type { ProductTargetResult } from "@/lib/sales-targets";
 import { deleteProductTargetAction, saveProductTargetAction } from "./actions";
+import { ComboSelect } from "@/components/combo-select";
 
 const qty = (v: number) => v.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
 const fr = (d: string) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
@@ -61,10 +62,10 @@ export function ProductTargets({ results, reps, items, from, to }: {
             </select>
           </label>
           <label className="field"><span>Produit *</span>
-            <select style={fieldInput} value={itemId} onChange={(e) => setItemId(e.target.value)} required>
+            <ComboSelect style={fieldInput} value={itemId} onChange={(e) => setItemId(e.target.value)} required>
               <option value="">Choisir un article…</option>
               {items.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-            </select>
+            </ComboSelect>
           </label>
           <label className="field"><span>Du</span><input style={fieldInput} type="date" value={start} onChange={(e) => setStart(e.target.value)} required /></label>
           <label className="field"><span>Au</span><input style={fieldInput} type="date" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required /></label>

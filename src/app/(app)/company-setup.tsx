@@ -5,7 +5,7 @@ import { fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { completeCompanySetupAction, type CompanySetupInput } from "./company-setup-actions";
 
-const EMPTY: CompanySetupInput = { name: "", legalForm: "", taxId: "", rccm: "", address: "", phone: "", email: "", agencyName: "" };
+const EMPTY: CompanySetupInput = { name: "", legalForm: "", taxId: "", rccm: "", shareCapital: "", address: "", phone: "", email: "", agencyName: "" };
 
 /** Première connexion de l'administrateur : informations de son entreprise. */
 export function CompanySetup({ needsAgency }: { needsAgency: boolean }) {
@@ -39,6 +39,7 @@ export function CompanySetup({ needsAgency }: { needsAgency: boolean }) {
         </label>
         <label className="field"><span>NIU (n° fiscal)</span><input {...field("taxId")} /></label>
         <label className="field"><span>RCCM</span><input {...field("rccm")} /></label>
+        <label className="field"><span>Capital social (FCFA)</span><input {...field("shareCapital")} inputMode="decimal" placeholder="Ex. 1 000 000" /></label>
         <label className="field"><span>Téléphone</span><input {...field("phone")} /></label>
         <label className="field"><span>Email de la société</span><input {...field("email")} type="email" /></label>
         {needsAgency && <label className="field"><span>Première agence / boutique *</span><input {...field("agencyName")} required /></label>}

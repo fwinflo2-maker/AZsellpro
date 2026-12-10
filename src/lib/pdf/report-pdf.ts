@@ -75,6 +75,8 @@ export interface ReportTableSection {
   headers: string[];
   rows: (string | number)[][];
   numericCols?: number[];
+  /** Couleur du texte (et de l'en-tête) de certaines colonnes, par indice. */
+  colColors?: Record<number, string>;
   /** Style par ligne (même indice que rows). */
   rowStyles?: ReportRowStyle[];
   /** Largeurs relatives des colonnes (somme quelconque). */
@@ -685,6 +687,8 @@ export async function generateExecutiveReportPdf(input: {
       pdf.restore();
       let cx = ML;
       for (let c = 0; c < nCols; c++) {
+        // Colonne colorée : fond plein de sa couleur, texte blanc.
+        if (tbl.colColors?.[c]) pdf.save().rect(cx, topY, colWidths[c], hh).fill(tbl.colColors[c]).restore();
         pdf.font(fonts.bold).fontSize(7.2).fillColor("#FFFFFF")
           .text(clean(tbl.headers[c]), cx + 6, topY + 6, { width: colWidths[c] - 12, align: numSet.has(c) ? "right" : "left" });
         cx += colWidths[c];
@@ -739,7 +743,8 @@ export async function generateExecutiveReportPdf(input: {
         } else {
           let cx = ML;
           for (let c = 0; c < nCols; c++) {
-            pdf.font(fontFor(c)).fontSize(7.8).fillColor(color).text(clean(String(row[c] ?? "")), cx + 6, y + 4.5, {
+            const colColor = style !== "total" ? tbl.colColors?.[c] : undefined;
+            pdf.font(colColor ? (numSet.has(c) ? fonts.monoBold : fonts.bold) : fontFor(c)).fontSize(7.8).fillColor(colColor ?? color).text(clean(String(row[c] ?? "")), cx + 6, y + 4.5, {
               width: colWidths[c] - 12,
               align: numSet.has(c) ? "right" : "left",
             });

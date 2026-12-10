@@ -7,7 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { SETUP_KEY, isSetupPending } from "@/lib/company-setup";
 
 export interface CompanySetupInput {
-  name: string; legalForm: string; taxId: string; rccm: string; address: string; phone: string; email: string; agencyName: string;
+  name: string; legalForm: string; taxId: string; rccm: string; shareCapital: string; address: string; phone: string; email: string; agencyName: string;
 }
 
 export async function completeCompanySetupAction(input: CompanySetupInput): Promise<{ ok: boolean; error?: string }> {
@@ -22,12 +22,15 @@ export async function completeCompanySetupAction(input: CompanySetupInput): Prom
   const hasAgency = (await prisma.agency.count({ where: { companyId } })) > 0;
   if (!hasAgency && !agencyName) return { ok: false, error: "Indiquez le nom de votre première agence ou boutique." };
   const opt = (v: string) => v.trim() || null;
+  const capitalText = (input.shareCapital ?? "").replace(/[\s\u00a0\u202f]/g, "").replace(",", ".");
+  const shareCapital = capitalText ? Number(capitalText) : null;
+  if (shareCapital != null && (!Number.isFinite(shareCapital) || shareCapital < 0)) return { ok: false, error: "Le capital social doit être un montant positif." };
 
   await prisma.$transaction(async (tx) => {
     await tx.company.update({
       where: { id: companyId },
       data: {
-        name, legalForm: opt(input.legalForm), taxId: opt(input.taxId), rccm: opt(input.rccm),
+        name, legalForm: opt(input.legalForm), taxId: opt(input.taxId), rccm: opt(input.rccm), shareCapital,
         address: opt(input.address), phone: opt(input.phone), email: opt(input.email),
       },
     });

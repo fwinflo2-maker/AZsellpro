@@ -283,7 +283,7 @@ export async function receivePurchaseOrder(
 
 // ─── Facture fournisseur depuis une commande réceptionnée ───────────────────
 
-async function resolvePurchaseAccounts(tx: Prisma.TransactionClient, companyId: string) {
+export async function resolvePurchaseAccounts(tx: Prisma.TransactionClient, companyId: string) {
   const settings = await tx.companySetting.findMany({
     where: { companyId, key: { in: ["account.purchases.expense", "account.purchases.vat", "account.purchases.supplier"] } },
     select: { key: true, value: true },

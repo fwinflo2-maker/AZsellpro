@@ -125,6 +125,7 @@ export function VersementPanel(props: {
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>
                       <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
+                      <a className="btn btn-secondary btn-sm" style={{ marginLeft: 8 }} href={`/api/caisses/versement/${t.id}/pdf`} target="_blank" rel="noreferrer" title="Imprimer le bordereau">Imprimer</a>
                       {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
                       {t.status === "pending" && props.canVerify && (
                         <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>

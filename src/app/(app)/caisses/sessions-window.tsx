@@ -13,7 +13,7 @@ import { EditName } from "@/components/record-editor";
 
 const stamp = (iso: string) => `${dateFr(iso)} ${iso.slice(11, 16)}`;
 
-export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; canCreate: boolean; canClose: boolean }) {
+export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; banks: { id: string; name: string }[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const open = props.sessions.filter((s) => s.status === "OPEN");
   const [selectedId, setSelectedId] = useState<string | null>(open[0]?.id ?? props.sessions[0]?.id ?? null);
@@ -21,6 +21,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
   const [opening, setOpening] = useState("");
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
+  const [target, setTarget] = useState(""); // "" = siège, sinon identifiant du compte bancaire
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -50,7 +51,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
     e.preventDefault();
     if (!current) return;
     if (counted === "") return setError("Saisissez le montant compté physiquement.");
-    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined }), `Caisse ${current.register} clôturée.`, () => { setCounted(""); setNote(""); });
+    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined, destination: target ? "bank" : "head_office", bankAccountId: target || undefined }), `Caisse ${current.register} clôturée et remise à zéro : l'envoi est à confirmer (Décaissement → Versement).`, () => { setCounted(""); setNote(""); });
   }
 
   return (
@@ -97,14 +98,14 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             <header className="card-head"><div><h2>Sessions</h2><p>Cliquer sur une session pour voir son détail.</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Caisse</th><th>Agence</th><th>Ouverture</th><th className="num">Solde</th><th>Statut</th></tr></thead>
+                <thead><tr><th>Caisse</th><th>Agence</th><th>Ouverture</th><th className="num">En caisse</th><th>Statut</th></tr></thead>
                 <tbody>
                   {props.sessions.map((s) => (
                     <tr key={s.id} className={`is-clickable ${current?.id === s.id ? "is-selected" : ""}`} onClick={() => setSelectedId(s.id)}>
                       <td className="cell-strong"><EditName kind="cashRegister" id={s.registerId}>{s.register}</EditName></td>
                       <td className="cell-muted">{s.agency}</td>
                       <td className="cell-muted">{stamp(s.openedAt)}</td>
-                      <td className="num cell-strong">{amount(s.theoretical)}</td>
+                      <td className="num cell-strong">{amount(s.status === "OPEN" ? s.theoretical : s.remaining)}</td>
                       <td><span className={`pill ${s.status === "OPEN" ? "green" : "gray"}`}><i />{s.status === "OPEN" ? "Ouverte" : "Clôturée"}</span></td>
                     </tr>
                   ))}
@@ -129,7 +130,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                   {current.movements.map((m) => (
                     <tr key={m.id}>
                       <td className="cell-muted">{m.time.slice(11, 16)}</td>
-                      <td>{m.direction === "IN" ? "Encaissement" : "Décaissement"}{m.reason ? ` — ${m.reason}` : ""}</td>
+                      <td>{m.direction === "IN" ? "Encaissement" : "Décaissement"}{m.reason ? ` — ${m.reason}` : ""}{props.isAdmin && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={m.id}>Modifier</EditName></span>}</td>
                       <td className="num" style={{ color: m.direction === "OUT" ? "var(--red)" : "var(--green)", fontWeight: 650 }}>{m.direction === "IN" ? "+" : "−"}{amount(m.amount)}</td>
                     </tr>
                   ))}
@@ -140,6 +141,12 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
               <div className="list-row"><div className="grow"><b>Encaissements</b></div><span className="amount-col num" style={{ color: "var(--green)" }}>+{amount(current.ins)}</span></div>
               <div className="list-row"><div className="grow"><b>Décaissements</b></div><span className="amount-col num" style={{ color: "var(--red)" }}>−{amount(current.outs)}</span></div>
               <div className="list-row"><div className="grow"><b>Solde théorique</b></div><span className="amount-col num">{amount(current.theoretical)} FCFA</span></div>
+              {current.sent !== 0 && (
+                <>
+                  <div className="list-row"><div className="grow"><b>Envoyé au siège / en banque</b></div><span className="amount-col num">−{amount(current.sent)} FCFA</span></div>
+                  <div className="list-row"><div className="grow"><b>Reste en caisse</b></div><span className="amount-col num">{amount(current.remaining)} FCFA</span></div>
+                </>
+              )}
 
               {current.status === "OPEN" && props.canClose && (
                 <form onSubmit={closeSession} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", border: "1px solid var(--line-2)", borderRadius: 10 }}>
@@ -152,6 +159,13 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                       <input style={fieldInput} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Si besoin" />
                     </label>
                   </div>
+                  <label className="field"><span>Envoyer tout le montant compté à</span>
+                    <select style={fieldInput} value={target} onChange={(e) => setTarget(e.target.value)}>
+                      <option value="">Siège (caisse centrale)</option>
+                      {props.banks.map((b) => <option key={b.id} value={b.id}>Banque — {b.name}</option>)}
+                    </select>
+                  </label>
+                  <small style={{ color: "var(--muted)" }}>La caisse finit à zéro : la comptabilité confirme ensuite la réception.</small>
                   {counted !== "" && (
                     <small style={{ color: Number(counted) === current.theoretical ? "var(--green)" : "var(--red)" }}>
                       Écart : {amount(Number(counted) - current.theoretical)} FCFA

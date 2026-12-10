@@ -56,14 +56,17 @@ export interface SalesDocPayload {
   lines: SalesLineInput[];
 }
 
-/** Contrôle la vendeuse avant création (client comptoir → vendeuse obligatoire). */
-async function checkSalesRep(companyId: string, agencyId: string, input: SalesDocPayload): Promise<string | null> {
+/**
+ * Contrôle avant création pour le client comptoir : nom de l'acheteur
+ * obligatoire ; vendeuse obligatoire sur les factures seulement (`requireRep`).
+ */
+async function checkSalesRep(companyId: string, agencyId: string, input: SalesDocPayload, requireRep = true): Promise<string | null> {
   const { isCounterCustomer } = await import("@/lib/sales");
   const { requiresRepForCounter } = await import("@/lib/sales-reps");
   const customer = await prisma.customer.findFirst({ where: { id: input.customerId, companyId }, select: { code: true } });
   if (!isCounterCustomer(customer)) return null;
   if (!(input.counterBuyerName ?? "").trim()) return "Indiquez le nom de l'acheteur (client comptoir).";
-  if (input.salesRepId) return null;
+  if (!requireRep || input.salesRepId) return null;
   if (await requiresRepForCounter(companyId, agencyId)) {
     return "Indiquez la vendeuse qui a amené ce client comptoir.";
   }
@@ -102,10 +105,8 @@ export async function createSalesDocAction(input: {
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
-    if (input.type === "INVOICE") {
-      const repError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);
-      if (repError) return { ok: false, error: repError };
-    }
+    const counterError = await checkSalesRep(ctx.companyId!, scope.agencyId, input, input.type === "INVOICE");
+    if (counterError) return { ok: false, error: counterError };
     const doc = await createSalesDocument(scope, {
       type: DocType[input.type],
       customerId: input.customerId,
@@ -217,7 +218,7 @@ export async function validateInvoiceAction(documentId: string): Promise<ActionR
   return validateSalesDocAction(documentId);
 }
 
-export async function convertSalesDocAction(documentId: string): Promise<ActionResult> {
+export async function convertSalesDocAction(documentId: string, target?: "INVOICE"): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
@@ -231,7 +232,7 @@ export async function convertSalesDocAction(documentId: string): Promise<ActionR
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
-    const doc = await convertSalesDocument(scope, documentId);
+    const doc = await convertSalesDocument(scope, documentId, target ? DocType[target] : undefined);
     revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference };
   } catch (e) {

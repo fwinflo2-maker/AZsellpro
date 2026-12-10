@@ -238,6 +238,7 @@ export interface SaleLine {
   agencyId: string;
   customerId: string;
   customerName: string;
+  paymentMethod: string | null;
   /** Nom saisi de l'acheteur (vente au client comptoir). */
   buyerName: string | null;
   repId: string | null;
@@ -278,7 +279,7 @@ export async function loadSaleLines(companyId: string, agencyIds: string[], rang
         item: { select: { sku: true, name: true, purchasePrice: true, categoryId: true } },
         document: {
           select: {
-            id: true, reference: true, type: true, subtotal: true, agencyId: true, issueDate: true, parentId: true,
+            id: true, reference: true, type: true, subtotal: true, agencyId: true, issueDate: true, parentId: true, paymentMethod: true,
             customerId: true, customer: { select: { name: true } },
           },
         },
@@ -314,6 +315,7 @@ export async function loadSaleLines(companyId: string, agencyIds: string[], rang
       agencyId: d.agencyId,
       customerId: d.customerId,
       customerName: d.customer.name,
+      paymentMethod: d.paymentMethod,
       buyerName: buyers.get(d.id)?.name ?? (d.parentId ? buyers.get(d.parentId)?.name : undefined) ?? null,
       repId,
       itemId: r.itemId,

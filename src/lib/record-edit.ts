@@ -4,18 +4,19 @@
 
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
+import { cashMovementDef, customerPaymentDef, supplierInvoiceDef, supplierPaymentDef } from "@/lib/admin-corrections";
 import { removeBankAccount, updateBankAccount } from "@/lib/bank";
 import { removeRecord } from "@/lib/removal";
 import { deleteSalesRep, listSalesReps, saveSalesRep } from "@/lib/sales-reps";
 import { canViewPerformance } from "@/lib/direction";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
-export type RecordKind = "bankAccount" | "item" | "cashRegister" | "fixedAsset" | "salesRep";
+export type RecordKind = "bankAccount" | "item" | "cashRegister" | "fixedAsset" | "salesRep" | "cashMovement" | "customerPayment" | "supplierPayment" | "supplierInvoice";
 
 export interface RecordField {
   name: string;
   label: string;
-  type: "text" | "number" | "select" | "checkbox";
+  type: "text" | "number" | "date" | "select" | "checkbox";
   value: string | boolean;
   required?: boolean;
   options?: { value: string; label: string }[];
@@ -23,7 +24,7 @@ export interface RecordField {
 export interface RecordForm { title: string; hint: string; fields: RecordField[]; canEdit: boolean; canDelete: boolean }
 export type RecordValues = Record<string, string | boolean>;
 
-interface RecordDef {
+export interface RecordDef {
   load: (ctx: SessionContext, id: string) => Promise<RecordForm>;
   save: (ctx: SessionContext, id: string, v: RecordValues) => Promise<string>;
   remove: (ctx: SessionContext, id: string) => Promise<string>;
@@ -90,6 +91,10 @@ async function salesRep(ctx: SessionContext, id: string) {
 }
 
 const RECORDS: Record<RecordKind, RecordDef> = {
+  cashMovement: cashMovementDef,
+  customerPayment: customerPaymentDef,
+  supplierPayment: supplierPaymentDef,
+  supplierInvoice: supplierInvoiceDef,
   bankAccount: {
     async load(ctx, id) {
       const a = await bankAccount(ctx, id);

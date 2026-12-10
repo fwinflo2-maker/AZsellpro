@@ -7,6 +7,7 @@ import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/se
 import { listSalesDocuments, listCustomers, listItems, getDefaultVatRate, getItemTaxRates } from "@/lib/sales";
 import { prisma } from "@/lib/prisma";
 import type { SalesDoc } from "./types";
+import { ensureCounterCustomer, isCounterCustomer } from "@/lib/sales";
 
 const STATUS_LABEL: Record<string, string> = {
   DRAFT: "Brouillon", VALIDATED: "Validée", PARTIALLY_PAID: "Partielle", PAID: "Payée", CANCELLED: "Annulée",
@@ -63,11 +64,21 @@ function serialize(doc: DocPayload): SalesDoc {
 /** Documents du périmètre (agence courante si l'utilisateur est rattaché à une agence). */
 export async function loadDocs(ctx: SessionContext): Promise<SalesDoc[]> {
   const docs = await listSalesDocuments(ctx.companyId!, { agencyIds: scopeAgencyIds(ctx), take: 250 });
-  const list = docs.map(serialize);
+  // Vente au comptoir : le nom de l'acheteur remplace « Client comptoir » dans les listes.
+  const { documentBuyerMap } = await import("@/lib/counter-buyers");
+  const buyers = await documentBuyerMap(docs.map((d) => d.id));
+  const list = docs.map((d) => {
+    const row = serialize(d);
+    const buyer = buyers.get(d.id);
+    return buyer ? { ...row, customer: `${buyer.name} (comptoir)` } : row;
+  });
   return ctx.agency ? list.filter((d) => d.agencyId === ctx.agency!.id) : list;
 }
 
 export async function loadDocFormData(ctx: SessionContext) {
+  await ensureCounterCustomer(ctx.companyId!);
+  const { listCounterBuyers } = await import("@/lib/counter-buyers");
+  const counterBuyers = await listCounterBuyers(ctx.companyId!);
   const [customers, items, vatRate, agencies, itemTax] = await Promise.all([
     listCustomers(ctx.companyId!),
     listItems(ctx.companyId!),
@@ -78,7 +89,10 @@ export async function loadDocFormData(ctx: SessionContext) {
     getItemTaxRates(ctx.companyId!),
   ]);
   return {
-    customers: customers.map((c) => ({ id: c.id, name: c.name, code: c.code })),
+    customers: [...customers]
+      .sort((a, b) => Number(isCounterCustomer(b)) - Number(isCounterCustomer(a)))
+      .map((c) => ({ id: c.id, name: c.name, code: c.code, isCounter: isCounterCustomer(c) })),
+    counterBuyers: counterBuyers.map((b) => ({ id: b.id, name: b.name, phone: b.phone })),
     items: items.map((i) => ({ id: i.id, name: i.name, sku: i.sku, salePrice: Number(i.salePrice), taxRate: itemTax.get(i.id) ?? null })),
     vatRate,
     agencies,

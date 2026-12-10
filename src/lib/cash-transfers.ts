@@ -83,6 +83,18 @@ export async function declareCashTransfer(
   return prisma.$transaction(async (tx) => {
     const { session, balance } = await openSession(tx, input.sessionId, scope.agencyIds);
     if (amount > balance + 0.005) throw new Error(`Montant supérieur au solde de la caisse (${round(balance)} FCFA).`);
+    return createTransfer(tx, scope, session, { ...input, amount });
+  });
+}
+
+/** Sortie de caisse + écriture 585 / 571 + suivi du versement (dans la transaction appelante). */
+export async function createTransfer(
+  tx: Prisma.TransactionClient,
+  scope: TransferScope,
+  session: { id: string; register: { name: string; agencyId: string } },
+  input: { destination: "bank" | "head_office"; bankAccountId?: string; amount: number; slip?: string },
+) {
+    const amount = round(Number(input.amount));
     const bank = input.destination === "bank"
       ? await tx.bankAccount.findFirst({ where: { id: input.bankAccountId ?? "", companyId: scope.companyId, isActive: true } })
       : null;
@@ -128,7 +140,6 @@ export async function declareCashTransfer(
       href: "/caisses/decaissement?type=versement",
     }, tx);
     return transfer;
-  });
 }
 
 async function pendingTransfer(tx: Prisma.TransactionClient, scope: TransferScope, id: string) {

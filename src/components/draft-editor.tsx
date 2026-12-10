@@ -9,6 +9,7 @@ import { Popup } from "./popup";
 import { Spinner } from "./spinner";
 import { fieldInput } from "./window";
 import { loadDraftAction, saveDraftAction } from "./draft-actions";
+import { ComboSelect } from "@/components/combo-select";
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
 
@@ -58,9 +59,9 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
   }
 
   return (
-    <Popup wide label={form?.title ?? "Modifier le brouillon"} onClose={onClose}>
+    <Popup wide label={form?.title ?? "Modifier"} onClose={onClose}>
       <form className="card win-form" onSubmit={submit}>
-        <header className="card-head"><div><h2>{form?.title ?? "Modifier le brouillon"}</h2><p>Brouillon : tout reste modifiable jusqu&apos;à la validation.</p></div></header>
+        <header className="card-head"><div><h2>{form?.title ?? "Modifier"}</h2><p>{form?.warning ?? "Brouillon : tout reste modifiable jusqu'à la validation."}</p></div></header>
         <div className="card-body">
           {error && <p role="alert" style={{ color: "var(--red)", margin: "0 0 8px", fontSize: 13 }}>{error}</p>}
           {!form && !error && <p className="cell-muted"><Spinner size={13} /> Chargement…</p>}
@@ -84,10 +85,10 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
                     {form.lines.map((l, n) => (
                       <tr key={n}>
                         <td>
-                          <select aria-label="Article" style={{ ...fieldInput, width: "100%", minWidth: 180 }} value={l.itemId} onChange={(e) => pick(n, e.target.value)}>
+                          <ComboSelect aria-label="Article" style={{ ...fieldInput, width: "100%", minWidth: 180 }} value={l.itemId} onChange={(e) => pick(n, e.target.value)}>
                             <option value="">{sales && l.description ? l.description : "— Choisir —"}</option>
                             {form.items.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-                          </select>
+                          </ComboSelect>
                         </td>
                         <td><input aria-label="Quantité" style={{ ...fieldInput, textAlign: "right" }} type="number" min={0} step="any" required value={l.quantity} onChange={(e) => setLine(n, { quantity: e.target.value })} /></td>
                         <td><input aria-label="Prix unitaire" style={{ ...fieldInput, textAlign: "right" }} type="number" min={0} step="any" required value={l.unitPrice} onChange={(e) => setLine(n, { unitPrice: e.target.value })} /></td>

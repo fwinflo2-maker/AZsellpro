@@ -414,6 +414,7 @@ async function applyPayload(
       const { closeCashSession } = await import("@/lib/cash");
       await closeCashSession({ ...base, agencyIds: request.agencyId ? [request.agencyId] : [] }, {
         sessionId: String(p.sessionId), countedAmount: Number(p.countedAmount), note: p.note ? String(p.note) : undefined,
+        destination: p.destination === "bank" ? "bank" : "head_office", bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
       });
       return;
     }

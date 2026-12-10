@@ -446,7 +446,7 @@ export function PosScreen(props: {
 
       {!props.sessionId && (
         <p className="form-error" style={{ margin: 0 }}>
-          Aucune session de caisse ouverte sur cette agence — les encaissements espèces ne seront pas rattachés à une session.
+          Aucune caisse ouverte : aucune vente ni encaissement n'est possible tant qu'une session n'est pas ouverte (Caisses → Sessions).
         </p>
       )}
       {closed && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>Session de caisse clôturée.</p>}
@@ -871,7 +871,7 @@ export function PosScreen(props: {
               <button
                 className="btn btn-primary"
                 style={{ width: "100%", padding: "14px", fontSize: 15 }}
-                disabled={!canCheckout || pending === "checkout"}
+                disabled={!canCheckout || !props.sessionId || pending === "checkout"}
                 onClick={checkout}
               >
                 {pending === "checkout" ? <Spinner size={17} /> : <CheckCircle2 size={17} />}
@@ -991,7 +991,7 @@ export function PosScreen(props: {
                 />
               </label>
               <p style={{ margin: 0, fontSize: 11.5, color: "var(--muted)" }}>
-                L&apos;écart entre le solde théorique et le comptage sera calculé automatiquement.
+                L&apos;écart entre le solde théorique et le comptage sera calculé automatiquement. Tout le montant compté est envoyé au siège : la caisse finit à zéro.
               </p>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                 <button className="btn btn-secondary" onClick={() => setShowClose(false)}>Annuler</button>

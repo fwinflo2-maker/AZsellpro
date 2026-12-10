@@ -26,6 +26,16 @@ async function findOpenSession(tx: Prisma.TransactionClient, registerId: string)
   });
 }
 
+/** Règle : aucune transaction de caisse sans session ouverte sur l'agence. */
+export async function assertOpenCashSession(db: Prisma.TransactionClient | typeof prisma, agencyId: string) {
+  const session = await db.cashSession.findFirst({
+    where: { status: SessionStatus.OPEN, register: { agencyId, isActive: true } },
+    select: { id: true },
+  });
+  if (!session) throw new Error("Aucune caisse ouverte : ouvrez une session de caisse avant toute transaction (Caisses → Sessions).");
+  return session;
+}
+
 // ─── Ouverture de session ───────────────────────────────────────────────────
 
 export async function openCashSession(
@@ -195,15 +205,18 @@ export async function recordCashReceipt(
       },
     });
   }
-  return null;
+  throw new Error("Aucune caisse ouverte : ouvrez une session de caisse avant tout encaissement en espèces.");
 }
 
 // ─── Clôture : solde théorique, comptage physique, écart ────────────────────
 
 export async function closeCashSession(
   ctx: CashContext & { agencyIds?: string[] },
-  input: { sessionId: string; countedAmount: number; note?: string },
+  input: { sessionId: string; countedAmount: number; note?: string; destination?: "bank" | "head_office"; bankAccountId?: string },
 ) {
+  if (!(input.countedAmount >= 0)) throw new Error("Montant compté invalide.");
+  const { createTransfer } = await import("@/lib/cash-transfers");
+  const user = ctx.userId ? await prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true } }) : null;
   return prisma.$transaction(async (tx) => {
     const session = await tx.cashSession.findFirst({
       where: { id: input.sessionId },
@@ -266,8 +279,18 @@ export async function closeCashSession(
         tx,
       );
     }
+
+    // Fin de journée : tout l'argent compté part au siège (ou en banque), la caisse finit à zéro.
+    if (input.countedAmount > 0.005) {
+      await createTransfer(
+        tx,
+        { companyId: ctx.companyId, agencyIds: [session.register.agencyId], userId: ctx.userId ?? null, userName: user?.name ?? "—" },
+        session,
+        { destination: input.destination ?? "head_office", bankAccountId: input.bankAccountId, amount: input.countedAmount },
+      );
+    }
     return updated;
-  });
+  }, { timeout: 20000 });
 }
 
 // ─── Lectures ───────────────────────────────────────────────────────────────

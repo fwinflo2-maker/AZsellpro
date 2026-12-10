@@ -5,9 +5,10 @@ import Link from "next/link";
 import { FileDown, FileText, Wallet } from "lucide-react";
 import { Window, Stat, StatRow, fieldInput } from "@/components/window";
 import { amount } from "@/lib/format";
+import { EditName } from "@/components/record-editor";
 import { INV_LABEL, INV_PILL, type SupplierInvoice } from "../types";
 
-export function FacturesFournisseursWindow(props: { invoices: SupplierInvoice[]; canPay: boolean }) {
+export function FacturesFournisseursWindow(props: { invoices: SupplierInvoice[]; canPay: boolean; isAdmin: boolean }) {
   const [filter, setFilter] = useState<"OPEN" | "ALL">("OPEN");
   const [search, setSearch] = useState("");
   const list = useMemo(() => {
@@ -51,6 +52,7 @@ export function FacturesFournisseursWindow(props: { invoices: SupplierInvoice[];
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                     <a className="icon-btn" href={`/api/achats/${i.id}/pdf?kind=invoice`} download title={`Télécharger ${i.reference}.pdf`} aria-label={`PDF ${i.reference}`}
                       style={{ display: "inline-grid", marginRight: 6, verticalAlign: "middle", color: "var(--accent-strong)" }}><FileDown size={14} /></a>
+                    {props.isAdmin && <span style={{ marginRight: 8 }}><EditName kind="supplierInvoice" id={i.id}>Modifier</EditName></span>}
                     {i.status !== "PAID" && props.canPay && (
                       <Link className="btn btn-secondary btn-sm" href={`/achats/reglements?facture=${i.id}`}><Wallet size={13} /> Payer</Link>
                     )}

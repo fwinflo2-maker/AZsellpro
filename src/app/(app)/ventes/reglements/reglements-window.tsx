@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { HandCoins } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
@@ -12,7 +12,7 @@ import { STATUS_PILL, type SalesDoc } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; history?: ReactNode }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [docId, setDocId] = useState(initial?.id ?? "");
@@ -120,6 +120,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
           </div>
         </section>
       </div>
+      {props.history}
     </Window>
   );
 }

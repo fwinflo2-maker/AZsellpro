@@ -1,5 +1,7 @@
 import { loadInvoices, requirePurchases } from "../data";
 import { ReglementFournisseurWindow } from "./reglements-window";
+import { PaymentHistory } from "@/components/payment-history";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 
 export const instant = false;
 
@@ -13,7 +15,7 @@ export default async function ReglementsFournisseursPage({ searchParams }: { sea
       key={id ?? "none"}
       invoices={invoices.filter((i) => i.status !== "PAID")}
       initialId={id}
-      canPay={ctx.can("cash", "create") || ctx.can("bank", "create")}
+      history={canEditValidated(ctx) ? <PaymentHistory ctx={ctx} kind="supplierPayment" /> : null} canPay={ctx.can("cash", "create") || ctx.can("bank", "create")}
     />
   );
 }

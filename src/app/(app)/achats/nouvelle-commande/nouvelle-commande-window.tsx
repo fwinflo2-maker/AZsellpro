@@ -11,6 +11,7 @@ import { createPurchaseOrderAction } from "../actions";
 import { ORDER_LABEL, ORDER_PILL, type Order } from "../types";
 import { DraftEditor } from "@/components/draft-editor";
 import { rowEdit } from "@/components/popup";
+import { ComboSelect } from "@/components/combo-select";
 
 type Line = { key: number; itemId: string; quantity: string; unitPrice: string };
 const newLine = (key: number): Line => ({ key, itemId: "", quantity: "1", unitPrice: "0" });
@@ -97,13 +98,13 @@ export function NouvelleCommandeWindow(props: {
                   {lines.map((l) => (
                     <tr key={l.key}>
                       <td>
-                        <select style={fieldInput} value={l.itemId} onChange={(e) => {
+                        <ComboSelect style={fieldInput} value={l.itemId} onChange={(e) => {
                           const item = props.items.find((i) => i.id === e.target.value);
                           upd(l.key, { itemId: e.target.value, unitPrice: item ? String(item.purchasePrice) : l.unitPrice });
                         }}>
                           <option value="">— Article —</option>
                           {props.items.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-                        </select>
+                        </ComboSelect>
                       </td>
                       <td><input style={fieldInput} type="number" min={0} step="any" value={l.quantity} onChange={(e) => upd(l.key, { quantity: e.target.value })} /></td>
                       <td><input style={fieldInput} type="number" min={0} step="any" value={l.unitPrice} onChange={(e) => upd(l.key, { unitPrice: e.target.value })} /></td>
