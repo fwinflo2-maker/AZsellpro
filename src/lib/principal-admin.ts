@@ -58,6 +58,19 @@ async function ensurePrincipalRole(tx: Prisma.TransactionClient, companyId: stri
   );
 }
 
+/** Fait d'un compte existant l'administrateur principal de son entreprise. */
+export async function promoteToPrincipal(companyId: string, userId: string): Promise<void> {
+  const user = await prisma.user.findFirstOrThrow({ where: { id: userId, companyId }, select: { role: { select: { requiresTwoFactor: true } } } });
+  await prisma.$transaction(async (tx) => {
+    const role = await ensurePrincipalRole(tx, companyId, user.role.requiresTwoFactor);
+    await tx.user.update({ where: { id: userId }, data: { roleId: role.id } });
+    // Aucune restriction héritée ne doit réduire ses droits.
+    await tx.userAgency.updateMany({ where: { userId }, data: { roleId: null } });
+    await tx.userPermissionOverride.deleteMany({ where: { userId } });
+    await tx.specialRightOverride.deleteMany({ where: { userId } });
+  });
+}
+
 const PROMOTION_KEY = "security.principal_promoted";
 
 /**
@@ -79,17 +92,10 @@ export async function promoteCurrentAdmins(): Promise<number> {
         role: { scope: Scope.COMPANY, OR: [{ name: { in: DIRECTOR_ROLE_NAMES } }, { permissions: { some: { module: "administration", action: "delete" } } }] },
       },
       orderBy: { createdAt: "asc" },
-      select: { id: true, roleId: true, role: { select: { requiresTwoFactor: true } } },
+      select: { id: true, roleId: true },
     });
     if (!admin) continue;
-    await prisma.$transaction(async (tx) => {
-      const role = await ensurePrincipalRole(tx, companyId, admin.role.requiresTwoFactor);
-      await tx.user.update({ where: { id: admin.id }, data: { roleId: role.id } });
-      // Aucune restriction héritée ne doit réduire ses droits.
-      await tx.userAgency.updateMany({ where: { userId: admin.id }, data: { roleId: null } });
-      await tx.userPermissionOverride.deleteMany({ where: { userId: admin.id } });
-      await tx.specialRightOverride.deleteMany({ where: { userId: admin.id } });
-    });
+    await promoteToPrincipal(companyId, admin.id);
     done[companyId] = { userId: admin.id, previousRoleId: admin.roleId };
   }
   await prisma.platformSetting.create({ data: { key: PROMOTION_KEY, value: done } });

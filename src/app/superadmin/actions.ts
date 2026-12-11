@@ -11,7 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { loginError, normalizeLogin } from "@/lib/login-id";
 import { setPlatformSettings, type PlatformSettings } from "@/lib/platform-settings";
 import { deleteRestorePoints } from "@/lib/restore-points";
-import { createPrincipalAdmin, PRINCIPAL_AUDIT_ENTITY, PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
+import { createPrincipalAdmin, promoteToPrincipal, PRINCIPAL_AUDIT_ENTITY, PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 export interface SuperadminResult {
   ok: boolean;
@@ -705,6 +705,8 @@ export async function createCompanyAction(input: { adminName: string; adminLogin
   try {
     const adminPasswordHash = await bcrypt.hash(password, 10);
     const res = await provisionCompany({ companyName, adminName, adminEmail: login, adminPasswordHash, createdBySuperadmin: true });
+    // Le premier administrateur est l'administrateur principal ; il créera le second (directeur général).
+    await promoteToPrincipal(res.companyId, res.userId);
     await prisma.companySetting.create({ data: { companyId: res.companyId, key: SETUP_KEY, value: true } });
     await logAudit({
       companyId: res.companyId, action: "create", entity: "company", entityId: res.companyId,
