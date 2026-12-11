@@ -8,7 +8,7 @@ const ALLOWED: Record<RemovalKind, (c: SessionContext) => boolean> = {
   item: (c) => c.can("stock", "delete"),
   customer: (c) => c.can("tiers", "delete"),
   supplier: (c) => c.can("tiers", "delete"),
-  agency: (c) => c.profile.scope !== "agency" && c.can("administration", "delete"),
+  agency: (c) => c.canManageAgencies && c.profile.scope !== "agency" && c.can("administration", "delete"),
   account: (c) => c.can("administration", "delete"),
   taxRate: (c) => c.can("administration", "delete"),
   currency: (c) => c.can("administration", "delete"),

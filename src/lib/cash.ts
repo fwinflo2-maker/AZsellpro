@@ -4,6 +4,7 @@ import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
 import { detectExpense, detectReceipt, expenseAccount, receiptAccount, type ExpenseAccount } from "@/lib/expense-accounts";
+import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
 
 export interface CashContext {
   companyId: string;
@@ -147,6 +148,8 @@ export async function addCashMovement(
     if (session.register.agencyId !== ctx.agencyId) throw new Error("Session hors de votre agence.");
     if (session.status !== SessionStatus.OPEN) throw new Error("Session déjà clôturée.");
 
+    if (!out && account.code === CAPITAL_ACCOUNT) await assertCapitalContribution(tx, ctx.companyId, input.amount);
+
     const movement = await tx.cashMovement.create({
       data: {
         sessionId: session.id,
@@ -212,7 +215,7 @@ export async function recordCashReceipt(
 
 export async function closeCashSession(
   ctx: CashContext & { agencyIds?: string[] },
-  input: { sessionId: string; countedAmount: number; note?: string; destination?: "bank" | "head_office"; bankAccountId?: string },
+  input: { sessionId: string; countedAmount: number; note?: string; destination?: "bank" | "head_office" | "agency"; bankAccountId?: string; targetAgencyId?: string },
 ) {
   if (!(input.countedAmount >= 0)) throw new Error("Montant compté invalide.");
   const { createTransfer } = await import("@/lib/cash-transfers");
@@ -280,13 +283,13 @@ export async function closeCashSession(
       );
     }
 
-    // Fin de journée : tout l'argent compté part au siège (ou en banque), la caisse finit à zéro.
+    // Fin de journée : tout l'argent compté part au siège, dans une autre agence (ou en banque), la caisse finit à zéro.
     if (input.countedAmount > 0.005) {
       await createTransfer(
         tx,
         { companyId: ctx.companyId, agencyIds: [session.register.agencyId], userId: ctx.userId ?? null, userName: user?.name ?? "—" },
         session,
-        { destination: input.destination ?? "head_office", bankAccountId: input.bankAccountId, amount: input.countedAmount },
+        { destination: input.destination ?? "head_office", bankAccountId: input.bankAccountId, targetAgencyId: input.targetAgencyId, amount: input.countedAmount },
       );
     }
     return updated;

@@ -14,6 +14,7 @@ import {
 import { verifyTotp, hashBackupCode } from "@/lib/totp";
 import { COOKIE_SUPERADMIN, createSuperAdminSession, signSuperAdminSession } from "@/lib/superadmin";
 import { checkRateLimit, peekRateLimit, resetRateLimit } from "@/lib/rate-limit";
+import { PRINCIPAL_AUDIT_ENTITY, PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 const USER_INCLUDE = {
   role: { include: { permissions: true, specialRights: true } },
@@ -33,6 +34,10 @@ function clientUa(request: Request): string | null {
   return request.headers.get("user-agent");
 }
 
+async function isPrincipalLogin(email: string) {
+  return (await prisma.user.count({ where: { email: email.trim().toLowerCase(), role: { name: PRINCIPAL_ROLE_NAME } } })) > 0;
+}
+
 async function auditLogin(companyId: string | null, email: string, ok: boolean, detail?: string, meta?: { ip?: string | null; userAgent?: string | null }) {
   try {
     const company = companyId
@@ -43,7 +48,7 @@ async function auditLogin(companyId: string | null, email: string, ok: boolean, 
     await logAudit({
       companyId: company.id,
       action: ok ? "login" : "login_failed",
-      entity: "user",
+      entity: (await isPrincipalLogin(email)) ? PRINCIPAL_AUDIT_ENTITY : "user",
       detail: `${email}${detail ? ` — ${detail}` : ""}`,
       ip: meta?.ip ?? null,
       userAgent: meta?.userAgent ?? null,
@@ -183,7 +188,7 @@ export async function POST(request: Request) {
     if (company) {
       await auditLogin(company, email, false, !user ? "compte inconnu" : !user.isActive ? "compte suspendu" : "mot de passe incorrect", { ip, userAgent: ua });
       // Alerte : échecs répétés (seuil 5 en 10 min, une seule notification).
-      if (user) {
+      if (user && !(await isPrincipalLogin(email))) {
         const fails = await recentFailedLogins(company, email);
         if (fails === 5) {
           await notifySecurity(company, "failed_logins", "Échecs de connexion répétés", `${fails} tentatives échouées en 10 min pour ${email} depuis ${ip ?? "IP inconnue"}.`);
@@ -206,7 +211,7 @@ export async function POST(request: Request) {
   const restriction = checkLoginRestrictions(user, ip);
   if (restriction) {
     await auditLogin(user.companyId, email, false, `connexion refusée — ${restriction}`, { ip, userAgent: ua });
-    if (restriction.includes("horaires")) {
+    if (restriction.includes("horaires") && !(await isPrincipalLogin(email))) {
       await notifySecurity(user.companyId, "offhours_login", "Connexion hors horaires refusée", `${user.email} a tenté de se connecter hors de ses horaires autorisés depuis ${ip ?? "?"}.`);
     }
     return NextResponse.json({ error: restriction }, { status: 403 });
@@ -237,7 +242,7 @@ export async function POST(request: Request) {
   // Les restrictions dures sont déjà gérées ci-dessus ; on signale les connexions
   // la nuit (22 h – 6 h) comme événement de sécurité.
   const h = new Date().getHours();
-  if (h >= 22 || h < 6) {
+  if ((h >= 22 || h < 6) && !(await isPrincipalLogin(email))) {
     await notifySecurity(user.companyId, "offhours_login", "Connexion en dehors des heures de bureau", `${user.email} s'est connecté à ${new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })} depuis ${ip ?? "IP inconnue"}.`);
   }
 

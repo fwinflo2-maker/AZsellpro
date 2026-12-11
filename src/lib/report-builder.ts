@@ -424,20 +424,30 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         take: 10000,
       });
       const cashiers = await cashierNames(moves.map((m) => m.session.openedById));
+      // Pour une vente, on affiche les articles vendus à la place du n° de facture.
+      const saleRef = (ref: string | null) => (ref ?? "").replace(/^(POS|Comptant|Remboursement) /, "");
+      const docs = await prisma.salesDocument.findMany({
+        where: { companyId: p.companyId, reference: { in: [...new Set(moves.map((m) => saleRef(m.reference)).filter(Boolean))] } },
+        select: { reference: true, lines: { select: { quantity: true, description: true } } },
+      });
+      const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
       let balance = 0;
       const rows: ReportRow[] = moves.map((m) => {
         const a = num(m.amount);
         balance += m.direction === "IN" ? a : -a;
+        const items = soldItems.get(saleRef(m.reference));
+        const reason = m.reason === "sale" ? "Vente" : m.reason === "credit_note" ? "Avoir" : m.reason ?? "—";
         return {
           date: m.createdAt.toISOString().slice(0, 16).replace("T", " "), register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
-          agency: n.agency.get(m.session.register.agencyId) ?? "—", label: m.reason ?? "—", ref: m.reference ?? "",
+          agency: n.agency.get(m.session.register.agencyId) ?? "—", label: items ? reason.replace(` (${saleRef(m.reference)})`, "") : reason,
+          item: items ?? "",
           inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
         };
       });
       return {
         columns: [
           { key: "date", label: "Date / heure" }, { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
-          { key: "ref", label: "Pièce" }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
+          { key: "item", label: "Article vendu", wrap: true }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
         ],
         rows,
         totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },
@@ -472,7 +482,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         columns: [
           { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "opened", label: "Ouverture" }, { key: "closed", label: "Clôture" },
           { key: "opening", label: "Fond initial", kind: "money" }, { key: "inA", label: "Entrées", kind: "money" }, { key: "outA", label: "Sorties", kind: "money" },
-          { key: "theo", label: "Théorique", kind: "money" }, { key: "counted", label: "Compté", kind: "money" }, { key: "gap", label: "Écart", kind: "money" }, { key: "sent", label: "Envoyé siège / banque", kind: "money" },
+          { key: "theo", label: "Théorique", kind: "money" }, { key: "counted", label: "Compté", kind: "money" }, { key: "gap", label: "Écart", kind: "money" }, { key: "sent", label: "Montant envoyé", kind: "money" },
         ],
         rows,
         totals: sumRows(rows, ["opening", "inA", "outA", "theo", "counted", "gap", "sent"], "Total", "register"),

@@ -8,6 +8,7 @@ import { logAudit } from "@/lib/audit";
 import { revokeAllUserSessions } from "@/lib/security";
 import { AGENCY_DIRECTOR_ROLES } from "@/lib/direction";
 import { ensureJobProfiles, isAgencyStaffRole } from "@/lib/job-profiles";
+import { hiddenUser } from "@/lib/principal-admin";
 
 async function directorAgency() {
   const ctx = await getSessionContext();
@@ -57,7 +58,7 @@ export async function toggleAgencyUserAction(userId: string, activate: boolean) 
   const { ctx, agency } = authorized;
   if (userId === ctx.dbUser!.id) return { ok: false, error: "Vous ne pouvez pas désactiver votre propre compte." };
   const target = await prisma.user.findFirst({
-    where: { id: userId, companyId: ctx.companyId!, agencies: { some: { agencyId: agency.id } } },
+    where: { id: userId, companyId: ctx.companyId!, agencies: { some: { agencyId: agency.id } }, ...hiddenUser },
     include: { role: { select: { name: true, scope: true } } },
   });
   if (!target || !isAgencyStaffRole(target.role.name, target.role.scope)) {

@@ -37,6 +37,8 @@ export function canResetData(ctx: SessionContext): boolean {
   return (
     !!ctx.companyId &&
     ctx.profile.scope !== "agency" &&
+    // Réservé à l'administrateur principal dès que l'entreprise en a un.
+    ctx.canManageAgencies &&
     ctx.can("administration", "edit") &&
     !!ctx.dbUser &&
     DIRECTOR_ROLE_NAMES.includes(ctx.dbUser.role.name)

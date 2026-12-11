@@ -5,6 +5,7 @@ import { buildSessionProfile, effectivePermissions, effectiveSpecialRights, type
 import { permissionsToMap, can as permCan, hasSpecialRight, specialRightLimit, withinApprovalLimit, withinDiscountLimit } from "@/lib/permissions";
 import type { PermModule, PermissionAction } from "@/lib/profiles";
 import type { Agency } from "@prisma/client";
+import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 const USER_INCLUDE = {
   role: { include: { permissions: true, specialRights: true } },
@@ -96,6 +97,8 @@ export async function getApiContext(req: Request): Promise<ApiAuthResult> {
         dbUser,
         companyId: company.id,
         sessionId: null,
+        isPrincipal: dbUser.role.name === PRINCIPAL_ROLE_NAME,
+        canManageAgencies: dbUser.role.name === PRINCIPAL_ROLE_NAME || (await prisma.user.count({ where: { companyId: company.id, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0,
         mustSetupTwoFactor: !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
         agency,
         agencyIds,

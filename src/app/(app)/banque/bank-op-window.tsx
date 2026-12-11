@@ -72,7 +72,7 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
       <Flash notice={notice} error={error} />
       {props.mode === "receipt" && (
         <p style={{ margin: "0 0 12px", fontSize: 12.5, color: "var(--muted)" }}>
-          Espèces de la caisse : <Link href="/caisses/decaissement?type=versement" style={{ color: "var(--accent-strong)" }}>Versement banque / siège</Link>.
+          Espèces de la caisse : <Link href="/caisses/decaissement?type=versement" style={{ color: "var(--accent-strong)" }}>Versement banque / siège / agence</Link>.
           {" "}Paiement d&apos;un client : <Link href="/ventes/reglements" style={{ color: "var(--accent-strong)" }}>Règlement client</Link>.
         </p>
       )}

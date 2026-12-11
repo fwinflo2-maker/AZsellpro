@@ -3,7 +3,7 @@
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine, Lock, Unlock, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, FileText, Lock, Unlock, Wallet } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -13,7 +13,7 @@ import { EditName } from "@/components/record-editor";
 
 const stamp = (iso: string) => `${dateFr(iso)} ${iso.slice(11, 16)}`;
 
-export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; banks: { id: string; name: string }[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
+export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; banks: { id: string; name: string }[]; agencies: { id: string; name: string }[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const open = props.sessions.filter((s) => s.status === "OPEN");
   const [selectedId, setSelectedId] = useState<string | null>(open[0]?.id ?? props.sessions[0]?.id ?? null);
@@ -21,7 +21,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
   const [opening, setOpening] = useState("");
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
-  const [target, setTarget] = useState(""); // "" = siège, sinon identifiant du compte bancaire
+  const [target, setTarget] = useState(""); // "" = siège, sinon "agency:<id>" ou "bank:<id>"
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -51,7 +51,9 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
     e.preventDefault();
     if (!current) return;
     if (counted === "") return setError("Saisissez le montant compté physiquement.");
-    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined, destination: target ? "bank" : "head_office", bankAccountId: target || undefined }), `Caisse ${current.register} clôturée et remise à zéro : l'envoi est à confirmer (Décaissement → Versement).`, () => { setCounted(""); setNote(""); });
+    const [kind, targetId] = target.split(":");
+    const destination = kind === "agency" || kind === "bank" ? kind : "head_office";
+    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined, destination, bankAccountId: destination === "bank" ? targetId : undefined, targetAgencyId: destination === "agency" ? targetId : undefined }), `Caisse ${current.register} clôturée et remise à zéro : l'envoi est à confirmer (Décaissement → Versement).`, () => { setCounted(""); setNote(""); });
   }
 
   return (
@@ -143,7 +145,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
               <div className="list-row"><div className="grow"><b>Solde théorique</b></div><span className="amount-col num">{amount(current.theoretical)} FCFA</span></div>
               {current.sent !== 0 && (
                 <>
-                  <div className="list-row"><div className="grow"><b>Envoyé au siège / en banque</b></div><span className="amount-col num">−{amount(current.sent)} FCFA</span></div>
+                  <div className="list-row"><div className="grow"><b>Montant envoyé</b></div><span className="amount-col num">−{amount(current.sent)} FCFA</span></div>
                   <div className="list-row"><div className="grow"><b>Reste en caisse</b></div><span className="amount-col num">{amount(current.remaining)} FCFA</span></div>
                 </>
               )}
@@ -162,10 +164,19 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                   <label className="field"><span>Envoyer tout le montant compté à</span>
                     <select style={fieldInput} value={target} onChange={(e) => setTarget(e.target.value)}>
                       <option value="">Siège (caisse centrale)</option>
-                      {props.banks.map((b) => <option key={b.id} value={b.id}>Banque — {b.name}</option>)}
+                      {props.agencies.some((a) => a.id !== current.agencyId) && (
+                        <optgroup label="Autre agence">
+                          {props.agencies.filter((a) => a.id !== current.agencyId).map((a) => <option key={a.id} value={`agency:${a.id}`}>Agence — {a.name}</option>)}
+                        </optgroup>
+                      )}
+                      {props.banks.length > 0 && (
+                        <optgroup label="Banque">
+                          {props.banks.map((b) => <option key={b.id} value={`bank:${b.id}`}>Banque — {b.name}</option>)}
+                        </optgroup>
+                      )}
                     </select>
                   </label>
-                  <small style={{ color: "var(--muted)" }}>La caisse finit à zéro : la comptabilité confirme ensuite la réception.</small>
+                  <small style={{ color: "var(--muted)" }}>La caisse finit à zéro : la réception est ensuite à confirmer.</small>
                   {counted !== "" && (
                     <small style={{ color: Number(counted) === current.theoretical ? "var(--green)" : "var(--red)" }}>
                       Écart : {amount(Number(counted) - current.theoretical)} FCFA
@@ -175,6 +186,12 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                     <button type="submit" className="btn btn-primary btn-sm" disabled={pending}>{pending ? <><Spinner size={13} /> Clôture…</> : <><Lock size={13} /> Clôturer</>}</button>
                   </div>
                 </form>
+              )}
+
+              {current.status === "CLOSED" && (
+                <a className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-end" }} href={`/api/caisses/cloture/${current.id}/pdf`} target="_blank" rel="noreferrer">
+                  <FileText size={13} /> PDF des mouvements de clôture
+                </a>
               )}
 
               {current.status === "CLOSED" && current.variance != null && (

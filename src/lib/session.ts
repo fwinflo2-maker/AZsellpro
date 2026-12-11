@@ -6,6 +6,7 @@ import { permissionsToMap, can as permCan, hasSpecialRight, specialRightLimit, w
 import { buildSessionProfile, effectivePermissions, effectiveSpecialRights, type SessionProfile, type SessionUser } from "@/lib/session-profile";
 import { prisma } from "@/lib/prisma";
 import type { Agency } from "@prisma/client";
+import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 export const AGENCY_COOKIE = "azp_agency";
 
@@ -37,6 +38,10 @@ export interface SessionContext {
   specialRights: ReadonlyMap<string, number | null>;
   /** Le droit spécial est-il accordé ? */
   hasSpecial: (code: string) => boolean;
+  /** Administrateur principal (compte invisible des autres). */
+  isPrincipal: boolean;
+  /** Réservé à l'administrateur principal dès que l'entreprise en a un. */
+  canManageAgencies: boolean;
   /** Plafond numérique du droit spécial (null si absent ou illimité). */
   specialLimit: (code: string) => number | null;
   /** Un montant est-il couvert par le plafond APPROUVER_JUSQU_A ? */
@@ -77,6 +82,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
 
   const profile = buildSessionProfile(dbUser);
   const companyId = company.id;
+  const isPrincipal = dbUser.role.name === PRINCIPAL_ROLE_NAME;
 
   // Agences autorisées : user_agencies si renseigné ; sinon toutes pour les profils COMPANY.
   const linked = dbUser.agencies.map((ua) => ua.agency).filter((a) => a.isActive);
@@ -114,6 +120,8 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     dbUser,
     companyId,
     sessionId: payload.sid ?? null,
+    isPrincipal,
+    canManageAgencies: isPrincipal || (await prisma.user.count({ where: { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0,
     mustSetupTwoFactor: !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
     agency,
     agencyIds,

@@ -98,6 +98,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       sidebar={ctx ? classicSidebar(ctx) : []}
       searchModes={ctx ? classicSearchModes(ctx) : []}
     >
+      {/* Agences réservées à l'administrateur principal : aucun lien n'y mène pour les autres. */}
+      {ctx && !ctx.canManageAgencies && <style>{'a[href="/administration/agences"]{display:none!important}'}</style>}
       {announcement && (
         <p className={`platform-banner ${announcement.level}`} role="status">{announcement.text}</p>
       )}

@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import type { SessionContext } from "@/lib/session";
+import { hiddenUser } from "@/lib/principal-admin";
 
 type Tx = Prisma.TransactionClient;
 
@@ -201,7 +202,7 @@ async function resolveApprovers(
   flowId: string | null,
 ): Promise<{ userIds: string[]; roleUserIds: string[] }> {
   const users = await prisma.user.findMany({
-    where: { companyId, isActive: true },
+    where: { companyId, isActive: true, ...hiddenUser },
     select: {
       id: true,
       roleId: true,
@@ -414,7 +415,8 @@ async function applyPayload(
       const { closeCashSession } = await import("@/lib/cash");
       await closeCashSession({ ...base, agencyIds: request.agencyId ? [request.agencyId] : [] }, {
         sessionId: String(p.sessionId), countedAmount: Number(p.countedAmount), note: p.note ? String(p.note) : undefined,
-        destination: p.destination === "bank" ? "bank" : "head_office", bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
+        destination: p.destination === "bank" || p.destination === "agency" ? p.destination : "head_office", bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
+        targetAgencyId: p.targetAgencyId ? String(p.targetAgencyId) : undefined,
       });
       return;
     }
@@ -540,8 +542,8 @@ export async function createDelegation(
   if (!(endsAt > startsAt)) return { ok: false as const, error: "La fin doit être postérieure au début." };
   if (input.fromUserId === input.toUserId) return { ok: false as const, error: "Le délégant et le délégué doivent être différents." };
   const [from, to] = await Promise.all([
-    prisma.user.findFirst({ where: { id: input.fromUserId, companyId: ctx.companyId!, isActive: true }, select: { id: true, name: true } }),
-    prisma.user.findFirst({ where: { id: input.toUserId, companyId: ctx.companyId!, isActive: true }, select: { id: true, name: true } }),
+    prisma.user.findFirst({ where: { id: input.fromUserId, companyId: ctx.companyId!, isActive: true, ...hiddenUser }, select: { id: true, name: true } }),
+    prisma.user.findFirst({ where: { id: input.toUserId, companyId: ctx.companyId!, isActive: true, ...hiddenUser }, select: { id: true, name: true } }),
   ]);
   if (!from || !to) return { ok: false as const, error: "Utilisateur introuvable ou inactif." };
   const delegation = await prisma.delegation.create({

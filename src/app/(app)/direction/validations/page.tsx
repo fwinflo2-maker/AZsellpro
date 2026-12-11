@@ -6,6 +6,7 @@ import { allRequests, listDelegations, APPROVAL_DOC_TYPE_LABELS, APPROVAL_STATUS
 import { DirectionTabs } from "../direction-tabs";
 import { DirectionValidationsClient } from "./validations-client";
 import { prisma } from "@/lib/prisma";
+import { hiddenUser } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -20,7 +21,7 @@ export default async function DirectionValidationsPage() {
     allRequests(ctx, 300),
     listDelegations(ctx.companyId!),
     prisma.user.findMany({
-      where: { companyId: ctx.companyId!, isActive: true },
+      where: { companyId: ctx.companyId!, isActive: true, ...hiddenUser },
       select: { id: true, name: true, email: true },
       orderBy: { name: "asc" },
     }),

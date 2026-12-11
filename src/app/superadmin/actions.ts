@@ -10,6 +10,8 @@ import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { loginError, normalizeLogin } from "@/lib/login-id";
 import { setPlatformSettings, type PlatformSettings } from "@/lib/platform-settings";
+import { deleteRestorePoints } from "@/lib/restore-points";
+import { createPrincipalAdmin, PRINCIPAL_AUDIT_ENTITY, PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 export interface SuperadminResult {
   ok: boolean;
@@ -274,6 +276,7 @@ export async function deleteCompanyAction(id: string): Promise<SuperadminResult>
       { timeout: 120000 },
     );
 
+    await deleteRestorePoints(id);
     revalidatePath("/superadmin");
     revalidatePath("/superadmin/activite");
     return { ok: true };
@@ -409,7 +412,7 @@ export async function deleteCompanyUserAction(companyId: string, userId: string)
   const { ctx, error } = await requireSuperAdmin();
   if (!ctx) return { ok: false, error };
   try {
-    const user = await prisma.user.findFirst({ where: { id: userId, companyId } });
+    const user = await prisma.user.findFirst({ where: { id: userId, companyId }, include: { role: { select: { name: true } } } });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
     // Traçabilité : un compte ayant produit des documents ou gérant des
     // agences ne peut pas être effacé — désactivation uniquement.
@@ -422,7 +425,7 @@ export async function deleteCompanyUserAction(companyId: string, userId: string)
     }
     await prisma.user.delete({ where: { id: userId } });
     await logAudit({
-      companyId, action: "delete", entity: "user", entityId: userId,
+      companyId, action: "delete", entity: user.role.name === PRINCIPAL_ROLE_NAME ? PRINCIPAL_AUDIT_ENTITY : "user", entityId: userId,
       detail: `Compte utilisateur ${user.email} supprimé par ${ctx.admin.email}`,
     });
     revalidatePath(`/superadmin/entreprises/${companyId}`);
@@ -712,6 +715,26 @@ export async function createCompanyAction(input: { adminName: string; adminLogin
   } catch (e) {
     console.error("[SUPERADMIN creation]", e);
     return { ok: false, error: "Création impossible. Réessayez." };
+  }
+}
+
+/** Ouvre l'administrateur principal (invisible dans l'entreprise) ; mot de passe affiché une seule fois. */
+export async function createPrincipalAdminAction(companyId: string, adminLogin: string): Promise<SuperadminResult & { password?: string; login?: string }> {
+  const { ctx, error } = await requireSuperAdmin();
+  if (!ctx) return { ok: false, error };
+  const login = adminLogin.trim().toLowerCase();
+  if (loginError(login)) return { ok: false, error: loginError(login)! };
+  const password = `Az-${randomBytes(9).toString("base64url")}7`;
+  try {
+    const userId = await createPrincipalAdmin(companyId, login, await bcrypt.hash(password, 10));
+    await logAudit({
+      companyId, userId, action: "create", entity: PRINCIPAL_AUDIT_ENTITY, entityId: userId,
+      detail: `Administrateur principal ouvert par ${ctx.admin.email}`,
+    });
+    revalidatePath(`/superadmin/entreprises/${companyId}`);
+    return { ok: true, password, login };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
 }
 

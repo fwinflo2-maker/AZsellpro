@@ -10,7 +10,7 @@ import { backupNowAction, resetDataAction } from "./actions";
 type Mode = "operations" | "all";
 const CONFIRM: Record<Mode, string> = { operations: "REINITIALISER", all: "SUPPRIMER TOUT" };
 
-interface Backup { id: string; status: string; kind: string; sizeBytes: number; startedAt: string; error: string }
+interface Backup { id: string; label: string; status: string; kind: string; sizeBytes: number; startedAt: string; error: string }
 interface Counts {
   documents: number; purchases: number; payments: number; entries: number; movements: number;
   cashSessions: number; items: number; customers: number; suppliers: number; bankAccounts: number;
@@ -24,6 +24,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [lastBackup, setLastBackup] = useState<string | null>(null);
+  const [label, setLabel] = useState("");
   const [mode, setMode] = useState<Mode | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -38,10 +39,11 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
   function backup() {
     setNotice(null); setError(null);
     startTransition(async () => {
-      const res = await backupNowAction();
+      const res = await backupNowAction(label);
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(res.message ?? "Sauvegarde terminée.");
       setLastBackup(res.backupId ?? null);
+      setLabel("");
       router.refresh();
     });
   }
@@ -97,8 +99,8 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
   const busy = pending || restoring;
 
   return (
-    <Window domain="general" eyebrow="Base de données" title="Données de l'entreprise" icon={Database}
-      subtitle="Sauvegarder les données existantes, réinitialiser les opérations ou tout supprimer pour repartir de zéro.">
+    <Window domain="general" eyebrow={canReset ? "Zone de danger" : "Base de données"} title={canReset ? "Points de restauration et suppression" : "Sauvegarde des données"} icon={Database}
+      subtitle={canReset ? "Créer des points de restauration, revenir à l'un d'eux, réinitialiser les opérations ou tout supprimer." : "Sauvegarder les données de l'entreprise et télécharger une copie."}>
       <Flash notice={notice} error={error} />
       {lastBackup && (
         <p style={{ margin: 0 }}>
@@ -122,12 +124,15 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
       <section className="card">
         <header className="card-head">
           <div>
-            <h2>1. Sauvegarder les données existantes</h2>
+            <h2>1. Points de restauration</h2>
             <p>Copie complète de l&apos;entreprise (fiches, opérations, comptabilité, paramétrage) au format JSON. Téléchargez-la pour la garder sur votre ordinateur.</p>
           </div>
-          <button type="button" className="btn btn-primary btn-sm" onClick={backup} disabled={pending}>
-            {pending && !mode ? <><Spinner size={13} /> Sauvegarde…</> : <><ShieldCheck size={13} /> Sauvegarder maintenant</>}
-          </button>
+          <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <input style={{ ...fieldInput, width: 220 }} value={label} maxLength={160} onChange={(e) => setLabel(e.target.value)} placeholder="Nom du point (facultatif)" aria-label="Nom du point de restauration" />
+            <button type="button" className="btn btn-primary btn-sm" onClick={backup} disabled={pending}>
+              {pending && !mode ? <><Spinner size={13} /> Création…</> : <><ShieldCheck size={13} /> Créer un point de restauration</>}
+            </button>
+          </span>
         </header>
         <div className="table-wrap">
           <table className="tbl tbl-compact">
@@ -135,7 +140,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
             <tbody>
               {backups.map((b) => (
                 <tr key={b.id}>
-                  <td className="cell-muted">{b.startedAt}</td>
+                  <td className="cell-muted">{b.startedAt}{b.label && <div className="cell-strong">{b.label}</div>}</td>
                   <td>{b.kind === "SCHEDULED" ? "Planifiée" : "Manuelle"}</td>
                   <td className="num">{b.sizeBytes ? fmtSize(b.sizeBytes) : "—"}</td>
                   <td>
@@ -168,6 +173,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
         </div>
       </section>
 
+      {canReset && (<>
       <section className="card">
         <header className="card-head">
           <div>
@@ -247,7 +253,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
               <select style={fieldInput} value={restoreFile ? "" : restoreRun} disabled={!!restoreFile} onChange={(e) => setRestoreRun(e.target.value)}>
                 <option value="">— Choisir —</option>
                 {backups.filter((b) => b.status === "SUCCESS").map((b) => (
-                  <option key={b.id} value={b.id}>{b.startedAt} · {fmtSize(b.sizeBytes)}</option>
+                  <option key={b.id} value={b.id}>{b.startedAt} · {b.label || fmtSize(b.sizeBytes)}</option>
                 ))}
               </select>
             </label>
@@ -273,6 +279,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
           </form>
         )}
       </section>
+      </>)}
     </Window>
   );
 }

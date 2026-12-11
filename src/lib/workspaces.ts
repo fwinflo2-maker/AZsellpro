@@ -4,6 +4,7 @@ import type { SessionContext } from "@/lib/session";
 import { scopeAgencyIds } from "@/lib/session";
 import { getSupervision, resolvePeriod } from "@/lib/supervision";
 import { fcfa } from "@/lib/format";
+import { hiddenRole, hiddenUser, visibleAudit } from "@/lib/principal-admin";
 
 /**
  * Espaces de travail par profil (Prompts 2-8) : chaque rôle reçoit ses propres
@@ -40,6 +41,7 @@ const num = (v: unknown) => Number(v ?? 0);
 
 function detectRole(label: string): WorkspaceRole {
   const l = label.toLowerCase().replace(/[’‘]/g, "'");
+  if (l.includes("administrateur principal")) return "dg";
   if (l.includes("admin")) return "admin";
   if (l.includes("coordinateur")) return "dg";
   if (l.includes("directeur d'agence") || l.includes("responsable d'agence")) return "resp";
@@ -106,16 +108,17 @@ function head(role: WorkspaceRole, title: string, subtitle: string, base: Base) 
 
 async function workspaceAdmin(ctx: SessionContext, companyId: string, agencyIds: string[], base: Base): Promise<WorkspaceData> {
   const since24h = new Date(Date.now() - 24 * 3600 * 1000);
+  const audit = await visibleAudit(companyId);
   const [users, agencies, roles, failedLogins, pendingDocs, pendingTransfers, pendingOrders, openSessions, audits, notifications, userRows] = await Promise.all([
-    prisma.user.count({ where: { companyId, isActive: true } }),
+    prisma.user.count({ where: { companyId, isActive: true, ...hiddenUser } }),
     prisma.agency.count({ where: { companyId, isActive: true } }),
-    prisma.role.count({ where: { OR: [{ companyId }, { companyId: null }] } }),
-    prisma.auditLog.count({ where: { companyId, action: "login_failed", createdAt: { gte: since24h } } }),
+    prisma.role.count({ where: { OR: [{ companyId }, { companyId: null }], ...hiddenRole } }),
+    prisma.auditLog.count({ where: { companyId, action: "login_failed", createdAt: { gte: since24h }, ...audit } }),
     prisma.salesDocument.count({ where: { companyId, status: DocStatus.DRAFT, agencyId: { in: agencyIds } } }),
     prisma.stockTransfer.count({ where: { companyId, status: { in: [TransferStatus.REQUESTED, TransferStatus.VALIDATED, TransferStatus.SHIPPED] } } }),
     prisma.purchaseOrder.count({ where: { companyId, status: { in: [PurchaseStatus.DRAFT, PurchaseStatus.ORDERED, PurchaseStatus.PARTIALLY_RECEIVED] }, agencyId: { in: agencyIds } } }),
     prisma.cashSession.count({ where: { status: "OPEN", register: { agencyId: { in: agencyIds } } } }),
-    prisma.auditLog.findMany({ where: { companyId }, orderBy: { createdAt: "desc" }, take: 10 }),
+    prisma.auditLog.findMany({ where: { companyId, ...audit }, orderBy: { createdAt: "desc" }, take: 10 }),
     prisma.notification.count({ where: { companyId, readAt: null } }),
     prisma.user.findMany({ where: { companyId }, select: { id: true, name: true } }),
   ]);

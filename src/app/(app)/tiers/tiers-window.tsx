@@ -400,7 +400,7 @@ function SoldeBand({ kind, id, debit, credit }: { kind: "customer" | "supplier";
         {meaning && <small style={{ color: "var(--faint)", fontSize: 10.5 }}>{meaning}</small>}
       </div>
       <div style={{ flexBasis: "100%", fontSize: 11.5, display: "flex", gap: 14 }}>
-        <Link href={`/releve-tiers?type=${kind === "customer" ? "clients" : "fournisseurs"}&id=${id}`}>Relevé de compte →</Link>
+        <Link href={`/releves?type=${kind === "customer" ? "clients" : "fournisseurs"}&id=${id}`}>Relevé de compte →</Link>
         <Link href={`/creances-dettes?type=${kind === "customer" ? "clients" : "fournisseurs"}`}>Balance {kind === "customer" ? "clients" : "fournisseurs"} →</Link>
       </div>
     </div>

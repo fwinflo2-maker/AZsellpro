@@ -6,6 +6,7 @@ import { getAvatars } from "@/lib/user-avatar";
 import { ensureJobProfiles } from "@/lib/job-profiles";
 import { UtilisateursTabs } from "./utilisateurs-tabs";
 import { AdminTabs } from "../admin-tabs";
+import { hiddenRole, hiddenUser, visibleAudit } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -35,12 +36,13 @@ export default async function UtilisateursPage() {
   const agencyFilter = agencyScope ? { id: { in: ctx.agencyIds } } : {};
   const logScope = agencyScope ? { agencyId: { in: ctx.agencyIds } } : {};
   const roleFilter = agencyScope ? { scope: "AGENCY" as const } : {};
+  const audit = await visibleAudit(companyId);
 
   // Les profils métiers (comptable, caissier, commercial…) sont toujours proposés.
   await ensureJobProfiles(companyId);
   const [users, roles, agencies, activeUsers, disabledUsers, loginsToday, sensitiveLogs, auditLogs, allUsers, allAgencies] = await Promise.all([
     prisma.user.findMany({
-      where: { companyId, ...userScope },
+      where: { companyId, ...userScope, ...hiddenUser },
       include: {
         role: { select: { id: true, name: true, scope: true } },
         agencies: {
@@ -55,7 +57,7 @@ export default async function UtilisateursPage() {
       orderBy: { name: "asc" },
     }),
     prisma.role.findMany({
-      where: { OR: [{ companyId }, { companyId: null }], ...roleFilter },
+      where: { OR: [{ companyId }, { companyId: null }], ...roleFilter, ...hiddenRole },
       include: {
         permissions: true,
         specialRights: true,
@@ -68,20 +70,20 @@ export default async function UtilisateursPage() {
       orderBy: { code: "asc" },
       include: { _count: { select: { userAgencies: true, cashRegisters: true, documents: true } } },
     }),
-    prisma.user.count({ where: { companyId, isActive: true, ...userScope } }),
-    prisma.user.count({ where: { companyId, isActive: false, ...userScope } }),
-    prisma.auditLog.count({ where: { companyId, action: "login", createdAt: { gte: today }, ...logScope } }),
+    prisma.user.count({ where: { companyId, isActive: true, ...userScope, ...hiddenUser } }),
+    prisma.user.count({ where: { companyId, isActive: false, ...userScope, ...hiddenUser } }),
+    prisma.auditLog.count({ where: { companyId, action: "login", createdAt: { gte: today }, ...logScope, ...audit } }),
     prisma.auditLog.findMany({
-      where: { companyId, action: { in: SENSITIVE_ACTIONS }, ...logScope },
+      where: { companyId, action: { in: SENSITIVE_ACTIONS }, ...logScope, ...audit },
       orderBy: { createdAt: "desc" },
       take: 12,
     }),
     prisma.auditLog.findMany({
-      where: { companyId, ...logScope },
+      where: { companyId, ...logScope, ...audit },
       orderBy: { createdAt: "desc" },
       take: 300,
     }),
-    prisma.user.findMany({ where: { companyId, ...userScope }, select: { id: true, name: true, email: true } }),
+    prisma.user.findMany({ where: { companyId, ...userScope, ...hiddenUser }, select: { id: true, name: true, email: true } }),
     prisma.agency.findMany({ where: { companyId, ...agencyFilter }, select: { id: true, code: true, name: true } }),
   ]);
 

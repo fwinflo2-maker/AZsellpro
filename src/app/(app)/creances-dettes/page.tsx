@@ -107,7 +107,7 @@ export default async function CreancesDettesPage({ searchParams }: { searchParam
                   </td>
                   <td className="cell-muted"><Link href={`${isC ? "/clients" : "/fournisseurs"}?id=${r.id}`} title="Ouvrir la fiche">{r.code}</Link></td>
                   <td className="cell-strong">
-                    <Link href={`/releve-tiers?type=${isC ? "clients" : "fournisseurs"}&id=${r.id}&au=${auIso}`} title="Relevé de compte">{r.name}</Link>
+                    <Link href={`/releves?type=${isC ? "clients" : "fournisseurs"}&id=${r.id}&au=${auIso}`} title="Relevé de compte">{r.name}</Link>
                     {!r.isActive && <span className="pill" style={{ marginLeft: 6 }}><i />Inactif</span>}
                     {r.abnormal && <span className="pill amber" style={{ marginLeft: 6 }} title={isC ? "Avance reçue — présentée en 419 au bilan" : "Avance versée — présentée en 409 au bilan"}><i />{isC ? "Créditeur" : "Débiteur"}</span>}
                   </td>

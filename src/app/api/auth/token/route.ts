@@ -7,6 +7,7 @@ import { handleCorsPreflight, jsonWithCors } from "@/lib/cors";
 import { ACCESS_TTL_SECONDS } from "@/lib/jwt";
 import { registerOrLoginDevice } from "@/lib/sync-server";
 import { buildSessionProfile } from "@/lib/session-profile";
+import { hiddenUser } from "@/lib/principal-admin";
 
 const USER_INCLUDE = {
   role: { include: { permissions: true, specialRights: true } },
@@ -97,7 +98,9 @@ export async function POST(request: Request) {
     }
     if (!ok) {
       checkRateLimit(limitKey, 8, 10 * 60_000);
-      await notifySecurity(company.id, "failed_logins", "Échec 2FA sur poste Desktop", `${user.email} depuis ${ip ?? "IP inconnue"}`);
+      if ((await prisma.user.count({ where: { id: user.id, ...hiddenUser } })) > 0) {
+        await notifySecurity(company.id, "failed_logins", "Échec 2FA sur poste Desktop", `${user.email} depuis ${ip ?? "IP inconnue"}`);
+      }
       return jsonWithCors(request, { error: "Code 2FA invalide." }, { status: 401 });
     }
   }

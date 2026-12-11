@@ -297,7 +297,7 @@ async function tiersBalanceAnswer(ctx: SessionContext, n: string): Promise<strin
     const nature = Math.abs(bal) < 0.005 ? "compte soldé"
       : isC ? (bal > 0 ? `**débiteur** de ${amount(bal)} F — le client nous doit` : `**créditeur** de ${amount(-bal)} F — avance reçue (présentée en 419)`)
         : (bal < 0 ? `**créditeur** de ${amount(-bal)} F — nous devons au fournisseur` : `**débiteur** de ${amount(bal)} F — avance versée (présentée en 409)`);
-    lines.push(`**${h.name}** (${isC ? "client" : "fournisseur"} ${h.code}) : débit ${amount(t.debit)} F · crédit ${amount(t.credit)} F · solde ${nature}.\n[Relevé de compte](/releve-tiers?type=${isC ? "clients" : "fournisseurs"}&id=${h.id})`);
+    lines.push(`**${h.name}** (${isC ? "client" : "fournisseur"} ${h.code}) : débit ${amount(t.debit)} F · crédit ${amount(t.credit)} F · solde ${nature}.\n[Relevé de compte](/releves?type=${isC ? "clients" : "fournisseurs"}&id=${h.id})`);
   }
   return `${lines.join("\n\n")}\n\nVue d'ensemble : [Créances / Dettes](/creances-dettes).`;
 }

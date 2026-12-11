@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { verifyAuditChain } from "@/lib/security";
 import { JournalClient } from "./journal-client";
 import { AdminTabs } from "../admin-tabs";
+import { hiddenUser, visibleAudit } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -22,11 +23,11 @@ export default async function JournalPage() {
 
   const [logs, users, agencies, chain] = await Promise.all([
     prisma.auditLog.findMany({
-      where: { companyId, ...logScope },
+      where: { companyId, ...logScope, ...(await visibleAudit(companyId)) },
       orderBy: { createdAt: "desc" },
       take: 500,
     }),
-    prisma.user.findMany({ where: { companyId, ...userScope }, select: { id: true, email: true, name: true } }),
+    prisma.user.findMany({ where: { companyId, ...userScope, ...hiddenUser }, select: { id: true, email: true, name: true } }),
     prisma.agency.findMany({ where: { companyId, ...agencyScopeFilter }, select: { id: true, code: true, name: true } }),
     verifyAuditChain(companyId),
   ]);

@@ -7,14 +7,14 @@ import { canResetData, resetCompanyData, type ResetMode } from "@/lib/data-reset
 
 type Result = { ok: boolean; error?: string; message?: string; backupId?: string };
 
-export async function backupNowAction(): Promise<Result> {
+export async function backupNowAction(label?: string): Promise<Result> {
   const ctx = await getSessionContext();
   if (!ctx?.companyId) return { ok: false, error: "Session expirée, reconnectez-vous." };
   if (ctx.profile.scope === "agency" || !ctx.can("administration", "edit")) return { ok: false, error: "Accès refusé." };
-  const res = await runBackup({ companyId: ctx.companyId, dbUser: ctx.dbUser }, "MANUAL");
+  const res = await runBackup({ companyId: ctx.companyId, dbUser: ctx.dbUser }, "MANUAL", typeof label === "string" ? label : undefined);
   revalidatePath("/administration/donnees");
   if (!res.ok) return { ok: false, error: res.error };
-  return { ok: true, message: "Sauvegarde terminée. Téléchargez-la pour la conserver hors du serveur.", backupId: res.run.id };
+  return { ok: true, message: "Point de restauration créé. Téléchargez-le pour en garder une copie chez vous.", backupId: res.run.id };
 }
 
 export async function resetDataAction(input: { mode: ResetMode; password: string; confirm: string }): Promise<Result> {

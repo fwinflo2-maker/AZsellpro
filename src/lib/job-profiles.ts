@@ -7,6 +7,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { PermissionAction, PermModule, SpecialRightCode } from "@/lib/profiles";
+import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 
 type Perms = Partial<Record<PermModule, PermissionAction[]>>;
 
@@ -139,7 +140,7 @@ async function removeLegacyRoles(companyId: string): Promise<void> {
 }
 
 /** Profils de direction générale : un seul compte par entreprise (l'administrateur). */
-export const DIRECTOR_ROLE_NAMES = ["Directeur général", "Coordinateur d’entreprise", "Coordinateur d'entreprise"];
+export const DIRECTOR_ROLE_NAMES = ["Directeur général", "Coordinateur d’entreprise", "Coordinateur d'entreprise", PRINCIPAL_ROLE_NAME];
 
 /**
  * Entreprises déjà ouvertes : la 2FA devient facultative pour l'administrateur.

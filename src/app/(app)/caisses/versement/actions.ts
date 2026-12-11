@@ -9,7 +9,7 @@ export interface TransferResult { ok: boolean; error?: string; reference?: strin
 
 async function run(
   allowed: (ctx: SessionContext) => boolean,
-  work: (scope: TransferScope) => Promise<{ reference: string }>,
+  work: (scope: TransferScope, ctx: SessionContext) => Promise<{ reference: string }>,
 ): Promise<TransferResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -18,7 +18,7 @@ async function run(
     const { reference } = await work({
       companyId: ctx.companyId!, agencyIds: scopeAgencyIds(ctx),
       userId: ctx.dbUser?.id ?? null, userName: ctx.dbUser?.name ?? "—",
-    });
+    }, ctx);
     revalidatePath("/caisses", "layout");
     revalidatePath("/banque", "layout");
     return { ok: true, reference };
@@ -27,12 +27,13 @@ async function run(
   }
 }
 
-export async function declareTransferAction(input: { sessionId: string; destination: "bank" | "head_office"; bankAccountId?: string; amount: number; slip?: string }) {
+export async function declareTransferAction(input: { sessionId: string; destination: "bank" | "head_office" | "agency"; bankAccountId?: string; targetAgencyId?: string; amount: number; slip?: string }) {
   return run((ctx) => ctx.can("cash", "create"), (s) => declareCashTransfer(s, input));
 }
 
 export async function verifyTransferAction(input: { id: string; receivingSessionId?: string }) {
-  return run(canVerifyTransfers, (s) => verifyCashTransfer(s, input));
+  // La caissière peut aussi recevoir un envoi fait à son agence (contrôlé dans verifyCashTransfer).
+  return run((ctx) => canVerifyTransfers(ctx) || ctx.can("cash", "create"), (s, ctx) => verifyCashTransfer({ ...s, cashierOnly: !canVerifyTransfers(ctx) }, input));
 }
 
 export async function cancelTransferAction(id: string) {

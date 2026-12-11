@@ -7,6 +7,7 @@ import { getAvatars } from "@/lib/user-avatar";
 import { ensureJobProfiles, isAgencyStaffRole } from "@/lib/job-profiles";
 import { DirectionTabs } from "../direction-tabs";
 import { AgencyTeamClient } from "./team-client";
+import { hiddenUser, visibleAudit } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -21,12 +22,12 @@ export default async function AgencyTeamPage() {
   await ensureJobProfiles(ctx.companyId);
   const [users, logs, roles] = await Promise.all([
     prisma.user.findMany({
-      where: { companyId: ctx.companyId, agencies: { some: { agencyId: agency.id } } },
+      where: { companyId: ctx.companyId, agencies: { some: { agencyId: agency.id } }, ...hiddenUser },
       include: { role: { select: { name: true, scope: true } } },
       orderBy: { name: "asc" },
     }),
     prisma.auditLog.findMany({
-      where: { companyId: ctx.companyId, agencyId: agency.id },
+      where: { companyId: ctx.companyId, agencyId: agency.id, ...(await visibleAudit(ctx.companyId)) },
       orderBy: { createdAt: "desc" },
       take: 40,
     }),

@@ -13,6 +13,7 @@ import {
   getPasswordPolicy, validatePassword, isPasswordReused, recordPasswordHistory,
   notifySecurity, revokeAllUserSessions,
 } from "@/lib/security";
+import { hiddenRole, hiddenUser, isReservedRoleName } from "@/lib/principal-admin";
 
 export interface AdminResult {
   ok: boolean;
@@ -66,7 +67,7 @@ const ADMIN_ACTION: PermissionAction = "delete";
  */
 async function adminCapableUserIds(companyId: string): Promise<Set<string>> {
   const users = await prisma.user.findMany({
-    where: { companyId, isActive: true },
+    where: { companyId, isActive: true, ...hiddenUser },
     include: {
       role: { include: { permissions: true } },
       agencies: { include: { role: { include: { permissions: true } } } },
@@ -149,6 +150,7 @@ export async function saveAgencyAction(input: {
   const guard = await requireAdmin(input.id ? "edit" : "create");
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
+  if (!ctx.canManageAgencies) return { ok: false, error: "Vous n'avez pas accès à la gestion des agences." };
   const companyId = ctx.companyId!;
   const agencyScope = ctx.profile.scope === "agency";
   const name = input.name.trim();
@@ -169,7 +171,7 @@ export async function saveAgencyAction(input: {
       }
     }
     if (input.managerId) {
-      const mgr = await prisma.user.findFirst({ where: { id: input.managerId, companyId, isActive: true } });
+      const mgr = await prisma.user.findFirst({ where: { id: input.managerId, companyId, isActive: true, ...hiddenUser } });
       if (!mgr) return { ok: false, error: "Responsable introuvable ou inactif." };
       if (agencyScope && !(await userInAgencyScope(ctx, mgr.id))) {
         return { ok: false, error: "Le responsable doit appartenir à votre périmètre d'agences." };
@@ -186,7 +188,7 @@ export async function saveAgencyAction(input: {
     };
     let teamIds: string[] = [];
     if (input.userIds?.length) {
-      const team = await prisma.user.findMany({ where: { id: { in: input.userIds }, companyId, isActive: true, role: { scope: "AGENCY" } }, select: { id: true } });
+      const team = await prisma.user.findMany({ where: { id: { in: input.userIds }, companyId, isActive: true, role: { scope: "AGENCY" }, ...hiddenUser }, select: { id: true } });
       teamIds = team.map((u) => u.id);
       if (agencyScope) {
         for (const uid of teamIds) {
@@ -227,6 +229,7 @@ export async function toggleAgencyAction(id: string, activate: boolean): Promise
   if ("error" in guard) return { ok: false, error: guard.error };
   const { ctx } = guard;
   try {
+    if (!ctx.canManageAgencies) return { ok: false, error: "Vous n'avez pas accès à la gestion des agences." };
     const agency = await prisma.agency.findFirst({ where: { id, companyId: ctx.companyId! } });
     if (!agency) return { ok: false, error: "Agence introuvable." };
     if (ctx.profile.scope === "agency" && !ctx.agencyIds.includes(agency.id)) {
@@ -279,7 +282,7 @@ export async function saveUserAction(input: {
   const email = input.email.trim().toLowerCase();
 
   try {
-    const role = await prisma.role.findFirst({ where: { id: input.roleId, OR: [{ companyId }, { companyId: null }] } });
+    const role = await prisma.role.findFirst({ where: { id: input.roleId, OR: [{ companyId }, { companyId: null }], ...hiddenRole } });
     if (!role) return { ok: false, error: "Profil introuvable." };
 
     if (role.scope === "AGENCY" && !input.agencyIds.length) {
@@ -290,7 +293,7 @@ export async function saveUserAction(input: {
     const { DIRECTOR_ROLE_NAMES } = await import("@/lib/job-profiles");
     if (role.companyId && DIRECTOR_ROLE_NAMES.includes(role.name)) {
       const other = await prisma.user.findFirst({
-        where: { companyId, id: input.id ? { not: input.id } : undefined, role: { name: { in: DIRECTOR_ROLE_NAMES } } },
+        where: { companyId, id: input.id ? { not: input.id } : undefined, role: { name: { in: DIRECTOR_ROLE_NAMES } }, ...hiddenUser },
         select: { name: true },
       });
       if (other) return { ok: false, error: `Il ne peut y avoir qu'un seul directeur général : ce profil est déjà attribué à ${other.name}.` };
@@ -321,7 +324,7 @@ export async function saveUserAction(input: {
     const agencyRoles = input.agencyRoles ?? {};
     const specificRoleIds = [...new Set(Object.values(agencyRoles).filter(Boolean))];
     const specificRoles = specificRoleIds.length
-      ? await prisma.role.findMany({ where: { id: { in: specificRoleIds }, OR: [{ companyId }, { companyId: null }] }, select: { id: true } })
+      ? await prisma.role.findMany({ where: { id: { in: specificRoleIds }, OR: [{ companyId }, { companyId: null }], ...hiddenRole }, select: { id: true } })
       : [];
     const validRoleIds = new Set([role.id, ...specificRoles.map((r) => r.id)]);
     for (const rid of Object.values(agencyRoles)) {
@@ -376,7 +379,7 @@ export async function saveUserAction(input: {
 
     if (input.id) {
       const user = await prisma.user.findFirst({
-        where: { id: input.id, companyId },
+        where: { id: input.id, companyId, ...hiddenUser },
         include: { overrides: true, specialRightOverrides: true, role: { select: { scope: true } } },
       });
       if (!user) return { ok: false, error: "Utilisateur introuvable." };
@@ -504,7 +507,7 @@ export async function toggleUserAction(id: string, activate: boolean): Promise<A
   const { ctx } = guard;
   try {
     const user = await prisma.user.findFirst({
-      where: { id, companyId: ctx.companyId! },
+      where: { id, companyId: ctx.companyId!, ...hiddenUser },
       include: { role: { select: { scope: true } } },
     });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
@@ -538,7 +541,7 @@ export async function deleteUserAction(id: string): Promise<AdminResult> {
   const companyId = ctx.companyId!;
   try {
     const user = await prisma.user.findFirst({
-      where: { id, companyId },
+      where: { id, companyId, ...hiddenUser },
       include: { role: { select: { scope: true } } },
     });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
@@ -580,7 +583,7 @@ export async function resetPasswordAction(id: string, password: string): Promise
   const { ctx } = guard;
   try {
     const user = await prisma.user.findFirst({
-      where: { id, companyId: ctx.companyId! },
+      where: { id, companyId: ctx.companyId!, ...hiddenUser },
       include: { role: { select: { scope: true } } },
     });
     if (!user) return { ok: false, error: "Utilisateur introuvable." };
@@ -624,7 +627,7 @@ export async function saveRolePermissionsAction(roleId: string, grants: { module
   const clean = grants.filter((g) => validModules.has(g.module) && validActions.has(g.action));
 
   try {
-    const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }] } });
+    const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }], ...hiddenRole } });
     if (!role) return { ok: false, error: "Profil introuvable." };
     if (role.isSystem) {
       return { ok: false, error: `Le profil système « ${role.name} » n'est pas modifiable — dupliquez-le pour créer une variante.` };
@@ -675,7 +678,7 @@ export async function toggleRoleGrantsAction(
   if (!clean.length) return { ok: true };
 
   try {
-    const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }] } });
+    const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }], ...hiddenRole } });
     if (!role) return { ok: false, error: "Profil introuvable." };
     if (role.isSystem) {
       return { ok: false, error: `Le profil système « ${role.name} » n'est pas modifiable — dupliquez-le pour créer une variante.` };
@@ -735,11 +738,12 @@ export async function saveRoleAction(input: {
   const companyId = ctx.companyId!;
   const name = input.name.trim();
   if (!name) return { ok: false, error: "Le nom du profil est obligatoire." };
+  if (isReservedRoleName(name)) return { ok: false, error: "Ce nom de profil est réservé." };
   if (input.scope !== "COMPANY" && input.scope !== "AGENCY") return { ok: false, error: "Périmètre invalide." };
 
   try {
     if (input.id) {
-      const role = await prisma.role.findFirst({ where: { id: input.id, OR: [{ companyId }, { companyId: null }] } });
+      const role = await prisma.role.findFirst({ where: { id: input.id, OR: [{ companyId }, { companyId: null }], ...hiddenRole } });
       if (!role) return { ok: false, error: "Profil introuvable." };
       if (role.isSystem) {
         return { ok: false, error: `Le profil système « ${role.name} » n'est pas modifiable — dupliquez-le pour créer une variante.` };
@@ -775,11 +779,12 @@ export async function duplicateRoleAction(roleId: string, name?: string): Promis
 
   try {
     const source = await prisma.role.findFirst({
-      where: { id: roleId, OR: [{ companyId }, { companyId: null }] },
+      where: { id: roleId, OR: [{ companyId }, { companyId: null }], ...hiddenRole },
       include: { permissions: true, specialRights: true },
     });
     if (!source) return { ok: false, error: "Profil introuvable." };
     const newName = (name?.trim() || `${source.name} (copie)`).slice(0, 120);
+    if (isReservedRoleName(newName)) return { ok: false, error: "Ce nom de profil est réservé." };
     const copy = await prisma.role.create({
       data: {
         companyId,
@@ -816,7 +821,7 @@ export async function deleteRoleAction(roleId: string): Promise<AdminResult> {
 
   try {
     const role = await prisma.role.findFirst({
-      where: { id: roleId, OR: [{ companyId }, { companyId: null }] },
+      where: { id: roleId, OR: [{ companyId }, { companyId: null }], ...hiddenRole },
       include: { _count: { select: { users: true, agencyAssignments: true } } },
     });
     if (!role) return { ok: false, error: "Profil introuvable." };
@@ -868,7 +873,7 @@ export async function saveRoleSpecialRightsAction(
 
   try {
     const role = await prisma.role.findFirst({
-      where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }] },
+      where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }], ...hiddenRole },
       include: { specialRights: true },
     });
     if (!role) return { ok: false, error: "Profil introuvable." };

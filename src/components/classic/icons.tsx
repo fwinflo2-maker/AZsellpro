@@ -3,7 +3,7 @@
 // Règle : une fonction = un pictogramme. Aucune icône Lucide n'est utilisée
 // deux fois dans cette table (contrôlé au chargement en développement).
 
-import {
+import { TriangleAlert,
   Activity, ArrowDownToLine, ArrowLeftRight, ArrowRightLeft, ArrowUpFromLine, BadgeDollarSign, Bell,
   BookOpen, BookText, Boxes, Building, Building2, CalendarClock, ChartPie, CheckCircle2, CircleUserRound,
   ClipboardCheck, ClipboardList, Coins, CreditCard, Crown, Database, Factory, FileBarChart, FileSignature,
@@ -80,6 +80,7 @@ export const CLASSIC_ICONS: Record<ClassicIcon, { Icon: LucideIcon; color: strin
   admin: { Icon: Settings2, color: "#475569" },
   agencies: { Icon: MapPinned, color: "#2563eb" },
   users: { Icon: Users, color: "#2563eb" },
+  danger: { Icon: TriangleAlert, color: "#dc2626" },
   security: { Icon: ShieldCheck, color: "#0f766e" },
   circuits: { Icon: Workflow, color: "#7c3aed" },
   settings: { Icon: SlidersHorizontal, color: "#475569" },

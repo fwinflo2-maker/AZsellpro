@@ -7,6 +7,7 @@ import { logAudit } from "@/lib/audit";
 import { ensureAccount } from "@/lib/cash";
 import { expenseAccount, receiptAccount } from "@/lib/expense-accounts";
 import { cashCode, openSession } from "@/lib/cash-transfers";
+import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
 
 /**
  * Workflow bancaire (PROMPT 9 §6) : comptes, entrées diverses, retraits, virements
@@ -244,6 +245,7 @@ export async function bankOperation(
   if (input.type === "withdrawal" && !input.sessionId) throw new Error("Choisissez la caisse ouverte qui reçoit les espèces.");
 
   return prisma.$transaction(async (tx) => {
+    if (receipt?.code === CAPITAL_ACCOUNT) await assertCapitalContribution(tx, scope.companyId, amount);
     const account = await tx.bankAccount.findFirst({
       where: { id: input.accountId, companyId: scope.companyId, isActive: true },
     });

@@ -3,6 +3,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { getAvatars } from "@/lib/user-avatar";
+import { hiddenUser } from "@/lib/principal-admin";
 
 export type MemberStatus = "INVITED" | "ACCEPTED" | "DECLINED" | "LEFT";
 
@@ -32,7 +33,7 @@ const MAX_BODY = 4000;
 
 export async function companyPeople(companyId: string, exceptId?: string): Promise<ChatPerson[]> {
   const users = await prisma.user.findMany({
-    where: { companyId, isActive: true, ...(exceptId ? { id: { not: exceptId } } : {}) },
+    where: { companyId, isActive: true, ...(exceptId ? { id: { not: exceptId } } : {}), ...hiddenUser },
     select: { id: true, name: true, role: { select: { name: true } } },
     orderBy: { name: "asc" },
   });
@@ -123,7 +124,7 @@ export async function getRoom(companyId: string, userId: string, roomId: string)
 }
 
 async function assertColleagues(companyId: string, ids: string[]) {
-  const n = await prisma.user.count({ where: { companyId, isActive: true, id: { in: ids } } });
+  const n = await prisma.user.count({ where: { companyId, isActive: true, id: { in: ids }, ...hiddenUser } });
   if (n !== new Set(ids).size) throw new Error("Membre introuvable dans l'entreprise.");
 }
 

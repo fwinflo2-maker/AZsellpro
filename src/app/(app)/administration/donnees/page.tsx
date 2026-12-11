@@ -4,6 +4,7 @@ import { getSessionContext } from "@/lib/session";
 import { listBackups } from "@/lib/backups";
 import { canResetData, dataCounts } from "@/lib/data-reset";
 import { DonneesClient } from "./donnees-client";
+import { restorePointLabels } from "@/lib/restore-points";
 
 export const instant = false;
 
@@ -13,13 +14,14 @@ export default async function DonneesPage() {
   const ctx = await getSessionContext();
   if (!ctx?.companyId) redirect("/connexion");
   if (ctx.profile.scope === "agency" || !ctx.can("administration", "edit")) redirect("/espace");
-  const [backups, counts] = await Promise.all([listBackups(ctx.companyId, 20), dataCounts(ctx.companyId)]);
+  const [backups, counts, labels] = await Promise.all([listBackups(ctx.companyId, 20), dataCounts(ctx.companyId), restorePointLabels(ctx.companyId)]);
   return (
     <DonneesClient
       canReset={canResetData(ctx)}
       counts={counts}
       backups={backups.map((b) => ({
         id: b.id,
+        label: labels.get(b.id) ?? "",
         status: b.status,
         kind: b.kind,
         sizeBytes: b.sizeBytes ?? 0,

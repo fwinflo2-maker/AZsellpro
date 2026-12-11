@@ -16,6 +16,7 @@ const DIRECTION_ROLES = new Set([
   "Directeur d’agence",
   "Responsable d'agence",
   "Directeur général",
+  "Administrateur principal",
   "Assistant de direction",
   "Auditeur",
   "Contrôleur de gestion",

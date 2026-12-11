@@ -47,13 +47,14 @@ export const EXPENSE_ACCOUNTS: ExpenseAccount[] = [
 /** Opérations qui ont leur propre fenêtre : elles ne sont pas des charges. */
 const ELSEWHERE: { keywords: string[]; message: string }[] = [
   { keywords: ["retour client", "retour marchandise", "retour de marchandise", "remboursement client", "remboursement retour", "retour comptoir"], message: "Un retour client se saisit dans Ventes → Retours (avoirs) ; son remboursement apparaît ensuite en haut du Décaissement." },
-  { keywords: ["versement banque", "versement en banque", "depot banque", "depot en banque", "versement a la banque"], message: "Un dépôt en banque n'est pas une dépense : saisissez-le dans le bouton « Versement banque / siège » du Décaissement." },
+  { keywords: ["versement banque", "versement en banque", "depot banque", "depot en banque", "versement a la banque"], message: "Un dépôt en banque n'est pas une dépense : saisissez-le dans le bouton « Versement banque / siège / agence » du Décaissement." },
   { keywords: ["paiement fournisseur", "reglement fournisseur", "regler fournisseur", "paiement facture fournisseur"], message: "Un règlement fournisseur se saisit dans Achats → Règlements." },
   { keywords: ["achat de marchandise", "achat de marchandises", "achat marchandise", "achat marchandises"], message: "Un achat de marchandises se saisit dans Achats (facture fournisseur) pour mettre à jour le stock." },
 ];
 
 /** Entrées d'espèces hors ventes et règlements clients (compte à créditer). */
 export const RECEIPT_ACCOUNTS: ExpenseAccount[] = [
+  { code: "101", label: "Capital social (apport)", keywords: ["capital", "capital social", "apport en capital", "apport au capital"] },
   { code: "462", label: "Apport d'associé (compte courant)", keywords: ["apport", "apport associe", "apport du patron", "apport du gerant", "compte courant"] },
   { code: "162", label: "Emprunt reçu", keywords: ["emprunt", "pret", "credit bancaire"] },
   { code: "421", label: "Remboursement d'avance par le personnel", keywords: ["remboursement avance", "remboursement d avance", "remboursement salaire", "retour avance"] },

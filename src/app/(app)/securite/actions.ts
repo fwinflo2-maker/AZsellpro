@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { generateTotpSecret, otpauthUrl, verifyTotp, generateBackupCodes, hashBackupCode } from "@/lib/totp";
 import { revokeUserSession, revokeAllUserSessions } from "@/lib/security";
+import { hiddenUser } from "@/lib/principal-admin";
 
 interface SecResult { ok: boolean; error?: string; data?: Record<string, unknown> }
 
@@ -138,7 +139,7 @@ export async function revokeOtherSessionsAction(): Promise<SecResult> {
 export async function adminRevokeUserSessionsAction(userId: string): Promise<SecResult> {
   const { ctx, error } = await requireUser();
   if (!ctx || !ctx.can("administration", "edit")) return { ok: false, error: error ?? "Droit insuffisant." };
-  const target = await prisma.user.findFirst({ where: { id: userId, companyId: ctx.companyId! } });
+  const target = await prisma.user.findFirst({ where: { id: userId, companyId: ctx.companyId!, ...hiddenUser } });
   if (!target) return { ok: false, error: "Utilisateur introuvable." };
   await revokeAllUserSessions(userId);
   await logAudit({

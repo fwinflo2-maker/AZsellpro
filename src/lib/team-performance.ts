@@ -8,6 +8,7 @@ import { DocStatus, DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { resolvePeriod } from "@/lib/supervision";
 import { getAvatars } from "@/lib/user-avatar";
+import { hiddenUser } from "@/lib/principal-admin";
 
 export interface TeamMemberPerf {
   id: string;
@@ -75,6 +76,7 @@ export async function teamPerformance(companyId: string, agencyIds: string[], pe
   const users = await prisma.user.findMany({
     where: {
       companyId,
+      ...hiddenUser,
       OR: [
         { agencies: { some: { agencyId: { in: scopeIds } } } },
         ...(agencyFilter ? [] : [{ agencies: { none: {} } }]),

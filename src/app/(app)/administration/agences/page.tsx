@@ -4,6 +4,7 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { AgencesClient } from "./agences-client";
 import { AdminTabs } from "../admin-tabs";
+import { hiddenUser } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -14,6 +15,7 @@ export default async function AgencesPage() {
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
   if (!ctx.can("administration", "view")) redirect("/dashboard");
+  if (!ctx.canManageAgencies) redirect("/administration");
 
   const agencyScope = ctx.profile.scope === "agency";
   const agencyFilter = agencyScope ? { id: { in: ctx.agencyIds } } : {};
@@ -30,7 +32,7 @@ export default async function AgencesPage() {
       },
     }),
     prisma.user.findMany({
-      where: { companyId: ctx.companyId!, isActive: true, ...userAgencyFilter },
+      where: { companyId: ctx.companyId!, isActive: true, ...userAgencyFilter, ...hiddenUser },
       select: { id: true, name: true, role: { select: { scope: true } } },
       orderBy: { name: "asc" },
     }),

@@ -8,6 +8,8 @@ import { AgencyManager } from "./agency-manager-client";
 import { UserManager } from "./user-manager-client";
 import { DeleteCompanyButton } from "./delete-company-button";
 import { ResetAdminPasswordButton } from "./reset-admin-button";
+import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
+import { PrincipalAdminCard } from "./principal-admin-card";
 
 export const instant = false;
 
@@ -49,6 +51,11 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
     where: { companyId: company.id },
     orderBy: { createdAt: "asc" },
     select: { name: true, email: true },
+  });
+
+  const principal = await prisma.user.findFirst({
+    where: { companyId: company.id, role: { name: PRINCIPAL_ROLE_NAME } },
+    select: { email: true },
   });
 
   const roles = await prisma.role.findMany({
@@ -107,6 +114,7 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
       </div>
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+        <PrincipalAdminCard companyId={company.id} login={principal?.email ?? null} />
         <div className="card" style={{ padding: "16px 18px" }}>
           <div style={{ fontSize: 11.5, color: "var(--muted)", fontWeight: 600 }}>Contact</div>
           <div style={{ marginTop: 8, fontSize: 13, color: "var(--ink-2)", lineHeight: 1.7 }}>

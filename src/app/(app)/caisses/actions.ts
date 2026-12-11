@@ -72,7 +72,7 @@ export async function refundReturnAction(input: { creditNoteId: string; sessionI
   }
 }
 
-export async function closeSessionAction(input: { sessionId: string; countedAmount: number; note?: string; destination?: "bank" | "head_office"; bankAccountId?: string }): Promise<ActionResult> {
+export async function closeSessionAction(input: { sessionId: string; countedAmount: number; note?: string; destination?: "bank" | "head_office" | "agency"; bankAccountId?: string; targetAgencyId?: string }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("cash", "close")) return { ok: false, error: "Permission « clôturer » refusée sur les caisses." };
@@ -84,7 +84,7 @@ export async function closeSessionAction(input: { sessionId: string; countedAmou
     const req = await maybeCreateApprovalRequest({
       companyId: ctx.companyId!, documentType: "CLOTURE_CAISSE", documentId: input.sessionId,
       requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: Math.abs(input.countedAmount),
-      payload: { sessionId: input.sessionId, countedAmount: input.countedAmount, note: input.note ?? null, destination: input.destination ?? null, bankAccountId: input.bankAccountId ?? null },
+      payload: { sessionId: input.sessionId, countedAmount: input.countedAmount, note: input.note ?? null, destination: input.destination ?? null, bankAccountId: input.bankAccountId ?? null, targetAgencyId: input.targetAgencyId ?? null },
     });
     if (req) {
       revalidatePath("/caisses", "layout");

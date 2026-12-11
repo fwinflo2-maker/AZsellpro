@@ -4,6 +4,7 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { PermissionsClient } from "./permissions-client";
 import { AdminTabs } from "../admin-tabs";
+import { hiddenRole } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -16,7 +17,7 @@ export default async function PermissionsPage() {
   if (ctx.profile.scope === "agency") redirect("/administration");
 
   const roles = await prisma.role.findMany({
-    where: { OR: [{ companyId: ctx.companyId! }, { companyId: null }] },
+    where: { OR: [{ companyId: ctx.companyId! }, { companyId: null }], ...hiddenRole },
     include: { permissions: true, specialRights: true, _count: { select: { users: true } } },
     orderBy: { name: "asc" },
   });

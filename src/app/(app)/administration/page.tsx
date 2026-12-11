@@ -9,6 +9,7 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { canAccessDirection, canViewPerformance } from "@/lib/direction";
 import { WelcomeBanner } from "@/components/welcome-banner";
+import { hiddenRole, hiddenUser } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -22,16 +23,16 @@ export default async function AdministrationPage() {
   const [company, agencies, users, drafts, transfers, openSessions, roles] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId }, select: { name: true } }),
     prisma.agency.count({ where: { companyId, isActive: true } }),
-    prisma.user.count({ where: { companyId, isActive: true } }),
+    prisma.user.count({ where: { companyId, isActive: true, ...hiddenUser } }),
     prisma.salesDocument.count({ where: { companyId, status: "DRAFT" } }),
     prisma.stockTransfer.count({ where: { companyId, status: { in: ["REQUESTED", "VALIDATED", "SHIPPED"] } } }),
     prisma.cashSession.count({ where: { status: "OPEN", register: { agency: { companyId } } } }),
-    prisma.role.count({ where: { companyId } }),
+    prisma.role.count({ where: { companyId, ...hiddenRole } }),
   ]);
 
   const agencyScope = ctx.profile.scope === "agency";
   const shortcuts = [
-    { label: "Agences et sites", detail: "Gérer les implantations et leurs responsables", href: "/administration/agences", icon: Building2 },
+    ...(ctx.canManageAgencies ? [{ label: "Agences et sites", detail: "Gérer les implantations et leurs responsables", href: "/administration/agences", icon: Building2 }] : []),
     { label: "Utilisateurs et profils", detail: "Créer les comptes de vos collaborateurs", href: "/administration/utilisateurs", icon: Users },
     ...(!agencyScope ? [
       { label: "Permissions", detail: "Définir les actions autorisées", href: "/administration/permissions", icon: ShieldCheck },

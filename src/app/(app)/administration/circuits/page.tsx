@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { AdminTabs } from "../admin-tabs";
 import { CircuitsClient } from "./circuits-client";
 import { APPROVAL_DOC_TYPE_LABELS } from "@/lib/approvals";
+import { hiddenUser } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -28,7 +29,7 @@ export default async function CircuitsPage() {
       orderBy: { name: "asc" },
     }),
     prisma.agency.findMany({ where: { companyId: ctx.companyId!, isActive: true }, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
-    prisma.user.findMany({ where: { companyId: ctx.companyId!, isActive: true }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
+    prisma.user.findMany({ where: { companyId: ctx.companyId!, isActive: true, ...hiddenUser }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
     prisma.delegation.findMany({
       where: { companyId: ctx.companyId! },
       orderBy: { startsAt: "desc" },

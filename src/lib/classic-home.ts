@@ -16,11 +16,12 @@ import { salesMetrics } from "@/lib/sales-metrics";
 import { tiersLedger } from "@/lib/tiers-ledger";
 import { canSeeTiersBalance } from "@/lib/tiers-balance";
 import { syncStockVariation } from "@/lib/stock-accounting";
+import { canResetData } from "@/lib/data-reset";
 
 /** Clés d'icônes — résolues côté client par `components/classic/icons.tsx`. */
 export type ClassicIcon =
   | "purchase" | "purchaseOrders" | "purchaseInvoices" | "purchaseReturn" | "supplier" | "partyPay"
-  | "orders" | "quote" | "delivery" | "invoice" | "salesDocs" | "saleReturn" | "customer" | "partyIn" | "pos"
+  | "danger" | "orders" | "quote" | "delivery" | "invoice" | "salesDocs" | "saleReturn" | "customer" | "partyIn" | "pos"
   | "netSales" | "grossProfit"
   | "item" | "categories" | "stock" | "inventory" | "adjustments" | "transfer" | "price" | "priceList"
   | "cashPay" | "cashIn" | "cashSessions" | "cashQuery" | "bankPay" | "bankIn" | "bankTransfer" | "bankAccounts" | "cashBank"
@@ -105,7 +106,7 @@ const OPS_TILES: TileDef[] = [
 
 const FIN_TILES: TileDef[] = [
   { id: "cash-payment", label: "Décaissement espèces", icon: "cashPay", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/decaissement" : null) },
-  { id: "cash-transfer", label: "Versement banque / siège", icon: "bankTransfer", rule: (ctx) => (ctx.can("cash", "view") && (ctx.can("cash", "create") || ctx.can("accounting", "create") || ctx.can("accounting", "validate") || ctx.can("bank", "create")) ? "/caisses/decaissement?type=versement" : null) },
+  { id: "cash-transfer", label: "Versement banque / siège / agence", icon: "bankTransfer", rule: (ctx) => (ctx.can("cash", "view") && (ctx.can("cash", "create") || ctx.can("accounting", "create") || ctx.can("accounting", "validate") || ctx.can("bank", "create")) ? "/caisses/decaissement?type=versement" : null) },
   { id: "bank-payment", label: "Paiement banque", icon: "bankPay", rule: (ctx) => (ctx.can("bank", "view") && ctx.can("bank", "create") ? "/banque/paiement" : null) },
   { id: "party-payment", label: "Règlement fournisseur", icon: "partyPay", rule: (ctx) => (ctx.can("purchases", "view") && (ctx.can("cash", "create") || ctx.can("bank", "create")) ? "/achats/reglements" : null) },
   { id: "cash-received", label: "Encaissement espèces", icon: "cashIn", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/encaissement" : null) },
@@ -146,6 +147,7 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
       L("purchase-orders", "Commandes fournisseurs", "purchaseOrders", need("purchases", "/achats")),
       L("purchase-invoices", "Factures fournisseurs", "purchaseInvoices", need("purchases", "/achats/factures")),
       T("party-payment"), "sep", T("supplier"),
+      L("st-supplier", "Relevé de compte fournisseur", "ledger", (ctx) => (canSeeTiersBalance(ctx, "supplier") ? "/releves?type=fournisseur" : null)),
       L("rec-suppliers", "Balance fournisseurs (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "supplier") ? "/creances-dettes?type=fournisseurs" : null)),
     ],
   },
@@ -173,7 +175,7 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
       L("sale-delivery", "Nouveau bon de livraison", "delivery", need("sales", "/ventes/livraisons/nouvelle", "create")),
     ],
   },
-  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("cash-query", "Interrogation de caisse", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
+  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("cash-query", "Interrogation de caisse", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
   { label: "Retours ventes", items: [T("sale-return")] },
   {
     label: "Trésorerie",
@@ -181,6 +183,10 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
       L("cash-sessions", "Sessions de caisse", "cashSessions", need("cash", "/caisses")), T("cash-received"), T("cash-payment"), T("cash-transfer"), "sep",
       L("bank-receipt", "Autre entrée en banque", "bankIn", need("bank", "/banque/encaissement", "create")), T("bank-payment"), L("bank-transfer", "Virement entre comptes", "bankTransfer", need("bank", "/banque/virement", "create")),
       L("bank-accounts", "Comptes bancaires & rapprochement", "bankAccounts", need("bank", "/banque")), "sep",
+      L("t-st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)),
+      L("t-st-supplier", "Relevé de compte fournisseur", "ledger", (ctx) => (canSeeTiersBalance(ctx, "supplier") ? "/releves?type=fournisseur" : null)),
+      L("st-bank", "Relevé de compte banque", "ledger", (ctx) => (ctx.can("bank", "view") ? "/releves?type=banque" : null)),
+      L("st-cash", "Relevé de compte caisse", "ledger", (ctx) => (ctx.can("cash", "view") ? "/releves?type=caisse" : null)),
     ],
   },
   {
@@ -234,7 +240,8 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
   {
     label: "Configuration",
     items: [
-      L("agencies", "Agences", "agencies", need("administration", "/administration/agences")),
+      L("agencies", "Agences", "agencies", (ctx) => (ctx.canManageAgencies && ctx.can("administration", "view") ? "/administration/agences" : null)),
+      L("admin-account", "Créer le compte administrateur", "users", (ctx) => (ctx.isPrincipal ? "/administration/utilisateurs" : null)),
       L("users", "Utilisateurs", "users", need("administration", "/administration/utilisateurs")),
       L("permissions", "Profils & droits", "security", need("administration", "/administration/permissions")),
       L("circuits", "Circuits de validation", "circuits", need("administration", "/administration/circuits")),
@@ -255,10 +262,16 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
   {
     label: "Base de données",
     items: [
-      L("company-data", "Sauvegarde, réinitialisation et suppression des données", "database", (ctx) => (ctx.profile.scope !== "agency" && ctx.can("administration", "edit") ? "/administration/donnees" : null)),
+      L("company-data", "Sauvegarde des données", "database", (ctx) => (!canResetData(ctx) && ctx.profile.scope !== "agency" && ctx.can("administration", "edit") ? "/administration/donnees" : null)),
       L("backups", "Sécurité & sauvegardes", "database", need("administration", "/administration/securite")),
       L("audit", "Journal d'audit", "audit", need("administration", "/administration/journal")),
       L("azi-questions", "Questions d'Azi (amélioration)", "audit", need("administration", "/administration/azi")),
+    ],
+  },
+  {
+    label: "Zone de danger",
+    items: [
+      L("danger-zone", "Points de restauration, suppression et restauration des données", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
     ],
   },
   {

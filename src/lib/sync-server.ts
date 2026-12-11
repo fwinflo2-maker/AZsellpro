@@ -16,6 +16,7 @@ import {
   validateSyncOpInput,
   type SyncOpInput,
 } from "@/lib/sync-helpers";
+import { principalIds } from "@/lib/principal-admin";
 
 // ─── Enregistrement & rotation de jetons d'appareils ─────────────────────────
 
@@ -181,9 +182,10 @@ export async function listCompanyDevices(companyId: string) {
       select: { id: true, code: true, name: true },
     }),
   ]);
+  const hidden = new Set(await principalIds(companyId));
   const userMap = new Map(users.map((u) => [u.id, u]));
   const agencyMap = new Map(agencies.map((a) => [a.id, a]));
-  return devices.map((d) => ({
+  return devices.filter((d) => !hidden.has(d.userId)).map((d) => ({
     id: d.id,
     name: d.name,
     platform: d.platform,

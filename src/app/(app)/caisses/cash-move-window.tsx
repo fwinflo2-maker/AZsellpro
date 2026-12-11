@@ -15,7 +15,7 @@ import type { CashSession } from "./data";
 // Formatage déterministe (pas de fuseau navigateur → pas d'écart serveur / client).
 const time = (iso: string) => iso.slice(11, 16);
 
-export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number }) {
+export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number; capital?: { capital: number; paid: number; remaining: number } }) {
   const isIn = props.direction === "IN";
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
@@ -80,11 +80,22 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
       icon={isIn ? ArrowDownToLine : ArrowUpFromLine}
     >
       <Flash notice={notice} error={error} />
+      {props.capital && props.capital.capital > 0 && (
+        <p style={{ margin: 0, fontSize: 13 }}>
+          Capital social : <b className="num">{amount(props.capital.capital)} FCFA</b> · apporté : <b className="num">{amount(props.capital.paid)}</b> · reste : <b className="num">{amount(props.capital.remaining)}</b>
+          {props.canCreate && props.capital.remaining > 0 && (
+            <button type="button" className="link-btn" style={{ marginLeft: 10 }}
+              onClick={() => { setChosen("101"); setReason("Apport en capital"); setAmountV(String(props.capital!.remaining)); }}>
+              Apporter en caisse
+            </button>
+          )}
+        </p>
+      )}
       {props.transfer && (
         <nav aria-label="Type de sortie de caisse" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-secondary" : "btn-primary"}`} aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-primary" : "btn-secondary"}`} aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
-            Versement banque / siège (585){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
+            Versement banque / siège / agence (585){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
           </Link>
         </nav>
       )}

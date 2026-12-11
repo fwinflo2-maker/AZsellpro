@@ -15,13 +15,16 @@ const STATUS = { pending: ["À vérifier", "amber"], verified: ["Vérifié", "gr
 export function VersementPanel(props: {
   openSessions: CashSession[];
   banks: { id: string; name: string; bankName: string | null }[];
+  agencies: { id: string; name: string }[];
   transfers: CashTransfer[];
   canCreate: boolean;
   canVerify: boolean;
+  myAgencyIds: string[];
 }) {
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
-  const [destination, setDestination] = useState<"bank" | "head_office">("bank");
+  const [destination, setDestination] = useState<CashTransfer["destination"]>("bank");
+  const [agencyId, setAgencyId] = useState("");
   const [bankId, setBankId] = useState(props.banks[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [slip, setSlip] = useState("");
@@ -30,7 +33,12 @@ export function VersementPanel(props: {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
+  const otherAgencies = props.agencies.filter((a) => a.id !== session?.agencyId);
+  const targetAgencyId = otherAgencies.some((a) => a.id === agencyId) ? agencyId : otherAgencies[0]?.id ?? "";
   const inTransit = props.transfers.filter((t) => t.status === "pending").reduce((s, t) => s + t.amount, 0);
+
+  /** Comptabilité / trésorerie, ou caissière de l'agence à qui l'envoi est fait. */
+  const canReceive = (t: CashTransfer) => props.canVerify || (props.canCreate && t.destination === "agency" && !!t.targetAgencyId && props.myAgencyIds.includes(t.targetAgencyId));
 
   function run(action: () => Promise<TransferResult>, message: (ref: string) => string, after?: () => void) {
     setError(null);
@@ -50,9 +58,10 @@ export function VersementPanel(props: {
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (destination === "bank" && !bankId) return setError("Aucun compte bancaire : créez-le dans Banque.");
+    if (destination === "agency" && !targetAgencyId) return setError("Aucune autre agence disponible.");
     run(
-      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: bankId, amount: a, slip }),
-      (ref) => `Versement ${ref} enregistré : le comptable doit confirmer la réception.`,
+      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: bankId, targetAgencyId, amount: a, slip }),
+      (ref) => `Versement ${ref} enregistré : la réception est à confirmer.`,
       () => { setAmountV(""); setSlip(""); },
     );
   }
@@ -76,9 +85,10 @@ export function VersementPanel(props: {
                       </select>
                     </label>
                     <label className="field"><span>Destination *</span>
-                      <select style={fieldInput} value={destination} onChange={(e) => setDestination(e.target.value as "bank" | "head_office")}>
+                      <select style={fieldInput} value={destination} onChange={(e) => setDestination(e.target.value as CashTransfer["destination"])}>
                         <option value="bank">Banque (585 → 521)</option>
                         <option value="head_office">Siège (585 → 571)</option>
+                        <option value="agency">Autre agence (585 → 571)</option>
                       </select>
                     </label>
                     {destination === "bank" && (
@@ -86,6 +96,14 @@ export function VersementPanel(props: {
                         <select style={fieldInput} value={bankId} onChange={(e) => setBankId(e.target.value)}>
                           {props.banks.length === 0 && <option value="">Aucun compte bancaire</option>}
                           {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    {destination === "agency" && (
+                      <label className="field" style={{ gridColumn: "1 / -1" }}><span>Agence destinataire *</span>
+                        <select style={fieldInput} value={targetAgencyId} onChange={(e) => setAgencyId(e.target.value)}>
+                          {otherAgencies.length === 0 && <option value="">Aucune autre agence</option>}
+                          {otherAgencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                         </select>
                       </label>
                     )}
@@ -121,28 +139,30 @@ export function VersementPanel(props: {
                 {props.transfers.map((t) => (
                   <tr key={t.id}>
                     <td><b className="num">{t.reference}</b><br /><small className="cell-muted">{dateFr(t.createdAt)} · {t.register} · {t.createdByName}</small></td>
-                    <td>{t.destination === "bank" ? t.bankName : "Siège"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
+                    <td>{t.destination === "bank" ? t.bankName : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Siège"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>
                       <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
                       <a className="btn btn-secondary btn-sm" style={{ marginLeft: 8 }} href={`/api/caisses/versement/${t.id}/pdf`} target="_blank" rel="noreferrer" title="Imprimer le bordereau">Imprimer</a>
                       {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
-                      {t.status === "pending" && props.canVerify && (
+                      {t.status === "pending" && canReceive(t) && (
                         <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                          {t.destination === "head_office" && (
-                            <select aria-label={`Caisse du siège pour ${t.reference}`} style={{ ...fieldInput, width: 190, padding: "5px 8px" }} value={receiving[t.id] ?? ""} onChange={(e) => setReceiving((r) => ({ ...r, [t.id]: e.target.value }))}>
-                              <option value="">— Caisse du siège —</option>
-                              {props.openSessions.filter((s) => s.id !== t.sessionId).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                          {t.destination !== "bank" && (
+                            <select aria-label={`Caisse qui reçoit ${t.reference}`} style={{ ...fieldInput, width: 190, padding: "5px 8px" }} value={receiving[t.id] ?? ""} onChange={(e) => setReceiving((r) => ({ ...r, [t.id]: e.target.value }))}>
+                              <option value="">{t.destination === "agency" ? "— Caisse de l'agence —" : "— Caisse du siège —"}</option>
+                              {props.openSessions.filter((s) => s.id !== t.sessionId && (t.destination !== "agency" || s.agencyId === t.targetAgencyId)).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
                             </select>
                           )}
                           <button type="button" className="btn btn-primary btn-sm" disabled={pending}
                             onClick={() => window.confirm(`Confirmer la réception de ${amount(t.amount)} FCFA (${t.reference}) ?`) && run(() => verifyTransferAction({ id: t.id, receivingSessionId: receiving[t.id] || undefined }), (ref) => `Versement ${ref} vérifié.`)}>
                             Confirmer la réception
                           </button>
-                          <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
-                            onClick={() => window.confirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
-                            Annuler
-                          </button>
+                          {props.canVerify && (
+                            <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
+                              onClick={() => window.confirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
+                              Annuler
+                            </button>
+                          )}
                         </span>
                       )}
                     </td>

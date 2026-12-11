@@ -17,6 +17,7 @@ import { resolveBackupPath } from "@/lib/backup-guard";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
 import { canResetData, checkPassword, wipeCompanyData } from "@/lib/data-reset";
 import type { SessionContext } from "@/lib/session";
+import { readRestorePoint } from "@/lib/restore-points";
 
 export const RESTORE_CONFIRM = "RESTAURER";
 
@@ -85,7 +86,9 @@ export async function loadDump(companyId: string, source: { runId?: string; cont
   } else {
     const run = await prisma.backupRun.findFirst({ where: { id: source.runId ?? "", companyId, status: "SUCCESS" } });
     if (!run?.filePath) throw new Error("Sauvegarde introuvable.");
-    text = await readFile(resolveBackupPath(path.resolve(process.cwd(), "backups"), run.filePath), "utf8");
+    text =
+      (await readRestorePoint(companyId, run.id)) ??
+      (await readFile(resolveBackupPath(path.resolve(process.cwd(), "backups"), run.filePath), "utf8"));
   }
   let dump: Dump;
   try {

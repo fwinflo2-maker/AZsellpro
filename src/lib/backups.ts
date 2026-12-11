@@ -6,6 +6,8 @@ import path from "node:path";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { assertBackupCompanyMatch, resolveBackupPath } from "@/lib/backup-guard";
+import { readRestorePoint, saveRestorePoint } from "@/lib/restore-points";
+import { hiddenRole, hiddenUser, visibleAudit } from "@/lib/principal-admin";
 
 const BACKUP_DIR = path.resolve(process.cwd(), "backups");
 
@@ -73,10 +75,10 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
     prisma.company.findMany({ where: { id: companyId } }),
     prisma.agency.findMany({ where: { companyId } }),
     prisma.fiscalYear.findMany({ where: { companyId } }),
-    prisma.role.findMany({ where: { companyId } }),
-    prisma.rolePermission.findMany({ where: { role: { companyId } } }),
+    prisma.role.findMany({ where: { companyId, ...hiddenRole } }),
+    prisma.rolePermission.findMany({ where: { role: { companyId, ...hiddenRole } } }),
     prisma.user.findMany({
-      where: { companyId },
+      where: { companyId, ...hiddenUser },
       select: {
         id: true,
         companyId: true,
@@ -128,7 +130,7 @@ async function dumpCompanyTables(companyId: string): Promise<Record<string, unkn
     prisma.stockTransfer.findMany({ where: { companyId } }),
     prisma.stockTransferLine.findMany({ where: { transfer: { companyId } } }),
     prisma.notification.findMany({ where: { companyId } }),
-    prisma.auditLog.findMany({ where: { companyId } }),
+    visibleAudit(companyId).then((audit) => prisma.auditLog.findMany({ where: { companyId, ...audit } })),
     prisma.approvalFlow.findMany({ where: { companyId } }),
     prisma.approvalStep.findMany({ where: { flow: { companyId } } }),
     prisma.approvalRequest.findMany({ where: { companyId } }),
@@ -253,6 +255,7 @@ async function dumpRawTables(companyId: string): Promise<Record<string, unknown[
 export async function runBackup(
   ctx: { companyId: string; dbUser?: { id: string } | null },
   kind: "MANUAL" | "SCHEDULED" = "MANUAL",
+  label?: string,
 ) {
   const run = await prisma.backupRun.create({
     data: { companyId: ctx.companyId, kind, status: "RUNNING", triggeredById: ctx.dbUser?.id ?? null },
@@ -269,8 +272,10 @@ export async function runBackup(
       meta: { app: "AZsellpro+", companyId: ctx.companyId, createdAt: new Date().toISOString(), version: 2 },
       tables,
     };
-    await writeFile(filePath, JSON.stringify(dump, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), "utf8");
+    const json = JSON.stringify(dump, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
+    await writeFile(filePath, json, "utf8");
     const { size } = await stat(filePath);
+    await saveRestorePoint(ctx.companyId, run.id, json, label);
 
     const stats: Record<string, number> = {};
     for (const [k, rows] of Object.entries(tables)) stats[k] = rows.length;
@@ -304,7 +309,8 @@ export async function readBackupFile(companyId: string, runId: string): Promise<
   if (!run?.filePath) return null;
   try {
     const abs = resolveBackupPath(BACKUP_DIR, run.filePath);
-    return { fileName: path.basename(abs), content: await readFile(abs) };
+    const stored = await readRestorePoint(companyId, runId);
+    return { fileName: path.basename(abs), content: stored ? Buffer.from(stored, "utf8") : await readFile(abs) };
   } catch {
     return null;
   }
@@ -324,7 +330,7 @@ export async function testRestore(
   if (run.status !== "SUCCESS" || !run.filePath) return { ok: false, error: "Sauvegarde non exploitable." };
   try {
     const abs = resolveBackupPath(BACKUP_DIR, run.filePath);
-    const raw = await readFile(abs, "utf8");
+    const raw = (await readRestorePoint(ctx.companyId, run.id)) ?? (await readFile(abs, "utf8"));
     const parsed = JSON.parse(raw) as { meta?: { app?: string; companyId?: string }; tables?: Record<string, unknown[]> };
     if (parsed.meta?.app !== "AZsellpro+" || !parsed.tables) {
       return { ok: false, error: "Fichier invalide (format non reconnu)." };
@@ -332,7 +338,7 @@ export async function testRestore(
     assertBackupCompanyMatch(parsed.meta.companyId, ctx.companyId);
     const stats: Record<string, number> = {};
     for (const [k, v] of Object.entries(parsed.tables)) stats[k] = Array.isArray(v) ? v.length : 0;
-    const { size } = await stat(abs);
+    const size = Buffer.byteLength(raw);
     await logAudit({
       companyId: ctx.companyId,
       userId: ctx.dbUser?.id ?? null,

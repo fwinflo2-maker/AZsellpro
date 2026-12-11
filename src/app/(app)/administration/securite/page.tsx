@@ -6,6 +6,7 @@ import { getSettings } from "@/lib/settings";
 import { listCompanyDevices } from "@/lib/sync-server";
 import { AdminTabs } from "../admin-tabs";
 import { SecuriteAdminClient } from "./securite-admin-client";
+import { hiddenRole, hiddenUser } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -20,13 +21,13 @@ export default async function AdminSecuritePage() {
   const companyId = ctx.companyId!;
   const [roles, settings, sessions, devices] = await Promise.all([
     prisma.role.findMany({
-      where: { OR: [{ companyId }, { companyId: null }] },
+      where: { OR: [{ companyId }, { companyId: null }], ...hiddenRole },
       select: { id: true, name: true, scope: true, isSystem: true, requiresTwoFactor: true, _count: { select: { users: true } } },
       orderBy: { name: "asc" },
     }),
     getSettings(companyId, "security."),
     prisma.userSession.findMany({
-      where: { user: { companyId }, revokedAt: null },
+      where: { user: { companyId, ...hiddenUser }, revokedAt: null },
       orderBy: { lastSeenAt: "desc" },
       take: 60,
       include: { user: { select: { id: true, name: true, email: true } } },

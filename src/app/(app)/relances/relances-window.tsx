@@ -73,7 +73,7 @@ export function RelancesWindow({ rows, canRecord }: { rows: Row[]; canRecord: bo
                 return (
                   <tr key={r.customerId}>
                     <td className="cell-strong">
-                      <Link href={`/releve-tiers?type=clients&id=${r.customerId}`}>{r.name}</Link>
+                      <Link href={`/releves?type=client&id=${r.customerId}`}>{r.name}</Link>
                       <div className="cell-muted" style={{ fontSize: 11 }}>{r.code}{r.phone ? ` · ${r.phone}` : ""} · {r.count} facture(s)</div>
                     </td>
                     <td className="num cell-strong" style={{ color: "var(--red)" }}>{amount(r.overdue)}</td>

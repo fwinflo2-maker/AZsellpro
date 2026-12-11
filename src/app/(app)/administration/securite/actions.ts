@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { setSetting } from "@/lib/settings";
 import { notifySecurity } from "@/lib/security";
 import { reactivateDevice, revokeDevice } from "@/lib/sync-server";
+import { hiddenRole } from "@/lib/principal-admin";
 
 interface SecResult { ok: boolean; error?: string }
 
@@ -56,7 +57,7 @@ export async function saveSecurityPolicyAction(input: {
 export async function toggleRoleTwoFactorAction(roleId: string, required: boolean): Promise<SecResult> {
   const { ctx, error } = await requireSecAdmin();
   if (!ctx) return { ok: false, error };
-  const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }] } });
+  const role = await prisma.role.findFirst({ where: { id: roleId, OR: [{ companyId: ctx.companyId! }, { companyId: null }], ...hiddenRole } });
   if (!role) return { ok: false, error: "Profil introuvable." };
   await prisma.role.update({ where: { id: role.id }, data: { requiresTwoFactor: required } });
   await logAudit({
