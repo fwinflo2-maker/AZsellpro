@@ -126,7 +126,10 @@ export async function wipeCompanyData(tx: Prisma.TransactionClient, companyId: s
     await tx.companySetting.deleteMany({ where: { companyId, OR: RECORD_SETTING_PREFIXES.map((p) => ({ key: { startsWith: p } })) } });
     // Comptes auxiliaires 411xxxx / 401xxxx des tiers supprimés (plus aucune écriture).
     if (mode === "all" && auxCodes.length) {
-      await tx.account.deleteMany({ where: { companyId, code: { in: auxCodes }, children: { none: {} }, budgetLines: { none: {} } } });
+      // En deux temps : sur MariaDB, Prisma échoue (« accounts.id does not exist ») quand un
+      // deleteMany filtre sur la relation parent / enfants de la même table.
+      const unused = await tx.account.findMany({ where: { companyId, code: { in: auxCodes }, children: { none: {} }, budgetLines: { none: {} } }, select: { id: true } });
+      await tx.account.deleteMany({ where: { id: { in: unused.map((a) => a.id) } } });
     }
   }
 
