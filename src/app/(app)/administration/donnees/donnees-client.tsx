@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Database, Download, History, RotateCcw, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Window, Flash, Stat, StatRow, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
+import { PasswordInput } from "@/components/password-input";
 import { backupNowAction, resetDataAction } from "./actions";
 
 type Mode = "operations" | "all";
@@ -222,7 +223,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
               Cette action ne s&apos;annule pas depuis l&apos;application. La sauvegarde faite juste avant reste téléchargeable ci-dessus.
             </p>
             <label className="field"><span>Votre mot de passe</span>
-              <input style={fieldInput} type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+              <PasswordInput style={fieldInput} autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
             </label>
             <label className="field"><span>Tapez « {CONFIRM[mode]} » pour confirmer</span>
               <input style={fieldInput} value={confirm} onChange={(e) => setConfirm(e.target.value)} required autoComplete="off" />
@@ -264,7 +265,7 @@ export function DonneesClient({ canReset, counts, backups }: { canReset: boolean
               Seule une sauvegarde de cette entreprise est acceptée. Les utilisateurs, agences, profils et le journal d&apos;audit ne sont pas modifiés.
             </p>
             <label className="field"><span>Votre mot de passe</span>
-              <input style={fieldInput} type="password" autoComplete="current-password" value={restorePassword} onChange={(e) => setRestorePassword(e.target.value)} required />
+              <PasswordInput style={fieldInput} autoComplete="current-password" value={restorePassword} onChange={(e) => setRestorePassword(e.target.value)} required />
             </label>
             <label className="field"><span>Tapez « RESTAURER » pour confirmer</span>
               <input style={fieldInput} value={restoreConfirm} onChange={(e) => setRestoreConfirm(e.target.value)} required autoComplete="off" />
