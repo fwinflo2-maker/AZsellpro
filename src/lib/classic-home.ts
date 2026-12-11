@@ -269,16 +269,16 @@ const MENU_DEFS: { label: string; items: (TileDef | "sep")[] }[] = [
     ],
   },
   {
-    label: "Zone de danger",
-    items: [
-      L("danger-zone", "Points de restauration, suppression et restauration des données", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
-    ],
-  },
-  {
     label: "Aide",
     items: [
       L("messaging", "Messagerie interne", "chat", () => "/messagerie"),
       L("documentation", "Documentation & version", "docs", () => "/documentation"),
+    ],
+  },
+  {
+    label: "Zone de danger",
+    items: [
+      L("danger-zone", "Points de restauration, suppression et restauration des données", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
     ],
   },
 ];
@@ -305,7 +305,6 @@ export function classicMenus(ctx: SessionContext): ClassicMenu[] {
 
 const SIDE_DEFS: TileDef[] = [
   L("home", "Tableau de bord", "dashboard", () => "/espace"),
-  L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
   L("purchase", "Achats", "purchase", need("purchases", "/achats")),
   T("purchase-return"),
   T("stock"),
@@ -317,6 +316,7 @@ const SIDE_DEFS: TileDef[] = [
   L("accounts", "Comptabilité", "accounts", first(need("accounting", "/comptabilite/journal"), need("cash", "/caisses"), need("bank", "/banque"))),
   L("admin", "Administration", "admin", need("administration", "/administration")),
   L("chat", "Messagerie", "chat", () => "/messagerie"),
+  L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
 ];
 
 export function classicSidebar(ctx: SessionContext): ClassicLink[] {
