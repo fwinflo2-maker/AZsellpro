@@ -10,7 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import type { SessionContext } from "@/lib/session";
-import { hiddenUser } from "@/lib/principal-admin";
+import { hiddenUser, principalIds } from "@/lib/principal-admin";
 
 type Tx = Prisma.TransactionClient;
 
@@ -131,6 +131,8 @@ export async function maybeCreateApprovalRequest(input: ApprovalRequestInput) {
     where: { companyId: input.companyId, documentType: input.documentType, documentId: input.documentId, status: "EN_ATTENTE" },
   });
   if (existing) return existing;
+  // L'administrateur principal a autorité sur tout : ses opérations ne passent par aucun circuit.
+  if (input.requesterId && (await principalIds(input.companyId)).includes(input.requesterId)) return null;
   const found = await findApplicableFlow(prisma, input.companyId, input.documentType, agencyId, input.amount);
   if (!found) return null;
 
@@ -232,7 +234,8 @@ async function resolveApprovers(
     .filter((d) => roleUserIds.includes(d.fromUserId) && (d.flowIds === "" || (flowId && d.flowIds.split(",").includes(flowId))))
     .map((d) => d.toUserId);
 
-  return { userIds: [...new Set([...roleUserIds, ...delegateIds])], roleUserIds };
+  // L'administrateur principal peut statuer sur toute étape.
+  return { userIds: [...new Set([...roleUserIds, ...delegateIds, ...(await principalIds(companyId))])], roleUserIds };
 }
 
 // ─── Décision ───────────────────────────────────────────────────────────────
@@ -277,7 +280,7 @@ export async function decideApproval(
 
   // Éligibilité : rôle de l'étape ou délégation active.
   const approvers = await resolveApprovers(ctx.companyId!, request.agencyId, step.approverRoleId, request.flowId);
-  const isDelegate = !approvers.roleUserIds.includes(userId) && approvers.userIds.includes(userId);
+  const isDelegate = !approvers.roleUserIds.includes(userId) && approvers.userIds.includes(userId) && !(await principalIds(ctx.companyId!)).includes(userId);
   if (!approvers.userIds.includes(userId)) {
     return { ok: false, error: "Vous n'êtes pas habilité à statuer sur cette étape." };
   }

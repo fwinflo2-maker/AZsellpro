@@ -41,6 +41,13 @@ export async function register() {
       console.error("[PROFILS] Ajout des profils métiers impossible :", e instanceof Error ? e.message : e);
     }
     try {
+      const { promoteCurrentAdmins } = await import("@/lib/principal-admin");
+      const n = await promoteCurrentAdmins();
+      if (n) console.log(`[ADMIN] ${n} administrateur(s) actuel(s) devenu(s) administrateur principal`);
+    } catch (e) {
+      console.error("[ADMIN] Passage en administrateur principal impossible :", e instanceof Error ? e.message : e);
+    }
+    try {
       const { migrateSyscohadaPlans } = await import("@/lib/ohada-migration");
       const s = await migrateSyscohadaPlans();
       if (s.migrated > 0 || s.errors.length) {

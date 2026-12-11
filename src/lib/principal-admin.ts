@@ -27,9 +27,12 @@ export async function principalIds(companyId: string): Promise<string[]> {
 
 /** `where` du journal d'audit sans les traces de l'administrateur principal (à placer dans `AND`). */
 export async function visibleAudit(companyId: string): Promise<Prisma.AuditLogWhereInput> {
-  const ids = await principalIds(companyId);
+  const accounts = await prisma.user.findMany({ where: { companyId, role: { name: PRINCIPAL_ROLE_NAME } }, select: { id: true, email: true } });
+  const ids = accounts.map((a) => a.id);
   return {
     AND: [
+      // Les connexions sont tracées sans identifiant d'utilisateur, avec le login en tête du détail.
+      ...accounts.map((a) => ({ NOT: { action: { in: ["login", "login_failed"] }, detail: { startsWith: a.email } } })),
       { entity: { not: PRINCIPAL_AUDIT_ENTITY } },
       ...(ids.length
         ? [
@@ -41,6 +44,58 @@ export async function visibleAudit(companyId: string): Promise<Prisma.AuditLogWh
   };
 }
 
+async function ensurePrincipalRole(tx: Prisma.TransactionClient, companyId: string, requiresTwoFactor: boolean) {
+  return (
+    (await tx.role.findFirst({ where: { companyId, name: PRINCIPAL_ROLE_NAME } })) ??
+    (await tx.role.create({
+      data: {
+        companyId, name: PRINCIPAL_ROLE_NAME, description: "Compte de contrôle de l'entreprise.", scope: Scope.COMPANY, isSystem: true,
+        requiresTwoFactor,
+        permissions: { create: PERM_MODULES.flatMap((module) => PERMISSION_ACTIONS.map((action) => ({ module, action }))) },
+        specialRights: { create: SPECIAL_RIGHT_CODES.map((code) => ({ agencyId: "", code })) },
+      },
+    }))
+  );
+}
+
+const PROMOTION_KEY = "security.principal_promoted";
+
+/**
+ * Entreprises déjà enregistrées : leur administrateur actuel devient
+ * l'administrateur principal (même identifiant, même mot de passe). Une seule
+ * fois ; l'ancien profil de chacun est conservé pour pouvoir revenir en arrière.
+ */
+export async function promoteCurrentAdmins(): Promise<number> {
+  if (await prisma.platformSetting.findUnique({ where: { key: PROMOTION_KEY }, select: { key: true } })) return 0;
+  const { DIRECTOR_ROLE_NAMES } = await import("@/lib/job-profiles");
+  const companies = await prisma.company.findMany({ select: { id: true } });
+  const done: Record<string, { userId: string; previousRoleId: string }> = {};
+  for (const { id: companyId } of companies) {
+    if (await prisma.user.count({ where: { companyId, role: { name: PRINCIPAL_ROLE_NAME } } })) continue;
+    // L'administrateur actuel : le plus ancien compte actif de direction ou d'administration.
+    const admin = await prisma.user.findFirst({
+      where: {
+        companyId, isActive: true,
+        role: { scope: Scope.COMPANY, OR: [{ name: { in: DIRECTOR_ROLE_NAMES } }, { permissions: { some: { module: "administration", action: "delete" } } }] },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, roleId: true, role: { select: { requiresTwoFactor: true } } },
+    });
+    if (!admin) continue;
+    await prisma.$transaction(async (tx) => {
+      const role = await ensurePrincipalRole(tx, companyId, admin.role.requiresTwoFactor);
+      await tx.user.update({ where: { id: admin.id }, data: { roleId: role.id } });
+      // Aucune restriction héritée ne doit réduire ses droits.
+      await tx.userAgency.updateMany({ where: { userId: admin.id }, data: { roleId: null } });
+      await tx.userPermissionOverride.deleteMany({ where: { userId: admin.id } });
+      await tx.specialRightOverride.deleteMany({ where: { userId: admin.id } });
+    });
+    done[companyId] = { userId: admin.id, previousRoleId: admin.roleId };
+  }
+  await prisma.platformSetting.create({ data: { key: PROMOTION_KEY, value: done } });
+  return Object.keys(done).length;
+}
+
 /** Crée le compte principal d'une entreprise (un seul), avec tous les droits. */
 export async function createPrincipalAdmin(companyId: string, login: string, passwordHash: string): Promise<string> {
   return prisma.$transaction(async (tx) => {
@@ -50,15 +105,7 @@ export async function createPrincipalAdmin(companyId: string, login: string, pas
       throw new Error("Cette entreprise a déjà un administrateur principal.");
     }
     if (await tx.user.findUnique({ where: { email: login }, select: { id: true } })) throw new Error("Cet identifiant est déjà utilisé.");
-    const role =
-      (await tx.role.findFirst({ where: { companyId, name: PRINCIPAL_ROLE_NAME } })) ??
-      (await tx.role.create({
-        data: {
-          companyId, name: PRINCIPAL_ROLE_NAME, description: "Compte de contrôle de l'entreprise.", scope: Scope.COMPANY, isSystem: true,
-          permissions: { create: PERM_MODULES.flatMap((module) => PERMISSION_ACTIONS.map((action) => ({ module, action }))) },
-          specialRights: { create: SPECIAL_RIGHT_CODES.map((code) => ({ agencyId: "", code })) },
-        },
-      }));
+    const role = await ensurePrincipalRole(tx, companyId, false);
     // Le nom « Système » est ce qui apparaît sur les pièces saisies par ce compte.
     const user = await tx.user.create({
       data: { companyId, roleId: role.id, name: "Système", email: login, passwordHash, mustChangePassword: true, passwordChangedAt: new Date() },

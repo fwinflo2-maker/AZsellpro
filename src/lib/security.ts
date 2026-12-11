@@ -211,7 +211,7 @@ export async function notifySecurity(
     const admins = await prisma.user.findMany({
       where: {
         companyId, isActive: true,
-        role: { name: { in: ["Administrateur", "Directeur général", "Auditeur"] } },
+        role: { name: { in: ["Administrateur", "Directeur général", "Auditeur", "Administrateur principal"] } },
       },
       select: { id: true },
       take: 20,
