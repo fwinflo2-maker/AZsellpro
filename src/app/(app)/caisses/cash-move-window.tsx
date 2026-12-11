@@ -80,15 +80,19 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
       icon={isIn ? ArrowDownToLine : ArrowUpFromLine}
     >
       <Flash notice={notice} error={error} />
-      {props.capital && props.capital.capital > 0 && (
-        <p style={{ margin: 0, fontSize: 13 }}>
-          Capital social : <b className="num">{amount(props.capital.capital)} FCFA</b> · apporté : <b className="num">{amount(props.capital.paid)}</b> · reste : <b className="num">{amount(props.capital.remaining)}</b>
-          {props.canCreate && props.capital.remaining > 0 && (
-            <button type="button" className="link-btn" style={{ marginLeft: 10 }}
-              onClick={() => { setChosen("101"); setReason("Apport en capital"); setAmountV(String(props.capital!.remaining)); }}>
-              Apporter en caisse
-            </button>
-          )}
+      {props.capital && (
+        <p className="card" style={{ margin: "0 0 14px", padding: "12px 16px", fontSize: 13 }}>
+          {props.capital.capital > 0 ? (<>
+            Capital social : <b className="num">{amount(props.capital.capital)} FCFA</b> · apporté : <b className="num">{amount(props.capital.paid)}</b> · reste : <b className="num">{amount(props.capital.remaining)}</b>
+            {props.canCreate && props.capital.remaining > 0 && (props.openSessions.length > 0 ? (
+              <button type="button" className="btn btn-secondary btn-sm" style={{ marginLeft: 10 }}
+                onClick={() => { setChosen("101"); setReason("Apport en capital"); setAmountV(String(props.capital!.remaining)); }}>
+                Apporter en caisse
+              </button>
+            ) : <span> — <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>ouvrez une caisse</Link> pour l&apos;apporter.</span>)}
+          </>) : (<>
+            Capital social non renseigné. <Link href="/administration/parametrage" style={{ color: "var(--accent-strong)" }}>Saisissez-le dans le paramétrage de la société</Link> pour pouvoir l&apos;apporter en caisse.
+          </>)}
         </p>
       )}
       {props.transfer && (

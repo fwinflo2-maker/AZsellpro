@@ -162,7 +162,15 @@ export function ClassicShell({ children, avatar = null, canValidate = false, pro
               {m.label}
             </button>
             {openMenu === i && (
-              <div className="cl-dropdown" role="menu">
+              <div
+                className="cl-dropdown"
+                role="menu"
+                ref={(el) => {
+                  // Les menus de droite restent dans l'écran.
+                  const over = el ? el.getBoundingClientRect().right - window.innerWidth + 8 : 0;
+                  if (el && over > 0) el.style.marginLeft = `-${over}px`;
+                }}
+              >
                 {m.items.map((it, k) =>
                   it === "sep" ? <hr key={`s${k}`} /> : (
                     <Link key={it.id} href={it.href} role="menuitem" onClick={() => setOpenMenu(null)}>

@@ -13,6 +13,7 @@
   --mod-strong: #0b6fd6;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr); /* la page ne déborde pas à droite */
   height: 100vh;
   min-height: 0;
   background: #fff;
@@ -23,16 +24,17 @@
 /* ── Barre de menus ─────────────────────────────────────────────────────── */
 .cl-menubar {
   display: flex; align-items: stretch; gap: 0;
-  padding: 0 6px; height: 34px;
+  padding: 0 6px; min-height: 34px;
   background: #fff; border-bottom: 1px solid var(--cl-line);
   font-size: 14px; position: relative; z-index: 60;
-  overflow-x: auto; scrollbar-width: none;
+  /* Passe à la ligne : aucun menu ne doit être coupé hors de l'écran. */
+  flex-wrap: wrap; scrollbar-width: none;
 }
 .cl-menubar::-webkit-scrollbar { display: none; }
 .cl-menu { position: relative; display: flex; }
 .cl-menu-btn {
   border: 0; background: transparent; color: #111827; font: inherit;
-  padding: 0 10px; cursor: pointer; white-space: nowrap; border-radius: 3px; margin: 3px 0;
+  padding: 0 10px; min-height: 27px; cursor: pointer; white-space: nowrap; border-radius: 3px; margin: 3px 0;
 }
 .cl-menu-btn:hover, .cl-menu-btn.is-open { background: #e5f1fb; box-shadow: inset 0 0 0 1px #cce4f7; }
 .cl-burger { display: none; border: 0; background: transparent; padding: 0 8px; cursor: pointer; }
@@ -202,6 +204,7 @@
 @media (max-width: 760px) {
   .cl-app { height: auto; min-height: 100vh; }
   .cl-burger { display: block; }
+  .cl-menubar { flex-wrap: nowrap; overflow-x: auto; height: 34px; }
   .cl-banner { flex-wrap: wrap; gap: 10px; }
   .cl-search { order: 3; max-width: none; flex-basis: 100%; }
   .cl-search > button[type="button"] { padding: 0 10px; }

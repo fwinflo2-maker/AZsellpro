@@ -305,6 +305,7 @@ export function classicMenus(ctx: SessionContext): ClassicMenu[] {
 
 const SIDE_DEFS: TileDef[] = [
   L("home", "Tableau de bord", "dashboard", () => "/espace"),
+  L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
   L("purchase", "Achats", "purchase", need("purchases", "/achats")),
   T("purchase-return"),
   T("stock"),
