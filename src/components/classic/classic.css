@@ -61,6 +61,12 @@
 }
 .cl-brand { display: flex; align-items: center; gap: 10px; color: #fff; text-decoration: none; min-width: 220px; }
 .cl-brand img { width: 42px; height: 42px; object-fit: contain; background: #fff; border-radius: 8px; padding: 3px; }
+/* Logo AZsellpro+ : proportions d'origine (≈ 3,9:1), sur pastille blanche. */
+.cl-brand img.cl-brand-logo {
+  width: auto; height: 46px; aspect-ratio: 680 / 173; flex: none;
+  border-radius: 8px; padding: 4px 10px; box-shadow: 0 1px 4px rgb(0 0 0 / 18%);
+}
+.cl-brand-company { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .cl-brand small { display: block; font-size: 11px; font-style: italic; opacity: .9; text-align: center; }
 .cl-brand b {
   display: block; font-size: 24px; letter-spacing: 1.5px; text-transform: uppercase;
@@ -200,6 +206,7 @@
   .cl-tiles { grid-template-columns: 1fr; }
   .cl-brand { min-width: 0; }
   .cl-brand b { font-size: 18px; }
+  .cl-brand img.cl-brand-logo { height: 38px; }
 }
 @media (max-width: 760px) {
   .cl-app { height: auto; min-height: 100vh; }

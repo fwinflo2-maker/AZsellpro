@@ -260,6 +260,21 @@
 .sp-logo__mark .sp-sell { color: var(--sp-cyan); }
 .sp-logo__mark .sp-pro { color: var(--sp-blue); }
 
+/* Logo AZsellpro+ : proportions d'origine, sur carte blanche lumineuse. */
+.sp-logo__brand {
+  display: block;
+  width: min(78vw, 460px);
+  height: auto;
+  aspect-ratio: 680 / 173;
+  padding: 14px 22px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgb(0 229 255 / 35%),
+    0 0 28px rgb(0 229 255 / 35%),
+    0 0 64px rgb(41 121 255 / 25%);
+}
+
 .sp-logo__glyph {
   width: 1.15em;
   height: 1.15em;
