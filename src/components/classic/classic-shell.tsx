@@ -188,15 +188,19 @@ export function ClassicShell({ children, avatar = null, canValidate = false, pro
 
       {/* ── Bandeau bleu ───────────────────────────────────────────────── */}
       <header className="cl-banner">
-        <Link href="/espace" className="cl-brand">
-          {company?.logoUrl && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={company.logoUrl} alt="" />
+        <Link href="/espace" className="cl-brand" aria-label={`AZsellpro+ · ${brand}`}>
+          {/* Logo AZsellpro+ (identité visuelle) : toujours visible en en-tête. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-header.png" alt="AZsellpro+ — Gestion commerciale et comptable" className="cl-brand-logo" width={680} height={173} />
+          {company && (
+            <span className="cl-brand-company">
+              {company.logoUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={company.logoUrl} alt="" />
+              )}
+              <b>{brand}</b>
+            </span>
           )}
-          <span>
-            <small>AZsellpro+</small>
-            <b>{brand}</b>
-          </span>
         </Link>
 
         {mode && (
