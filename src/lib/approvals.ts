@@ -426,7 +426,7 @@ async function applyPayload(
     case "PAIEMENT": {
       if (p.kind === "customer") {
         const { registerCustomerPayment } = await import("@/lib/sales");
-        await registerCustomerPayment(
+        const created = await registerCustomerPayment(
           { ...base, remiseLimitPct: null },
           {
             customerId: String(p.customerId),
@@ -436,12 +436,18 @@ async function applyPayload(
             paidAt: p.paidAt ? new Date(String(p.paidAt)) : undefined,
           },
         );
+        // Avance d'un client comptoir : rattachée à l'acheteur saisi.
+        if (p.buyerId) {
+          const { linkAdvanceBuyer } = await import("@/lib/advances");
+          await linkAdvanceBuyer(request.companyId, created.id, String(p.buyerId));
+        }
       } else {
         const { paySupplierInvoice } = await import("@/lib/purchases");
         await paySupplierInvoice(base, {
           invoiceId: String(p.invoiceId),
           method: p.method as "cash" | "bank" | "mobile_money" | "check",
           amount: Number(p.amount), reference: p.reference ? String(p.reference) : undefined,
+          cashSessionId: p.cashSessionId ? String(p.cashSessionId) : undefined,
         });
       }
       return;

@@ -36,10 +36,9 @@ const adminOnly = (ctx: SessionContext) => {
   if (!canEditValidated(ctx)) throw new Error("Seul l'administrateur peut corriger une opération enregistrée.");
 };
 const userOf = (ctx: SessionContext) => ctx.dbUser?.id ?? null;
-const noRemove = async (): Promise<string> => { throw new Error("Une opération enregistrée ne se supprime pas."); };
 
 /** Montant net (débit − crédit) par compte de ce qui est comptabilisé pour une pièce. */
-async function posted(tx: Tx, companyId: string, sourceType: string | string[], sourceId: string) {
+export async function posted(tx: Tx, companyId: string, sourceType: string | string[], sourceId: string) {
   const entries = await tx.journalEntry.findMany({
     where: { companyId, sourceType: { in: [sourceType].flat() }, sourceId },
     orderBy: { createdAt: "asc" },
@@ -69,7 +68,7 @@ async function cashAccount(tx: Tx, companyId: string) {
 }
 
 /** Session déjà clôturée : le théorique change, l'écart est recomptabilisé. */
-async function adjustClosedSession(tx: Tx, p: { companyId: string; userId: string | null }, sessionId: string, delta: number) {
+export async function adjustClosedSession(tx: Tx, p: { companyId: string; userId: string | null }, sessionId: string, delta: number) {
   if (Math.abs(delta) < 0.005) return;
   const s = await tx.cashSession.findUnique({ where: { id: sessionId }, include: { register: true } });
   if (!s || s.status !== "CLOSED") return;
@@ -113,7 +112,7 @@ export const cashMovementDef: RecordDef = {
       title: `${out ? "Décaissement" : "Encaissement"} — ${m.session.register.name}`,
       hint: "La date, le montant, le motif et le compte sont corrigés en comptabilité.",
       canEdit: true,
-      canDelete: false,
+      canDelete: ctx.godMode,
       fields: [
         { name: "date", label: "Date", type: "date", value: dayOf(m.createdAt), required: true },
         { name: "amount", label: "Montant (FCFA)", type: "number", value: String(Number(m.amount)), required: true },
@@ -154,7 +153,7 @@ export const cashMovementDef: RecordDef = {
     }, { timeout: 30_000 });
     return "Mouvement de caisse modifié.";
   },
-  remove: noRemove,
+  remove: async (ctx, id) => (await import("@/lib/god-cancel")).removeCashMovement(ctx, id),
 };
 
 // ─── Règlements ──────────────────────────────────────────────────────────────
@@ -201,7 +200,7 @@ async function customerPayment(ctx: SessionContext, id: string) {
 }
 
 /** Le mouvement de caisse créé avec un règlement espèces. */
-async function receiptMovement(tx: Tx, p: Awaited<ReturnType<typeof customerPayment>>) {
+export async function receiptMovement(tx: Tx, p: { agencyId: string; amount: Prisma.Decimal; paidAt: Date; document: { reference: string } | null }) {
   const rows = await tx.cashMovement.findMany({
     where: { direction: "IN", amount: p.amount, session: { register: { agencyId: p.agencyId } }, reason: { startsWith: "Encaissement" } },
     select: { id: true, sessionId: true, createdAt: true, reason: true },
@@ -217,7 +216,7 @@ export const customerPaymentDef: RecordDef = {
       title: `Règlement ${p.customer.name}${p.document ? ` — ${p.document.reference}` : ""}`,
       hint: "La facture, la caisse et la comptabilité sont mises à jour.",
       canEdit: true,
-      canDelete: false,
+      canDelete: ctx.godMode,
       fields: paymentFields(p),
     };
   },
@@ -227,6 +226,11 @@ export const customerPaymentDef: RecordDef = {
     const userId = userOf(ctx);
     const next = readPayment(v, p.paidAt);
     const old = Number(p.amount);
+    if (!p.documentId) {
+      const { advanceUsed } = await import("@/lib/advances");
+      const used = await advanceUsed(companyId, p.id);
+      if (next.amount < used - 0.005) throw new Error(`Cette avance a déjà servi ${used} FCFA de marchandise : le montant ne peut pas être inférieur.`);
+    }
     await prisma.$transaction(async (tx) => {
       const locked = await tx.customerPayment.updateMany({
         where: { id: p.id, amount: p.amount, method: p.method, paidAt: p.paidAt },
@@ -277,7 +281,7 @@ export const customerPaymentDef: RecordDef = {
     }, { timeout: 30_000 });
     return "Règlement modifié.";
   },
-  remove: noRemove,
+  remove: async (ctx, id) => (await import("@/lib/god-cancel")).removeCustomerPayment(ctx, id),
 };
 
 const invoiceStatus = (paid: number, total: number) => (paid >= total - 0.005 ? "PAID" : paid > 0.005 ? "PARTIAL" : "UNPAID");
@@ -299,7 +303,7 @@ export const supplierPaymentDef: RecordDef = {
       title: `Paiement ${p.supplier.name}${p.invoice ? ` — ${p.invoice.reference}` : ""}`,
       hint: "La facture fournisseur et la comptabilité sont mises à jour.",
       canEdit: true,
-      canDelete: false,
+      canDelete: ctx.godMode,
       fields: paymentFields(p),
     };
   },
@@ -341,7 +345,7 @@ export const supplierPaymentDef: RecordDef = {
     }, { timeout: 30_000 });
     return "Paiement fournisseur modifié.";
   },
-  remove: noRemove,
+  remove: async (ctx, id) => (await import("@/lib/god-cancel")).removeSupplierPayment(ctx, id),
 };
 
 // ─── Facture fournisseur ─────────────────────────────────────────────────────
@@ -367,7 +371,7 @@ export const supplierInvoiceDef: RecordDef = {
       title: `Facture fournisseur ${inv.reference}`,
       hint: "La dette et la comptabilité sont corrigées. Le stock se corrige sur la commande.",
       canEdit: true,
-      canDelete: false,
+      canDelete: ctx.godMode,
       fields: [
         { name: "supplierId", label: "Fournisseur", type: "select", value: inv.supplierId, options: suppliers.map((s) => ({ value: s.id, label: s.name })) },
         { name: "date", label: "Date de la facture", type: "date", value: dayOf(inv.invoiceDate), required: true },
@@ -415,7 +419,7 @@ export const supplierInvoiceDef: RecordDef = {
     }, { timeout: 30_000 });
     return `Facture ${inv.reference} modifiée.`;
   },
-  remove: noRemove,
+  remove: async (ctx, id) => (await import("@/lib/god-cancel")).removeSupplierInvoice(ctx, id),
 };
 
 // ─── Commande fournisseur déjà envoyée ───────────────────────────────────────

@@ -197,7 +197,7 @@ export function UtilisateursClient(props: {
   }
 
   function exportCsv() {
-    const header = ["Nom", "Email", "Profil", "Périmètre", "Agences", "Dernière connexion", "Statut"];
+    const header = ["Nom", "Identifiant de connexion", "Profil", "Périmètre", "Agences", "Dernière connexion", "Statut"];
     const rows = filtered.map((u) => [
       u.name, u.email, u.roleName, SCOPE_LABEL[u.roleScope] ?? u.roleScope,
       u.agencies.map((a) => a.code).join(" ") || "—",
@@ -265,7 +265,7 @@ export function UtilisateursClient(props: {
         <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap", alignItems: "center" }}>
           <div style={{ position: "relative", flex: "1 1 220px", maxWidth: 340 }}>
             <Search size={14} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "var(--faint)" }} />
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher nom, email…"
+            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Rechercher nom, pseudo…"
               style={{ ...inputStyle, paddingLeft: 32 }} />
           </div>
           <select value={fRole} onChange={(e) => setFRole(e.target.value)} style={selectStyle}>
@@ -365,7 +365,7 @@ export function UtilisateursClient(props: {
                 <label className="field"><span>Nom complet</span>
                   <input style={inputStyle} value={draft.name} disabled={!props.canEdit} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 </label>
-                <label className="field"><span>Email</span>
+                <label className="field"><span>Identifiant de connexion</span>
                   <input style={inputStyle} type="text" autoCapitalize="none" value={draft.email} disabled={!props.canEdit} onChange={(e) => setDraft({ ...draft, email: e.target.value })} />
                 </label>
                 <label className="field"><span>Profil</span>
@@ -484,8 +484,9 @@ export function UtilisateursClient(props: {
                 <label className="field"><span>Nom complet</span>
                   <input style={inputStyle} value={createForm.name} onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })} />
                 </label>
-                <label className="field"><span>Email</span>
-                  <input style={inputStyle} type="text" autoCapitalize="none" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
+                <label className="field"><span>Pseudo de connexion</span>
+                  <input style={inputStyle} type="text" autoCapitalize="none" placeholder="ex. jean.mbemba" value={createForm.email} onChange={(e) => setCreateForm({ ...createForm, email: e.target.value })} />
+                  <small className="cell-muted">Utilisez un pseudo sans adresse e-mail.</small>
                 </label>
                 <label className="field"><span>Profil de droits</span>
                   <select style={inputStyle} value={createForm.roleId} onChange={(e) => setCreateForm({ ...createForm, roleId: e.target.value })}>

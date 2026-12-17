@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
-import { FileSpreadsheet, FileBarChart2, FileText } from "lucide-react";
+import { FileSpreadsheet, FileBarChart2 } from "lucide-react";
 import Form from "next/form";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +12,7 @@ import { runReport, type ReportColumn, type ReportRow } from "@/lib/report-build
 import { availableReports, canUseReports, readReportParams, reportAgencyIds } from "@/lib/report-params";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { ComboSelect } from "@/components/combo-select";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 
 export const instant = false;
 
@@ -39,12 +40,13 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
   const def = list.find((r) => r.id === type) ?? null;
 
   const scope = reportAgencyIds(ctx);
-  const [agencies, reps, categories, items, customers] = await Promise.all([
+  const [agencies, reps, categories, items, customers, suppliers] = await Promise.all([
     prisma.agency.findMany({ where: { id: { in: scope } }, select: { id: true, code: true, name: true }, orderBy: { code: "asc" } }),
     listSalesReps(ctx.companyId),
     prisma.itemCategory.findMany({ where: { companyId: ctx.companyId }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
     def?.filters.includes("article") ? prisma.item.findMany({ where: { companyId: ctx.companyId, isActive: true }, select: { id: true, sku: true, name: true }, orderBy: { name: "asc" }, take: 3000 }) : Promise.resolve([]),
-    def?.filters.includes("client") ? prisma.customer.findMany({ where: { companyId: ctx.companyId, isActive: true, code: { not: COUNTER_CUSTOMER_CODE } }, select: { id: true, name: true }, orderBy: { name: "asc" }, take: 3000 }) : Promise.resolve([]),
+    def?.filters.includes("client") ? prisma.customer.findMany({ where: { companyId: ctx.companyId, isActive: true, code: { not: COUNTER_CUSTOMER_CODE } }, select: { id: true, code: true, name: true }, orderBy: { name: "asc" }, take: 3000 }) : Promise.resolve([]),
+    def?.filters.includes("fournisseur") ? prisma.supplier.findMany({ where: { companyId: ctx.companyId }, select: { id: true, name: true }, orderBy: { name: "asc" }, take: 3000 }) : Promise.resolve([]),
   ]);
   const result = def ? await runReport(def.id, params) : null;
 
@@ -58,7 +60,7 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
       subtitle="Choisissez un état, précisez vos critères (période, agence, vendeuse, article…) puis exportez en PDF, Excel ou CSV."
       actions={result && (
         <>
-          <a className="btn btn-primary btn-sm no-print" href={`/api/rapports/etats?${query.toString()}&format=pdf`} target="_blank" rel="noopener"><FileText size={14} /> PDF</a>
+          <PdfPreviewButton url={`/api/rapports/etats?${query.toString()}&format=pdf`} title={def?.label ?? "État"} className="btn btn-primary btn-sm no-print" />
           <a className="btn btn-secondary btn-sm no-print" href={`/api/rapports/etats?${query.toString()}&format=excel`}><FileSpreadsheet size={14} /> Excel</a>
           <a className="btn btn-secondary btn-sm no-print" href={`/api/rapports/etats?${query.toString()}&format=csv`}>CSV</a>
         </>
@@ -86,7 +88,7 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
           {!def && (
             <section className="card card-body rpt-empty">
               <h2>Sélectionnez un état</h2>
-              <p>Ventes par vendeuse, par article ou par agence, journal des ventes, état des articles, mouvements de stocks, transferts, brouillard de caisse, statistiques et liste des clients, compte d&apos;exploitation et tableau d&apos;exploitation différentiel.</p>
+              <p>Ventes par vendeuse, par article ou par agence, journal des ventes, statistiques et journal des achats, état des articles, mouvements de stocks, transferts, brouillard de caisse, statistiques et liste des clients, compte d&apos;exploitation et tableau d&apos;exploitation différentiel.</p>
             </section>
           )}
 
@@ -135,7 +137,15 @@ export default async function EtatsPage({ searchParams }: { searchParams: Promis
                 <label className="field rpt-wide"><span>Client</span>
                   <select name="client" defaultValue={params.customerId ?? ""}>
                     <option value="">Tous les clients</option>
-                    {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                    {customers.map((c) => <option key={c.id} value={c.id}>{c.code} — {c.name}</option>)}
+                  </select>
+                </label>
+              )}
+              {has("fournisseur") && (
+                <label className="field rpt-wide"><span>Fournisseur</span>
+                  <select name="fournisseur" defaultValue={params.supplierId ?? ""}>
+                    <option value="">Tous les fournisseurs</option>
+                    {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
               )}

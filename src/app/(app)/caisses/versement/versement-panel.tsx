@@ -33,6 +33,7 @@ export function VersementPanel(props: {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
+  const selectedBankId = props.banks.some((b) => b.id === bankId) ? bankId : props.banks[0]?.id ?? "";
   const otherAgencies = props.agencies.filter((a) => a.id !== session?.agencyId);
   const targetAgencyId = otherAgencies.some((a) => a.id === agencyId) ? agencyId : otherAgencies[0]?.id ?? "";
   const inTransit = props.transfers.filter((t) => t.status === "pending").reduce((s, t) => s + t.amount, 0);
@@ -57,10 +58,10 @@ export function VersementPanel(props: {
     const a = Number(amountV);
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
-    if (destination === "bank" && !bankId) return setError("Aucun compte bancaire : créez-le dans Banque.");
+    if (destination === "bank" && !selectedBankId) return setError("Aucun compte bancaire : créez-en un dans Banque.");
     if (destination === "agency" && !targetAgencyId) return setError("Aucune autre agence disponible.");
     run(
-      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: bankId, targetAgencyId, amount: a, slip }),
+      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: selectedBankId, targetAgencyId, amount: a, slip }),
       (ref) => `Versement ${ref} enregistré : la réception est à confirmer.`,
       () => { setAmountV(""); setSlip(""); },
     );
@@ -72,7 +73,7 @@ export function VersementPanel(props: {
       <div className={props.canCreate ? "win-split" : undefined}>
         {props.canCreate && (
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Nouveau versement</h2><p>Écriture : débit 585 / crédit 571.</p></div></header>
+            <header className="card-head"><div><h2>Nouveau versement</h2><p>Transfert de fonds vers la banque, la caisse coffre ou une autre agence.</p></div></header>
             <div className="card-body">
               {props.openSessions.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le versement se fait avant la clôture).</p>
@@ -86,19 +87,23 @@ export function VersementPanel(props: {
                     </label>
                     <label className="field"><span>Destination *</span>
                       <select style={fieldInput} value={destination} onChange={(e) => setDestination(e.target.value as CashTransfer["destination"])}>
-                        <option value="bank">Banque (585 → 521)</option>
-                        <option value="head_office">Siège (585 → 571)</option>
-                        <option value="agency">Autre agence (585 → 571)</option>
+                        <option value="bank">Banque</option>
+                        <option value="head_office">Caisse coffre</option>
+                        <option value="agency">Autre agence</option>
                       </select>
                     </label>
-                    {destination === "bank" && (
+                    {destination === "bank" && (props.banks.length === 0 ? (
+                      <div className="field" style={{ gridColumn: "1 / -1" }}>
+                        <span>Compte bancaire *</span>
+                        <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>— Aucun compte bancaire. Créer un compte bancaire —</Link>
+                      </div>
+                    ) : (
                       <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte bancaire *</span>
-                        <select style={fieldInput} value={bankId} onChange={(e) => setBankId(e.target.value)}>
-                          {props.banks.length === 0 && <option value="">Aucun compte bancaire</option>}
+                        <select style={fieldInput} value={selectedBankId} onChange={(e) => setBankId(e.target.value)}>
                           {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
                         </select>
                       </label>
-                    )}
+                    ))}
                     {destination === "agency" && (
                       <label className="field" style={{ gridColumn: "1 / -1" }}><span>Agence destinataire *</span>
                         <select style={fieldInput} value={targetAgencyId} onChange={(e) => setAgencyId(e.target.value)}>
@@ -124,14 +129,14 @@ export function VersementPanel(props: {
               )}
             </div>
             <footer className="win-form-foot">
-              <button type="submit" className="btn btn-primary" disabled={pending || !session}>
+              <button type="submit" className="btn btn-primary" disabled={pending || !session || (destination === "bank" && !selectedBankId)}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le versement"}
               </button>
             </footer>
           </form>
         )}
         <section className="card">
-          <header className="card-head"><div><h2>Suivi des versements</h2><p>En attente de vérification (solde 585) : <b className="num">{amount(inTransit)} FCFA</b></p></div></header>
+          <header className="card-head"><div><h2>Suivi des versements</h2><p>Banque, caisse coffre ou autre agence · En attente de vérification : <b className="num">{amount(inTransit)} FCFA</b></p></div></header>
           <div className="table-wrap">
             <table className="tbl">
               <thead><tr><th>Versement</th><th>Destination</th><th className="num">Montant</th><th>Vérification</th></tr></thead>
@@ -139,7 +144,7 @@ export function VersementPanel(props: {
                 {props.transfers.map((t) => (
                   <tr key={t.id}>
                     <td><b className="num">{t.reference}</b><br /><small className="cell-muted">{dateFr(t.createdAt)} · {t.register} · {t.createdByName}</small></td>
-                    <td>{t.destination === "bank" ? t.bankName : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Siège"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
+                    <td>{t.destination === "bank" ? t.bankName : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>
                       <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
@@ -147,9 +152,9 @@ export function VersementPanel(props: {
                       {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
                       {t.status === "pending" && canReceive(t) && (
                         <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                          {t.destination !== "bank" && (
+                          {t.destination === "agency" && (
                             <select aria-label={`Caisse qui reçoit ${t.reference}`} style={{ ...fieldInput, width: 190, padding: "5px 8px" }} value={receiving[t.id] ?? ""} onChange={(e) => setReceiving((r) => ({ ...r, [t.id]: e.target.value }))}>
-                              <option value="">{t.destination === "agency" ? "— Caisse de l'agence —" : "— Caisse du siège —"}</option>
+                              <option value="">— Caisse de l&apos;agence —</option>
                               {props.openSessions.filter((s) => s.id !== t.sessionId && (t.destination !== "agency" || s.agencyId === t.targetAgencyId)).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
                             </select>
                           )}

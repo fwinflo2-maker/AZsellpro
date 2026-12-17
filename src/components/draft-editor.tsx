@@ -8,7 +8,7 @@ import { amount } from "@/lib/format";
 import { Popup } from "./popup";
 import { Spinner } from "./spinner";
 import { fieldInput } from "./window";
-import { loadDraftAction, saveDraftAction } from "./draft-actions";
+import { cancelDocumentAction, loadDraftAction, saveDraftAction } from "./draft-actions";
 import { ComboSelect } from "@/components/combo-select";
 
 const num = (s: string) => Number(s.replace(",", ".")) || 0;
@@ -43,7 +43,8 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
     return s + (num(l.quantity) * num(l.unitPrice) * (1 - num(l.discount) / 100) * rate) / 100;
   }, 0) : 0;
   const discount = form ? num(form.discount) : 0;
-  const total = sales && ht > 0 ? (ht - discount) * (1 + tax / ht) : ht;
+  const taxWithCentimes = tax * (1 + (form?.centimesRate ?? 0) / 100);
+  const total = sales && ht > 0 ? (ht - discount) * (1 + taxWithCentimes / ht) : ht;
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -51,6 +52,18 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
     setError(null);
     startTransition(async () => {
       const res = await saveDraftAction(kind, id, { partyId: form.partyId, date: form.date, dueDate: form.dueDate, discount: form.discount, lines: form.lines });
+      if (!res.ok) return setError(res.message);
+      router.refresh();
+      onClose();
+      window.alert(res.message);
+    });
+  }
+
+  function cancel() {
+    if (!form || !window.confirm(`Annuler « ${form.title} » ? Le stock et la comptabilité seront contre-passés.`)) return;
+    setError(null);
+    startTransition(async () => {
+      const res = await cancelDocumentAction(id);
       if (!res.ok) return setError(res.message);
       router.refresh();
       onClose();
@@ -107,7 +120,12 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
           )}
         </div>
         <footer className="win-form-foot">
-          <button type="button" className="btn btn-secondary" onClick={onClose}>Annuler</button>
+          {form?.canCancel && (
+            <button type="button" className="btn btn-secondary" style={{ color: "var(--red)", marginRight: "auto" }} disabled={pending} onClick={cancel}>
+              <Trash2 size={14} /> Annuler la pièce
+            </button>
+          )}
+          <button type="button" className="btn btn-secondary" onClick={onClose}>Fermer</button>
           {form && <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <Spinner size={13} /> : <Save size={14} />} Enregistrer</button>}
         </footer>
       </form>

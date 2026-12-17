@@ -54,3 +54,11 @@ backups/db/
 # archives de déploiement
 *.zip
 .hostinger/
+
+# Android (APK tablette)
+/android/.tools/
+/android/build/
+/android/dist/
+/android/signing/
+/android/res/mipmap-xxxhdpi/
+

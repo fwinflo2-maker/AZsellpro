@@ -166,7 +166,7 @@ export function UserManager({
                 <label className="field"><span>Nom</span>
                   <input style={inputStyle} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
                 </label>
-                <label className="field"><span>Email</span>
+                <label className="field"><span>Identifiant de connexion</span>
                   <input style={inputStyle} type="text" autoCapitalize="none" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
                 </label>
                 <label className="field"><span>Profil</span>

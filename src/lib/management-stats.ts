@@ -197,7 +197,7 @@ export async function managementStats(companyId: string, agencyIds: string[], pe
   const invoices = salesRegister.filter((d) => d.type === DocType.INVOICE);
   const credits = salesRegister.filter((d) => d.type === DocType.CREDIT_NOTE);
   const sign = (t: DocType) => (t === DocType.CREDIT_NOTE ? -1 : 1);
-  const vatCollected = salesRegister.reduce((s, d) => s + sign(d.type) * num(d.taxTotal), 0);
+  const vatCollected = salesRegister.reduce((s, d) => s + sign(d.type) * (num(d.total) - num(d.subtotal)), 0);
   const vatDeduct = num(vatDeductible._sum.debit) - num(vatDeductible._sum.credit);
   const ttcSales = salesRegister.reduce((s, d) => s + sign(d.type) * num(d.total), 0);
 
@@ -366,7 +366,7 @@ export async function managementStats(companyId: string, agencyIds: string[], pe
   const salesRows = salesRegister.map((d) => ({
     id: d.id, date: d.issueDate, reference: d.reference, credit: d.type === DocType.CREDIT_NOTE,
     customer: d.customer.name, agency: d.agency.code,
-    ht: round(sign(d.type) * num(d.subtotal)), tva: round(sign(d.type) * num(d.taxTotal)), ttc: round(sign(d.type) * num(d.total)),
+    ht: round(sign(d.type) * num(d.subtotal)), tva: round(sign(d.type) * (num(d.total) - num(d.subtotal))), ttc: round(sign(d.type) * num(d.total)),
     paid: round(num(d.paidAmount)), rest: d.type === DocType.INVOICE ? round(num(d.total) - num(d.paidAmount)) : 0,
     method: methodLabel(d.paymentMethod),
   }));
@@ -396,7 +396,10 @@ export async function managementStats(companyId: string, agencyIds: string[], pe
     monthly,
     expenses: {
       total: round(expensesTotal),
-      groups: chargeGroups,
+      // Dépenses seulement : la classe 60 (achats et coût des marchandises
+      // vendues, variation de stock 603) n'est pas une dépense — elle apparaît
+      // déjà dans les achats et la marge commerciale.
+      groups: chargeGroups.filter((g) => g.code !== "60"),
       byAccount: [...byAccount.values()].map((a) => ({ ...a, amount: round(a.amount), share: ratio(a.amount, expensesTotal) ?? 0 })).sort((a, b) => b.amount - a.amount),
       list: expenseList.map((e) => ({ ...e, amount: round(e.amount) })),
     },

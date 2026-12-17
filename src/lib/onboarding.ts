@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import { ensureJobProfiles } from "@/lib/job-profiles";
 import { prisma } from "@/lib/prisma";
-import { loginError, normalizeLogin } from "@/lib/login-id";
+import { normalizeLogin, usernameError } from "@/lib/login-id";
 import { getPlatformSettings } from "@/lib/platform-settings";
 import { OHADA_STANDARD } from "@/lib/ohada-plan";
 import { PERMISSION_ACTIONS, PERM_MODULES } from "@/lib/profiles";
@@ -62,7 +62,7 @@ function uniqueAgencyCode(base: string, used: Set<string>): string {
 export function validateOnboarding(input: Omit<OnboardingInput, "adminPasswordHash"> & { adminPassword?: string }): string | null {
   if (!input.companyName.trim()) return "Le nom de l'entreprise est obligatoire.";
   if (!input.adminName.trim()) return "Le nom du coordinateur de l’entreprise est obligatoire.";
-  const invalidLogin = loginError(input.adminEmail);
+  const invalidLogin = usernameError(input.adminEmail);
   if (invalidLogin) return invalidLogin;
   if (!input.adminPassword || input.adminPassword.length < 12) return "Mot de passe du coordinateur : 12 caractères minimum.";
   const agencies = input.agencies ?? [];
@@ -86,6 +86,8 @@ export function validateOnboarding(input: Omit<OnboardingInput, "adminPasswordHa
  */
 export async function provisionCompany(input: OnboardingInput): Promise<{ companyId: string; userId: string; agencyCount: number }> {
   const adminEmail = normalizeLogin(input.adminEmail);
+  const invalidLogin = usernameError(adminEmail);
+  if (invalidLogin) throw new Error(invalidLogin);
   const existing = await prisma.user.findUnique({ where: { email: adminEmail }, select: { id: true } });
   if (existing) throw new Error("EMAIL_USED");
 

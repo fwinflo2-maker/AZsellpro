@@ -8,6 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
 import { applyDiscount, computeLines, getDefaultVatRate, getItemTaxRates, isCounterCustomer } from "@/lib/sales";
+import { getCentimesRate } from "@/lib/centimes";
+import { documentCentimes } from "@/lib/vat-congo";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 import { canEditValidated, correctInvoice } from "@/lib/admin-invoice-edit";
 import { correctPurchaseOrder } from "@/lib/admin-corrections";
@@ -24,11 +26,15 @@ export interface DraftForm {
   partyLocked: string | null;
   /** Message affiché quand l'administrateur corrige un document déjà validé. */
   warning?: string;
+  /** Mode God : le document peut être annulé. */
+  canCancel?: boolean;
   date: string;
   dueDate: string;
   discount: string;
   lines: DraftLine[];
   items: { id: string; label: string; name: string; price: number; taxRate: number }[];
+  /** Ventes : centimes additionnels en % de la TVA. */
+  centimesRate?: number;
 }
 export interface DraftInput { partyId: string; date: string; dueDate: string; discount: string; lines: DraftLine[] }
 
@@ -91,6 +97,8 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
     const customers = await prisma.customer.findMany({ where: { companyId, OR: [{ isActive: true }, { id: d.customerId }] }, orderBy: { name: "asc" } });
     return {
       reference: d.reference,
+      canCancel: ctx.godMode,
+      centimesRate: d.status === DocStatus.DRAFT ? await getCentimesRate(companyId) : rateOfDocument(d),
       title: `${TITLES[d.type]} ${d.reference}`,
       partyLabel: "Client",
       partyId: d.customerId,
@@ -127,6 +135,11 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
   };
 }
 
+/** Taux des centimes déjà porté par une pièce (0 si aucun). */
+function rateOfDocument(d: { total: unknown; subtotal: unknown; taxTotal: unknown }) {
+  return Number(d.taxTotal) > 0 ? (documentCentimes(d) / Number(d.taxTotal)) * 100 : 0;
+}
+
 async function dropApprovals(tx: Prisma.TransactionClient, companyId: string, documentId: string) {
   await tx.approvalDecision.deleteMany({ where: { request: { companyId, documentId } } });
   await tx.approvalRequest.deleteMany({ where: { companyId, documentId } });
@@ -157,13 +170,13 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
       const computed = await computeLines(tx, companyId, input.lines.map((l) => ({
         itemId: l.itemId || null, description: l.description.trim() || "Ligne", quantity: decimal(l.quantity),
         unitPrice: decimal(l.unitPrice), discount: decimal(l.discount), taxRate: l.taxRate ?? undefined,
-      })));
+      })), d.status === DocStatus.DRAFT ? {} : { centimesRate: rateOfDocument(d) });
       const totals = applyDiscount(computed, decimal(input.discount), ctx.specialLimit("REMISE_MAX"));
       if (d.type === DocType.INVOICE && d.status !== DocStatus.DRAFT) return { totals, computed };
       // Verrou : le document ne doit pas avoir changé d'état au moment d'écrire.
       const locked = await tx.salesDocument.updateMany({
         where: { id: d.id, status: d.status },
-        data: { customerId: input.partyId, issueDate: date, dueDate: toDate(input.dueDate), ...totals },
+        data: { customerId: input.partyId, issueDate: date, dueDate: toDate(input.dueDate), subtotal: totals.subtotal, discount: totals.discount, taxTotal: totals.taxTotal, total: totals.total },
       });
       if (!locked.count) throw new Error("Ce document vient de changer d'état : rouvrez-le.");
       await tx.documentLine.deleteMany({ where: { documentId: d.id } });
@@ -179,7 +192,8 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
       return correctInvoice(ctx, d.id, { customerId: input.partyId, date, dueDate: toDate(input.dueDate), lines: result.computed.lines, totals: result.totals });
     }
     const remise = result.totals.discount + result.computed.lines.reduce((s, l) => s + l.quantity * l.unitPrice * (l.discount / 100), 0);
-    if (remise > 0) {
+    const direct = d.type === DocType.INVOICE && ctx.can("sales", "validate") && ctx.withinApprovalLimit(result.totals.total);
+    if (remise > 0 && !direct) {
       await maybeCreateApprovalRequest({ companyId, documentType: "REMISE", documentId: d.id, requesterId: userId, agencyId: d.agencyId, amount: Math.round(remise * 100) / 100 });
     }
     return `${d.reference} modifié.`;

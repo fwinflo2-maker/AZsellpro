@@ -3,7 +3,8 @@
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine, FileText, Lock, Unlock, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Lock, Unlock, Wallet } from "lucide-react";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -13,7 +14,7 @@ import { EditName } from "@/components/record-editor";
 
 const stamp = (iso: string) => `${dateFr(iso)} ${iso.slice(11, 16)}`;
 
-export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; banks: { id: string; name: string }[]; agencies: { id: string; name: string }[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
+export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
   const router = useRouter();
   const open = props.sessions.filter((s) => s.status === "OPEN");
   const [selectedId, setSelectedId] = useState<string | null>(open[0]?.id ?? props.sessions[0]?.id ?? null);
@@ -21,7 +22,6 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
   const [opening, setOpening] = useState("");
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
-  const [target, setTarget] = useState(""); // "" = siège, sinon "agency:<id>" ou "bank:<id>"
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -51,9 +51,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
     e.preventDefault();
     if (!current) return;
     if (counted === "") return setError("Saisissez le montant compté physiquement.");
-    const [kind, targetId] = target.split(":");
-    const destination = kind === "agency" || kind === "bank" ? kind : "head_office";
-    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined, destination, bankAccountId: destination === "bank" ? targetId : undefined, targetAgencyId: destination === "agency" ? targetId : undefined }), `Caisse ${current.register} clôturée et remise à zéro : l'envoi est à confirmer (Décaissement → Versement).`, () => { setCounted(""); setNote(""); });
+    run(() => closeSessionAction({ sessionId: current.id, countedAmount: Number(counted) || 0, note: note.trim() || undefined, destination: "head_office" }), `Caisse ${current.register} clôturée : la recette est versée à la caisse coffre. Tirez la pièce avec « Aperçu de la clôture ».`, () => { setCounted(""); setNote(""); });
   }
 
   return (
@@ -66,6 +64,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
       actions={open.length > 0 && props.canCreate ? (
         <>
           <Link className="btn btn-secondary btn-sm" href="/caisses/encaissement"><ArrowDownToLine size={14} /> Encaissement</Link>
+          <Link className="btn btn-secondary btn-sm" href="/caisses/encaissement?type=avance"><ArrowDownToLine size={14} /> Avance client</Link>
           <Link className="btn btn-secondary btn-sm" href="/caisses/decaissement"><ArrowUpFromLine size={14} /> Décaissement</Link>
         </>
       ) : undefined}
@@ -126,14 +125,15 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             </header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Heure</th><th>Mouvement</th><th className="num">Montant</th></tr></thead>
+                <thead><tr><th>Heure</th><th>Mouvement</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
                 <tbody>
-                  <tr><td className="cell-muted">—</td><td className="cell-strong">Fond d&apos;ouverture</td><td className="num cell-strong">+{amount(current.opening)}</td></tr>
+                  <tr><td className="cell-muted">—</td><td className="cell-strong">Fond d&apos;ouverture</td><td className="num cell-strong">+{amount(current.opening)}</td><td /></tr>
                   {current.movements.map((m) => (
                     <tr key={m.id}>
                       <td className="cell-muted">{m.time.slice(11, 16)}</td>
                       <td>{m.direction === "IN" ? "Encaissement" : "Décaissement"}{m.reason ? ` — ${m.reason}` : ""}{props.isAdmin && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={m.id}>Modifier</EditName></span>}</td>
                       <td className="num" style={{ color: m.direction === "OUT" ? "var(--red)" : "var(--green)", fontWeight: 650 }}>{m.direction === "IN" ? "+" : "−"}{amount(m.amount)}</td>
+                      <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={m.direction === "IN" ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -142,7 +142,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div className="list-row"><div className="grow"><b>Encaissements</b></div><span className="amount-col num" style={{ color: "var(--green)" }}>+{amount(current.ins)}</span></div>
               <div className="list-row"><div className="grow"><b>Décaissements</b></div><span className="amount-col num" style={{ color: "var(--red)" }}>−{amount(current.outs)}</span></div>
-              <div className="list-row"><div className="grow"><b>Solde théorique</b></div><span className="amount-col num">{amount(current.theoretical)} FCFA</span></div>
+              <div className="list-row"><div className="grow"><b>Solde théorique</b></div><span className="amount-col num solde-total">{amount(current.theoretical)} FCFA</span></div>
               {current.sent !== 0 && (
                 <>
                   <div className="list-row"><div className="grow"><b>Montant envoyé</b></div><span className="amount-col num">−{amount(current.sent)} FCFA</span></div>
@@ -161,22 +161,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                       <input style={fieldInput} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Si besoin" />
                     </label>
                   </div>
-                  <label className="field"><span>Envoyer tout le montant compté à</span>
-                    <select style={fieldInput} value={target} onChange={(e) => setTarget(e.target.value)}>
-                      <option value="">Siège (caisse centrale)</option>
-                      {props.agencies.some((a) => a.id !== current.agencyId) && (
-                        <optgroup label="Autre agence">
-                          {props.agencies.filter((a) => a.id !== current.agencyId).map((a) => <option key={a.id} value={`agency:${a.id}`}>Agence — {a.name}</option>)}
-                        </optgroup>
-                      )}
-                      {props.banks.length > 0 && (
-                        <optgroup label="Banque">
-                          {props.banks.map((b) => <option key={b.id} value={`bank:${b.id}`}>Banque — {b.name}</option>)}
-                        </optgroup>
-                      )}
-                    </select>
-                  </label>
-                  <small style={{ color: "var(--muted)" }}>La caisse finit à zéro : la réception est ensuite à confirmer.</small>
+                  <small style={{ color: "var(--muted)" }}>Toute la recette comptée est versée directement à la <b>caisse coffre</b> : la caisse finit à zéro.</small>
                   {counted !== "" && (
                     <small style={{ color: Number(counted) === current.theoretical ? "var(--green)" : "var(--red)" }}>
                       Écart : {amount(Number(counted) - current.theoretical)} FCFA
@@ -188,11 +173,10 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                 </form>
               )}
 
-              {current.status === "CLOSED" && (
-                <a className="btn btn-secondary btn-sm" style={{ alignSelf: "flex-end" }} href={`/api/caisses/cloture/${current.id}/pdf`} target="_blank" rel="noreferrer">
-                  <FileText size={13} /> PDF des mouvements de clôture
-                </a>
-              )}
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <Link className="btn btn-secondary btn-sm" href={`/releves?type=caisse&id=${current.registerId}`}><BookOpen size={13} /> Relevé de caisse</Link>
+                <PdfPreviewButton key={`${current.id}-${current.status}-${current.movements.length}`} url={`/api/caisses/cloture/${current.id}/pdf`} title={current.register} label={current.status === "CLOSED" ? "Aperçu de la clôture" : "Aperçu des mouvements"} className="btn btn-primary btn-sm" />
+              </div>
 
               {current.status === "CLOSED" && current.variance != null && (
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: 10, background: current.variance === 0 ? "var(--green-soft)" : "var(--red-soft, #fdecec)" }}>

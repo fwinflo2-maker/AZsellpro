@@ -1,13 +1,14 @@
 "use client";
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { centimesOn } from "@/lib/vat-congo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ClipboardList, FileSignature, Plus, Trash2, Truck } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
-import { createSalesDocAction } from "./actions";
+import { createSalesDocAction, invoiceSalesDocAction } from "./actions";
 import { DocumentPreview } from "@/components/document-preview";
 import { STATUS_PILL, type SalesDoc } from "./types";
 import { ComboSelect } from "@/components/combo-select";
@@ -30,6 +31,7 @@ export function DocFormWindow(props: {
   defaultAgencyId: string;
   canChooseAgency: boolean;
   vatRate: number;
+  centimesRate: number;
   recent: SalesDoc[];
   invoices: SalesDoc[];
   initialCustomerId?: string;
@@ -53,6 +55,7 @@ export function DocFormWindow(props: {
   const rateOf = (itemId: string) => props.items.find((i) => i.id === itemId)?.taxRate ?? props.vatRate;
   const tax = lines.reduce((s, l) => s + (lineHt(l) * rateOf(l.itemId)) / 100, 0);
   const mixedVat = lines.some((l) => rateOf(l.itemId) !== props.vatRate);
+  const centimes = centimesOn(tax, props.centimesRate);
 
   const isCounter = props.customers.find((c) => c.id === customerId)?.isCounter ?? false;
 
@@ -79,9 +82,15 @@ export function DocFormWindow(props: {
         counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
       });
       if (!res.ok) return setError(res.error ?? "Erreur.");
-      // Le document créé s'ouvre pour impression / validation.
-      if (res.documentId) router.push(`/documents/${res.documentId}`);
-      else router.refresh();
+      if (!res.documentId) return router.refresh();
+      // Commande et livraison : la facture est générée et ouverte tout de suite.
+      if (props.docType !== "QUOTE") {
+        const invoiced = await invoiceSalesDocAction(res.documentId);
+        if (invoiced.warning) window.alert(invoiced.warning);
+        if (invoiced.ok && invoiced.documentId) return router.push(`/documents/${invoiced.documentId}`);
+        window.alert(`${res.reference ?? "Document"} enregistré, mais la facture n'a pas été générée : ${invoiced.error ?? "erreur"}`);
+      }
+      router.push(`/documents/${res.documentId}`);
     });
   }
 
@@ -96,7 +105,7 @@ export function DocFormWindow(props: {
       ) : (
         <div className="win-split wide-form">
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Saisie</h2><p>Créé en brouillon — la validation déclenche les contrôles (stock, crédit).</p></div></header>
+            <header className="card-head"><div><h2>Saisie</h2><p>{props.docType === "QUOTE" ? "Créé en brouillon — facturable en un clic depuis « Documents de vente »." : "La facture est générée aussitôt, avec les contrôles de stock, de crédit et de caisse."}</p></div></header>
             <div className="card-body">
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Type de client">
                 <button type="button" role="radio" aria-checked={isCounter} className={`btn btn-sm ${isCounter ? "btn-primary" : "btn-secondary"}`} disabled={!counterCustomer} onClick={() => counterCustomer && setCustomerId(counterCustomer.id)}>
@@ -177,12 +186,13 @@ export function DocFormWindow(props: {
               <div className="totals-box">
                 <div><span>Total HT</span><b className="num">{amount(ht)} FCFA</b></div>
                 <div><span>{mixedVat ? "TVA" : `TVA ${props.vatRate} %`}</span><b className="num">{amount(tax)} FCFA</b></div>
-                <div className="grand"><span>Total TTC</span><b className="num">{amount(ht + tax)} FCFA</b></div>
+                {centimes > 0 && <div><span>Centimes additionnels {props.centimesRate} %</span><b className="num">{amount(centimes)} FCFA</b></div>}
+                <div className="grand"><span>Total TTC</span><b className="num">{amount(ht + tax + centimes)} FCFA</b></div>
               </div>
             </div>
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
-                {pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> Créer le {meta.noun}</>}
+                {pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> {props.docType === "QUOTE" ? "Créer le devis" : props.docType === "ORDER" ? "Créer la commande et la facture" : "Créer la livraison et la facture"}</>}
               </button>
             </footer>
           </form>

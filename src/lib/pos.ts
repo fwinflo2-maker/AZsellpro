@@ -30,6 +30,10 @@ export async function posCheckout(
     receivedAmount?: number;
     /** Remise globale HT en FCFA. */
     discount?: number;
+    /** Acheteur au comptoir : ses avances sont déduites du ticket. */
+    buyer?: { name?: string; phone?: string };
+    /** Avance annoncée à l'écran : la vente est refusée si elle a changé. */
+    expectedAdvance?: number;
   },
 ) {
   if (!input.lines.length) throw new Error("Le ticket est vide.");
@@ -37,33 +41,77 @@ export async function posCheckout(
   await assertOpenCashSession(prisma, ctx.agencyId);
   const customerId = input.customerId ?? (await ensureCounterCustomer(ctx.companyId)).id;
 
+  // Même ticket encaissé à l'instant par cette caisse : second envoi, refusé.
+  const { findRecentTwinInvoice } = await import("@/lib/sales");
+  const twin = await findRecentTwinInvoice(ctx, { customerId, buyerName: input.buyer?.name, lines: input.lines });
+  if (twin) {
+    throw new Error(`Ce ticket vient déjà d'être encaissé (${twin.reference}). Vérifiez la liste des ventes : aucune nouvelle vente n'a été créée.`);
+  }
+
   const doc = await createSalesDocument(ctx, {
     type: DocType.INVOICE,
     customerId,
     discount: input.discount,
     lines: input.lines,
   });
-  await validateSalesDocument(ctx, doc.id, { settleCounter: false });
-
+  // Tout échec avant la fin de la validation retire ce ticket : sinon chaque
+  // nouvel essai d'encaissement créait une facture de plus.
+  let validated: { paidAmount: unknown };
   const total = Number(doc.total);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  // Contrôle des montants avant toute validation (stock, écritures).
+  const checkPayments = (list: PosPaymentInput[], due: number) => {
+    const paid = list.reduce((s, p) => s + Number(p.amount), 0);
+    if (list.some((p) => !(Number(p.amount) > 0))) throw new Error("Chaque paiement doit être positif.");
+    if (Math.abs(paid - due) > 0.005) {
+      throw new Error(`La somme des paiements (${paid.toLocaleString("fr-FR")} FCFA) diffère du net à payer (${due.toLocaleString("fr-FR")} FCFA).`);
+    }
+  };
+  try {
+    // L'acheteur est rattaché AVANT la validation, qui impute ses avances.
+    const { attachCounterBuyer, findCounterBuyer } = await import("@/lib/counter-buyers");
+    const known = input.buyer ? await findCounterBuyer(ctx.companyId, input.buyer) : null;
+    if (input.buyer) await attachCounterBuyer(ctx.companyId, doc.id, { ...input.buyer, agencyId: ctx.agencyId });
+
+    const { availableAdvances } = await import("@/lib/advances");
+    const available = (await availableAdvances(prisma, ctx.companyId, customerId, known?.id ?? null))
+      .reduce((s, a) => s + a.remaining, 0);
+    const expected = round(Math.min(available, total));
+    if (Math.abs(expected - (input.expectedAdvance ?? 0)) > 1) {
+      throw new Error(`L'avance disponible de ce client est de ${expected.toLocaleString("fr-FR")} FCFA : vérifiez le net à payer puis encaissez de nouveau.`);
+    }
+
+    if (input.payments && input.payments.length > 0) checkPayments(input.payments, round(total - expected));
+
+    await validateSalesDocument(ctx, doc.id, { settleCounter: false, useAdvances: true });
+
+    validated = await prisma.salesDocument.findUniqueOrThrow({ where: { id: doc.id }, select: { paidAmount: true } });
+  } catch (e) {
+    const { discardFailedDraft } = await import("@/lib/sales");
+    if (await discardFailedDraft(ctx.companyId, doc.id)) {
+      throw new Error(`Ticket ${doc.reference} en attente de validation de la remise : il sera encaissé une fois approuvé.`);
+    }
+    throw e;
+  }
+  const advance = round(Number(validated.paidAmount));
+  const due = round(total - advance);
   const payments: PosPaymentInput[] =
     input.payments && input.payments.length > 0
       ? input.payments
-      : [{ method: input.method ?? "cash", amount: total }];
-
-  const paid = payments.reduce((s, p) => s + Number(p.amount), 0);
-  if (payments.some((p) => !(Number(p.amount) > 0))) throw new Error("Chaque paiement doit être positif.");
-  if (Math.abs(paid - total) > 0.005) {
-    throw new Error(`La somme des paiements (${paid.toLocaleString("fr-FR")} FCFA) diffère du total TTC (${total.toLocaleString("fr-FR")} FCFA).`);
-  }
-  for (const p of payments) {
-    await registerCustomerPayment(ctx, {
-      customerId,
-      documentId: doc.id,
-      method: p.method,
-      amount: Number(p.amount),
-      reference: `POS ${doc.reference}`,
-    });
+      : due > 0.005 ? [{ method: input.method ?? "cash", amount: due }] : [];
+  try {
+    checkPayments(payments, due > 0.005 ? due : 0);
+    for (const p of payments) {
+      await registerCustomerPayment(ctx, {
+        customerId,
+        documentId: doc.id,
+        method: p.method,
+        amount: Number(p.amount),
+        reference: `POS ${doc.reference}`,
+      });
+    }
+  } catch (e) {
+    throw new Error(`Facture ${doc.reference} créée mais encaissement non enregistré (${e instanceof Error ? e.message : "erreur"}). Ne refaites pas la vente : encaissez-la dans Ventes → Règlements.`);
   }
 
   const cashDue = payments.filter((p) => p.method === "cash").reduce((s, p) => s + Number(p.amount), 0);
@@ -72,7 +120,7 @@ export async function posCheckout(
       ? Math.max(0, Math.round((input.receivedAmount - cashDue) * 100) / 100)
       : 0;
 
-  return { documentId: doc.id, reference: doc.reference, total, change, status: "PAID" as const };
+  return { documentId: doc.id, reference: doc.reference, total, change, advance, status: "PAID" as const };
 }
 
 /** Catalogue POS : articles actifs avec stock disponible dans l'agence. */

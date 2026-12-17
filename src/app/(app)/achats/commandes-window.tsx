@@ -10,7 +10,8 @@ import { CheckCircle2, ClipboardList, FileDown, PackageCheck, RotateCcw, Send, P
 import { Window, Flash, Stat, StatRow, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
-import { createSupplierInvoiceAction, orderPurchaseOrderAction, receivePurchaseOrderAction } from "./actions";
+import { InvoiceCreated, type CreatedInvoice } from "./invoice-created";
+import { invoiceOrderAction, orderPurchaseOrderAction, receivePurchaseOrderAction } from "./actions";
 import { ORDER_LABEL, ORDER_PILL, isReturnable, type Order } from "./types";
 
 const FILTERS = [
@@ -26,6 +27,7 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreatedInvoice | null>(null);
   const [, startTransition] = useTransition();
 
   const toProcess = (o: Order) => ["DRAFT", "ORDERED", "PARTIALLY_RECEIVED", "RECEIVED"].includes(o.status);
@@ -34,15 +36,20 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
     return props.orders.filter((o) => (filter === "ALL" || toProcess(o)) && (!q || o.reference.toLowerCase().includes(q) || o.supplier.toLowerCase().includes(q)));
   }, [props.orders, filter, search]);
 
-  function run(id: string, action: () => Promise<{ ok: boolean; error?: string; reference?: string }>, msg: string) {
+  function run(id: string, action: () => Promise<{ ok: boolean; error?: string; reference?: string; invoiceId?: string }>, msg: string) {
     setError(null);
     setNotice(null);
+    setCreated(null);
     setPendingId(id);
     startTransition(async () => {
       const res = await action();
       setPendingId(null);
       if (!res.ok) setError(res.error ?? "Erreur.");
-      else { setNotice(res.reference ? `${msg} (${res.reference}).` : `${msg}.`); router.refresh(); }
+      else {
+        if (res.invoiceId && res.reference) setCreated({ id: res.invoiceId, reference: res.reference });
+        else setNotice(res.reference ? `${msg} (${res.reference}).` : `${msg}.`);
+        router.refresh();
+      }
     });
   }
 
@@ -60,6 +67,7 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
       actions={props.canCreate ? <Link className="btn btn-primary btn-sm" href="/achats/nouvelle-commande">Nouvelle commande</Link> : undefined}
     >
       <Flash notice={notice} error={error} />
+      <InvoiceCreated invoice={created} showLink />
       {draftId && <DraftEditor kind="purchase" id={draftId} onClose={() => setDraftId(null)} />}
       <StatRow>
         <Stat label="Brouillons à envoyer" value={drafts} tone={drafts ? "amber" : undefined} />
@@ -111,9 +119,9 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
                           {busy ? <Spinner size={13} /> : <PackageCheck size={13} />} Réceptionner
                         </button>
                       )}
-                      {(o.status === "RECEIVED" || o.status === "PARTIALLY_RECEIVED") && props.canCreate && (
-                        <button className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} disabled={busy}
-                          onClick={() => run(o.id, () => createSupplierInvoiceAction({ supplierId: o.supplierId, orderId: o.id }), "Facture fournisseur créée")}>
+                      {(o.status === "RECEIVED" || o.status === "PARTIALLY_RECEIVED" || ((o.status === "DRAFT" || o.status === "ORDERED") && props.canValidate)) && props.canCreate && (
+                        <button className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} disabled={busy}
+                          onClick={() => run(o.id, () => invoiceOrderAction(o.id), "Facture fournisseur créée")}>
                           {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Facturer
                         </button>
                       )}

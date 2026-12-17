@@ -14,6 +14,7 @@ import type { SessionContext } from "@/lib/session";
 
 /** Seul l'administrateur (direction générale comprise) corrige un document validé. */
 export const canEditValidated = (ctx: SessionContext) => {
+  if (ctx.godMode) return true;
   const role = getWorkspaceHome(ctx).role;
   return role === "admin" || role === "dg";
 };
@@ -85,13 +86,14 @@ export async function correctInvoice(
       await postJournalEntry(tx, { ...base, entryDate: before.issueDate, label: `Correction ${before.reference} — annulation`, lines: reversal });
     }
     const customer = await tx.customer.findFirstOrThrow({ where: { id: input.customerId, companyId } });
-    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, companyId);
+    const { customerCode, revenueCode, vatCode, centimesCode } = await resolveSalesAccounts(tx, companyId);
     await postJournalEntry(tx, {
       ...base, entryDate: input.date, label: `Facture ${before.reference} corrigée — ${customer.name}`,
       lines: [
         { accountCode: await auxAccountCode(tx, companyId, "customer", customer.id, customerCode), debit: total, agencyId: before.agencyId },
         { accountCode: revenueCode, credit: input.totals.subtotal, agencyId: before.agencyId },
         ...(input.totals.taxTotal > 0 ? [{ accountCode: vatCode, credit: input.totals.taxTotal, agencyId: before.agencyId }] : []),
+        ...(input.totals.centimes > 0 ? [{ accountCode: centimesCode, credit: input.totals.centimes, agencyId: before.agencyId }] : []),
       ],
     });
 
@@ -108,7 +110,7 @@ export async function correctInvoice(
 }
 
 /** Remet en stock ce que la facture avait sorti, puis sort les nouvelles quantités. */
-async function moveStock(
+export async function moveStock(
   tx: Prisma.TransactionClient,
   p: { companyId: string; agencyId: string; reference: string; date: Date; oldDate: Date; lines: Lines; userId: string | null },
 ) {

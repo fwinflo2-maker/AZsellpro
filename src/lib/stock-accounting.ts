@@ -53,8 +53,26 @@ async function post(companyId: string): Promise<number> {
       await tx.stockMovement.updateMany({ where: { id: { in: list.map((m) => m.id) } }, data: { unitCost: list[0].item.purchasePrice } });
     }
 
+    // Ventes et avoirs : le coût des marchandises vendues est constaté à la date
+    // de la facture (même jour que la vente au 701), pas au jour de la saisie.
+    // Sinon une facture saisie le 12/12 et datée du 30/11 mettait son coût en
+    // décembre et son chiffre d'affaires en novembre (« Dépenses du jour » et
+    // « Résultat du mois » faussés). Les écritures déjà passées se corrigent
+    // d'elles-mêmes : seul l'écart par jour est comptabilisé.
+    const docRefs = [...new Set(moves.filter((m) => (m.reason === "sale" || m.reason === "credit_note") && m.reference).map((m) => m.reference!))];
+    const issueDates = new Map(
+      docRefs.length
+        ? (await tx.salesDocument.findMany({ where: { companyId, reference: { in: docRefs } }, select: { reference: true, issueDate: true } }))
+            .map((d) => [d.reference, new Date(`${iso(d.issueDate)}T12:00:00.000Z`)] as const)
+        : [],
+    );
+    const dated = moves.map((m) => ({
+      ...m,
+      createdAt: (m.reason === "sale" || m.reason === "credit_note") && m.reference ? issueDates.get(m.reference) ?? m.createdAt : m.createdAt,
+    }));
+
     const targets = stockTargets(
-      moves
+      dated
         .filter((m) => isOpen(stockDay(m.createdAt)))
         .map((m) => ({ ...m, quantity: Number(m.quantity), unitCost: Number(m.unitCost ?? m.item.purchasePrice ?? 0) })),
     );

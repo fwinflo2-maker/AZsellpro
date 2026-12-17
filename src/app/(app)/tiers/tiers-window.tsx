@@ -351,7 +351,7 @@ export function TiersWindow(props: {
                     </td>
                     <td className="cell-muted" style={{ fontSize: 12 }}>{r.phone ?? r.email ?? "—"}</td>
                     {isCustomer && <td className="num">{amount(r.creditLimit)}</td>}
-                    <td className="num" style={{ color: abnormal(props.kind, (r.debit ?? 0) - (r.credit ?? 0)) ? "var(--amber, #b45309)" : undefined }}>{soldeText((r.debit ?? 0) - (r.credit ?? 0))}</td>
+                    <td className="num" style={{ color: soldeColor(props.kind, (r.debit ?? 0) - (r.credit ?? 0)) }}>{soldeText(props.kind, (r.debit ?? 0) - (r.credit ?? 0))}</td>
                     <td className="cell-muted" style={{ fontSize: 12 }}>{r.activity}</td>
                     {props.canEdit && (
                       <td style={{ textAlign: "right" }}>
@@ -373,9 +373,17 @@ export function TiersWindow(props: {
 }
 
 /** Solde lisible : montant absolu suivi de D (débiteur) ou C (créditeur). */
-function soldeText(bal: number) {
+function soldeText(kind: "customer" | "supplier", bal: number) {
   if (Math.abs(bal) < 0.005) return "0";
+  // Client : « − » il doit (rouge), « + » avance versée non servie.
+  if (kind === "customer") return `${bal > 0 ? "−" : "+"} ${amount(Math.abs(bal))}`;
   return `${amount(Math.abs(bal))} ${bal > 0 ? "D" : "C"}`;
+}
+
+function soldeColor(kind: "customer" | "supplier", bal: number) {
+  if (Math.abs(bal) < 0.005) return undefined;
+  if (kind === "customer") return bal > 0 ? "var(--red)" : "var(--green)";
+  return abnormal(kind, bal) ? "var(--amber, #b45309)" : undefined;
 }
 
 /** Solde anormal au sens SYSCOHADA : client créditeur (→ 419) ou fournisseur débiteur (→ 409). */
@@ -396,7 +404,7 @@ function SoldeBand({ kind, id, debit, credit }: { kind: "customer" | "supplier";
       <div style={cell}><small style={{ color: "var(--muted)" }}>Total crédit</small><div className="num"><b>{amount(credit)}</b> FCFA</div></div>
       <div style={cell}>
         <small style={{ color: "var(--muted)" }}>Solde {nature}</small>
-        <div className="num" style={{ color: abnormal(kind, bal) ? "var(--amber, #b45309)" : undefined }}><b>{amount(Math.abs(bal))}</b> FCFA</div>
+        <div className="num" style={{ color: soldeColor(kind, bal) }}><b>{kind === "customer" ? soldeText(kind, bal) : amount(Math.abs(bal))}</b> FCFA</div>
         {meaning && <small style={{ color: "var(--faint)", fontSize: 10.5 }}>{meaning}</small>}
       </div>
       <div style={{ flexBasis: "100%", fontSize: 11.5, display: "flex", gap: 14 }}>

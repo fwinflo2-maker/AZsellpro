@@ -1,6 +1,7 @@
 import { InventoryStatus, type Prisma } from "@prisma/client";
 import { categoryIdByName } from "@/lib/categories";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { nextReference } from "@/lib/refs";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
@@ -242,6 +243,7 @@ export async function importInventoryCounts(ctx: InventoryContext, inventoryId: 
  */
 export async function validateInventory(ctx: InventoryContext, inventoryId: string, opts?: { uncounted?: "keep" | "zero" }) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "stock_inventories", inventoryId);
     const inv = await loadOpenInventory(tx, ctx, inventoryId);
     const progress = await getInventoryProgress(ctx.companyId, inv.id, tx);
     const zero = opts?.uncounted === "zero";
@@ -346,6 +348,7 @@ export async function adjustStock(
   if (!input.reason?.trim()) throw new Error("Le motif de l'ajustement est obligatoire.");
 
   return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM stock_levels WHERE agency_id = ${ctx.agencyId} AND item_id = ${input.itemId} FOR UPDATE`;
     const item = await tx.item.findFirst({
       where: { id: input.itemId, companyId: ctx.companyId, isActive: true },
     });

@@ -1,11 +1,14 @@
 import { DocStatus, DocType, Prisma } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
 import { recordCashReceipt } from "@/lib/cash";
 import { logAudit } from "@/lib/audit";
+import { getCentimesRate } from "@/lib/centimes";
+import { centimesOn, documentCentimes } from "@/lib/vat-congo";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -30,6 +33,11 @@ export interface SalesContext {
    * null/undefined = pas de plafond (comportement historique).
    */
   remiseLimitPct?: number | null;
+  /**
+   * L'utilisateur peut valider lui-même une facture de ce montant : une seule
+   * validation suffit, sa remise ne repart pas dans le circuit « Notifications ».
+   */
+  selfApproves?: (total: number) => boolean;
 }
 
 const SEQ_BY_TYPE: Record<DocType, string> = {
@@ -81,7 +89,7 @@ export async function resolveSalesAccounts(tx: Prisma.TransactionClient, company
   const customerCode = byKey.get("account.sales.customer") || "411";
   const revenueCode = byKey.get("account.sales.revenue") || "701";
   const configuredVat = byKey.get("account.sales.vat");
-  if (configuredVat) return { customerCode, revenueCode, vatCode: configuredVat };
+  if (configuredVat) return { customerCode, revenueCode, vatCode: configuredVat, centimesCode: await centimesAccount(tx, companyId, configuredVat) };
 
   const vatCandidates = await tx.account.findMany({
     where: { companyId, code: { in: ["4431", "443", "444"] }, isActive: true },
@@ -89,7 +97,13 @@ export async function resolveSalesAccounts(tx: Prisma.TransactionClient, company
   });
   const codes = new Set(vatCandidates.map((a) => a.code));
   const vatCode = codes.has("443") ? "443" : codes.has("4431") ? "4431" : codes.has("444") ? "444" : "443";
-  return { customerCode, revenueCode, vatCode };
+  return { customerCode, revenueCode, vatCode, centimesCode: await centimesAccount(tx, companyId, vatCode) };
+}
+
+/** Compte des centimes additionnels (clé « account.sales.centimes »), sinon celui de la TVA. */
+async function centimesAccount(tx: Prisma.TransactionClient, companyId: string, fallback: string) {
+  const row = await tx.companySetting.findFirst({ where: { companyId, key: "account.sales.centimes" }, select: { value: true } });
+  return (typeof row?.value === "string" && row.value.trim()) || fallback;
 }
 
 // ─── Calcul des totaux (serveur — jamais faire confiance au client) ─────────
@@ -110,7 +124,9 @@ export async function computeLines(
   tx: Prisma.TransactionClient,
   companyId: string,
   lines: SalesLineInput[],
-): Promise<{ lines: ComputedLine[]; subtotal: number; taxTotal: number; total: number }> {
+  /** Taux des centimes imposé par la pièce d'origine ; sinon le réglage de l'entreprise. */
+  opts: { centimesRate?: number } = {},
+): Promise<{ lines: ComputedLine[]; subtotal: number; taxTotal: number; centimes: number; total: number }> {
   if (!lines.length) throw new Error("Le document doit contenir au moins une ligne.");
   const defaultVat = await tx.taxRate.findFirst({ where: { companyId, code: "TVA", isActive: true } });
   const vatRate = defaultVat ? Number(defaultVat.rate) : 18;
@@ -146,7 +162,9 @@ export async function computeLines(
       tax,
     });
   }
-  return { lines: computed, subtotal, taxTotal, total: subtotal + taxTotal };
+  const cents = (n: number) => Math.round(n * 100) / 100;
+  const centimes = centimesOn(cents(taxTotal), opts.centimesRate ?? (await getCentimesRate(companyId, tx)));
+  return { lines: computed, subtotal: cents(subtotal), taxTotal: cents(taxTotal), centimes, total: cents(cents(subtotal) + cents(taxTotal) + centimes) };
 }
 
 /**
@@ -155,11 +173,11 @@ export async function computeLines(
  * totale (lignes + globale) est contrôlée par rapport au brut HT.
  */
 export function applyDiscount(
-  computed: { lines: { quantity: number; unitPrice: number }[]; subtotal: number; taxTotal: number; total: number },
+  computed: { lines: { quantity: number; unitPrice: number }[]; subtotal: number; taxTotal: number; centimes: number; total: number },
   raw: number | undefined,
   remiseLimitPct?: number | null,
 ) {
-  let { subtotal, taxTotal, total } = computed;
+  let { subtotal, taxTotal, centimes, total } = computed;
   const discount = Math.round(Number(raw ?? 0) * 100) / 100;
   if (!(discount >= 0)) throw new Error("Remise invalide.");
   if (discount > 0) {
@@ -167,7 +185,8 @@ export function applyDiscount(
     const rate = subtotal > 0 ? taxTotal / subtotal : 0;
     subtotal = Math.round((subtotal - discount) * 100) / 100;
     taxTotal = Math.round(subtotal * rate * 100) / 100;
-    total = Math.round((subtotal + taxTotal) * 100) / 100;
+    centimes = computed.taxTotal > 0 ? Math.round((computed.centimes / computed.taxTotal) * taxTotal * 100) / 100 : 0;
+    total = Math.round((subtotal + taxTotal + centimes) * 100) / 100;
   }
   if (remiseLimitPct != null) {
     const gross = computed.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
@@ -176,7 +195,7 @@ export function applyDiscount(
       throw new Error(`Remise de ${remisePct.toFixed(1)} % supérieure au plafond autorisé (${remiseLimitPct} %). Validation requise.`);
     }
   }
-  return { subtotal, taxTotal, total, discount };
+  return { subtotal, taxTotal, centimes, total, discount };
 }
 
 // ─── Création d'un document commercial ──────────────────────────────────────
@@ -206,7 +225,12 @@ export async function createSalesDocument(
     });
     if (!agency) throw new Error("Agence introuvable ou inactive.");
 
-    const computed = await computeLines(tx, ctx.companyId, input.lines);
+    // Un avoir suit la facture d'origine, même si le réglage a changé depuis.
+    const origin = input.type === DocType.CREDIT_NOTE && input.parentId
+      ? await tx.salesDocument.findFirst({ where: { id: input.parentId, companyId: ctx.companyId }, select: { total: true, subtotal: true, taxTotal: true } })
+      : null;
+    const computed = await computeLines(tx, ctx.companyId, input.lines,
+      origin ? { centimesRate: Number(origin.taxTotal) > 0 ? (documentCentimes(origin) / Number(origin.taxTotal)) * 100 : 0 } : {});
     const { lines } = computed;
     const { subtotal, taxTotal, total, discount } = applyDiscount(computed, input.discount, ctx.remiseLimitPct);
 
@@ -272,7 +296,8 @@ export async function createSalesDocument(
   const remiseAmount =
     Number(doc.discount) +
     doc.lines.reduce((s, l) => s + Number(l.quantity) * Number(l.unitPrice) * (Number(l.discount) / 100), 0);
-  if (remiseAmount > 0) {
+  const direct = input.type === DocType.INVOICE && (ctx.selfApproves?.(Number(doc.total)) ?? false);
+  if (remiseAmount > 0 && !direct) {
     await maybeCreateApprovalRequest({
       companyId: ctx.companyId, documentType: "REMISE", documentId: doc.id,
       requesterId: ctx.userId ?? null, agencyId: ctx.agencyId, amount: Math.round(remiseAmount * 100) / 100,
@@ -281,10 +306,86 @@ export async function createSalesDocument(
   return doc;
 }
 
+/** Délai pendant lequel une facture identique est tenue pour un double envoi. */
+const TWIN_WINDOW_MS = 10 * 60 * 1000;
+
+/**
+ * Facture identique saisie il y a moins de 10 minutes par le même utilisateur
+ * (même agence, même client, même acheteur comptoir, mêmes lignes) : c'est un
+ * nouvel envoi de la même vente (le 12/12/2026, FAC-2026-00004/5/6/8 : une
+ * vente enregistrée et encaissée quatre fois en 4 minutes). Renvoie sa référence.
+ */
+export async function findRecentTwinInvoice(
+  ctx: SalesContext,
+  input: { customerId: string; buyerName?: string | null; lines: SalesLineInput[] },
+): Promise<{ id: string; reference: string } | null> {
+  const key = (l: { itemId?: string | null; description: string; quantity: unknown; unitPrice: unknown; discount?: unknown }) =>
+    [l.itemId || l.description.trim(), Number(l.quantity), Number(l.unitPrice), Number(l.discount ?? 0)].join("x");
+  const wanted = input.lines.map(key).sort().join(";");
+  const recent = await prisma.salesDocument.findMany({
+    where: {
+      companyId: ctx.companyId, agencyId: ctx.agencyId, customerId: input.customerId, type: DocType.INVOICE,
+      createdById: ctx.userId ?? null, status: { not: DocStatus.CANCELLED },
+      createdAt: { gte: new Date(Date.now() - TWIN_WINDOW_MS) },
+    },
+    select: { id: true, reference: true, lines: { select: { itemId: true, description: true, quantity: true, unitPrice: true, discount: true } } },
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+  const twins = recent.filter((d) => d.lines.map(key).sort().join(";") === wanted);
+  if (!twins.length) return null;
+  const buyer = (input.buyerName ?? "").trim().toLocaleLowerCase("fr");
+  const { documentBuyerMap } = await import("@/lib/counter-buyers");
+  const buyers = await documentBuyerMap(twins.map((d) => d.id));
+  const twin = twins.find((d) => (buyers.get(d.id)?.name ?? "").trim().toLocaleLowerCase("fr") === buyer);
+  return twin ? { id: twin.id, reference: twin.reference } : null;
+}
+
+/**
+ * « Créer et valider » en une fois (facture directe, point de vente) : si la
+ * validation échoue, le brouillon qui vient d'être créé est supprimé. Sinon
+ * chaque nouvel essai laissait une facture de plus (même contenu, numéro suivant).
+ * Le brouillon est gardé s'il attend un circuit de validation (remise…).
+ * Renvoie true si le brouillon a été conservé pour ce circuit.
+ */
+export async function discardFailedDraft(companyId: string, documentId: string): Promise<boolean> {
+  try {
+    const d = await prisma.salesDocument.findFirst({
+      where: { id: documentId, companyId },
+      select: { status: true, _count: { select: { payments: true } } },
+    });
+    if (!d || d.status !== DocStatus.DRAFT || d._count.payments > 0) return false;
+    if (await prisma.approvalRequest.count({ where: { companyId, documentId, status: "EN_ATTENTE" } })) return true;
+    const { ensureSalesRepTables } = await import("@/lib/sales-reps");
+    await ensureSalesRepTables();
+    await prisma.$transaction(async (tx) => {
+      await tx.approvalDecision.deleteMany({ where: { request: { companyId, documentId } } });
+      await tx.approvalRequest.deleteMany({ where: { companyId, documentId } });
+      await tx.$executeRaw`DELETE FROM sales_rep_documents WHERE document_id = ${documentId}`;
+      await tx.$executeRaw`DELETE FROM counter_buyer_documents WHERE document_id = ${documentId}`;
+      await tx.documentLine.deleteMany({ where: { documentId } });
+      await tx.salesDocument.delete({ where: { id: documentId } });
+    });
+  } catch {
+    // Le nettoyage ne doit pas masquer l'erreur d'origine.
+  }
+  return false;
+}
+
 // ─── Validation d'une facture : stock OUT + créance + écriture VE ───────────
 
-export async function validateInvoice(ctx: SalesContext & { userId?: string | null }, documentId: string) {
+export async function validateInvoice(
+  ctx: SalesContext & { userId?: string | null },
+  documentId: string,
+  opts: { useAdvances?: boolean; incomingPayment?: number } = {},
+) {
+  // Avances du client : préparées hors transaction (création des tables au besoin).
+  const { applyAdvances, availableAdvances } = await import("@/lib/advances");
+  const { documentBuyerMap } = await import("@/lib/counter-buyers");
+  const buyerOfDoc = (await documentBuyerMap([documentId])).get(documentId)?.id ?? null;
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "sales_documents", documentId);
+    await tx.$queryRaw`SELECT c.id FROM customers c JOIN sales_documents d ON d.customer_id = c.id WHERE d.id = ${documentId} FOR UPDATE`;
     const doc = await tx.salesDocument.findFirst({
       where: { id: documentId, companyId: ctx.companyId, type: DocType.INVOICE },
       include: { lines: true, customer: true, agency: true },
@@ -295,6 +396,8 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
 
     // Plafond de crédit client
     const customer = doc.customer;
+    // Acheteur dont les avances servent cette facture ("" = client enregistré).
+    const advanceBuyer = opts.useAdvances === false ? null : isCounterCustomer(customer) ? buyerOfDoc : "";
     if (Number(customer.creditLimit) > 0) {
       const unpaid = await tx.salesDocument.aggregate({
         where: {
@@ -306,7 +409,9 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
         _sum: { total: true, paidAmount: true },
       });
       const open = Number(unpaid._sum.total ?? 0) - Number(unpaid._sum.paidAmount ?? 0);
-      if (open + Number(doc.total) > Number(customer.creditLimit)) {
+      const advance = (await availableAdvances(tx, ctx.companyId, customer.id, advanceBuyer)).reduce((s, a) => s + a.remaining, 0);
+      // incomingPayment : acompte encaissé juste après la validation.
+      if (open + Number(doc.total) - advance - (opts.incomingPayment ?? 0) > Number(customer.creditLimit)) {
         throw new Error(`Plafond de crédit dépassé pour ${customer.name} (limite ${customer.creditLimit} FCFA).`);
       }
     }
@@ -325,10 +430,11 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
       if (available < qty) {
         throw new Error(`Stock insuffisant pour ${item.name} à ${doc.agency.name ?? "cette agence"} (${available} < ${qty}).`);
       }
-      await tx.stockLevel.update({
-        where: { agencyId_itemId: { agencyId: doc.agencyId, itemId: item.id } },
+      const taken = await tx.stockLevel.updateMany({
+        where: { agencyId: doc.agencyId, itemId: item.id, quantity: { gte: qty } },
         data: { quantity: { decrement: qty } },
       });
+      if (!taken.count) throw new Error(`Stock insuffisant pour ${item.name} : il vient d'être vendu ailleurs.`);
       await tx.stockMovement.create({
         data: {
           companyId: ctx.companyId,
@@ -344,16 +450,29 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
       });
     }
 
+    // Acompte : les avances déjà versées sont imputées sur la facture. Aucune
+    // écriture ici, l'encaissement de l'avance a déjà crédité le compte client.
+    const acompte = await applyAdvances(tx, {
+      companyId: ctx.companyId, customerId: doc.customerId, buyerId: advanceBuyer,
+      documentId: doc.id, due: Number(doc.total) - Number(doc.paidAmount),
+    });
+    const paidAfter = Number(doc.paidAmount) + acompte;
+
     const updated = await tx.salesDocument.update({
       where: { id: doc.id },
-      data: { status: DocStatus.VALIDATED, validatedAt: new Date() },
+      data: {
+        status: acompte <= 0 ? DocStatus.VALIDATED : paidAfter >= Number(doc.total) - 0.005 ? DocStatus.PAID : DocStatus.PARTIALLY_PAID,
+        paidAmount: paidAfter,
+        validatedAt: new Date(),
+      },
     });
 
     // Écriture comptable VE : 411 Clients (débit TTC) / 701 Ventes (crédit HT) / 444 TVA (crédit)
     const subtotal = Number(doc.subtotal);
     const taxTotal = Number(doc.taxTotal);
     const total = Number(doc.total);
-    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, ctx.companyId);
+    const centimes = documentCentimes(doc);
+    const { customerCode, revenueCode, vatCode, centimesCode } = await resolveSalesAccounts(tx, ctx.companyId);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: "VE",
@@ -368,6 +487,7 @@ export async function validateInvoice(ctx: SalesContext & { userId?: string | nu
         { accountCode: await auxAccountCode(tx, ctx.companyId, "customer", doc.customerId, customerCode), debit: total, agencyId: doc.agencyId },
         { accountCode: revenueCode, credit: subtotal, agencyId: doc.agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, credit: taxTotal, agencyId: doc.agencyId }] : []),
+        ...(centimes > 0 ? [{ accountCode: centimesCode, credit: centimes, agencyId: doc.agencyId }] : []),
       ],
     });
 
@@ -421,6 +541,7 @@ export async function convertSalesDocument(
   targetType?: DocType,
 ) {
   const converted = await prisma.$transaction(async (tx) => {
+    await lockRow(tx, "sales_documents", documentId);
     const doc = await tx.salesDocument.findFirst({
       where: { id: documentId, companyId: ctx.companyId },
       include: { lines: true, customer: true, agency: true },
@@ -429,9 +550,10 @@ export async function convertSalesDocument(
     if (doc.agencyId !== ctx.agencyId) throw new Error("Document hors de votre agence.");
     const expected = NEXT_TYPE[doc.type];
     const target = targetType ?? expected;
-    // Un devis peut aussi être facturé directement (le stock sort à la validation de la facture).
+    // Devis et commande peuvent aussi être facturés directement (le stock sort à la validation de la facture).
     const quoteToInvoice = doc.type === DocType.QUOTE && target === DocType.INVOICE;
-    if (!target || (target !== expected && !quoteToInvoice)) {
+    const orderToInvoice = doc.type === DocType.ORDER && target === DocType.INVOICE;
+    if (!target || (target !== expected && !quoteToInvoice && !orderToInvoice)) {
       throw new Error(`Un ${TYPE_LABEL[doc.type].toLowerCase()} ne peut pas être converti en ${target ? TYPE_LABEL[target].toLowerCase() : "ce type"}.`);
     }
     if (doc.status !== DocStatus.VALIDATED) {
@@ -441,7 +563,7 @@ export async function convertSalesDocument(
     // Empêche les doublons : un seul document « suivant » par parent.
     const existing = await tx.salesDocument.findFirst({
       // Un devis ne suit qu'une voie : commande OU facture (jamais les deux).
-      where: { companyId: ctx.companyId, parentId: doc.id, type: doc.type === DocType.QUOTE ? { in: [DocType.ORDER, DocType.INVOICE] } : target },
+      where: { companyId: ctx.companyId, parentId: doc.id, status: { not: DocStatus.CANCELLED }, type: doc.type === DocType.QUOTE ? { in: [DocType.ORDER, DocType.INVOICE] } : doc.type === DocType.ORDER ? { in: [DocType.DELIVERY, DocType.INVOICE] } : target },
     });
     if (existing) throw new Error(`Ce document a déjà été converti (${existing.reference}).`);
 
@@ -507,6 +629,8 @@ export async function convertSalesDocument(
 
 async function validateCreditNote(ctx: SalesContext & { userId?: string | null }, documentId: string) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "sales_documents", documentId);
+    await tx.$queryRaw`SELECT p.id FROM sales_documents p JOIN sales_documents n ON n.parent_id = p.id WHERE n.id = ${documentId} FOR UPDATE`;
     const doc = await tx.salesDocument.findFirst({
       where: { id: documentId, companyId: ctx.companyId, type: DocType.CREDIT_NOTE },
       include: { lines: true, customer: true, agency: true },
@@ -540,6 +664,25 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
       });
       if (Number(credited._sum.total ?? 0) + Number(doc.total) > Number(parent.total) + 0.005) {
         throw new Error(`Le cumul des avoirs (${Number(credited._sum.total ?? 0) + Number(doc.total)} FCFA) dépasse le total de la facture ${parent.reference}.`);
+      }
+    }
+
+    if (parent) {
+      const [sold, returned] = await Promise.all([
+        tx.documentLine.findMany({ where: { documentId: parent.id }, select: { itemId: true, quantity: true } }),
+        tx.documentLine.findMany({
+          where: { document: { companyId: ctx.companyId, parentId: parent.id, type: DocType.CREDIT_NOTE, status: { in: [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID, DocStatus.PAID] } } },
+          select: { itemId: true, quantity: true },
+        }),
+      ]);
+      const left = new Map<string, number>();
+      for (const l of sold) if (l.itemId) left.set(l.itemId, (left.get(l.itemId) ?? 0) + Number(l.quantity));
+      for (const l of returned) if (l.itemId) left.set(l.itemId, (left.get(l.itemId) ?? 0) - Number(l.quantity));
+      for (const l of doc.lines) {
+        if (!l.itemId) continue;
+        const rest = (left.get(l.itemId) ?? 0) - Number(l.quantity);
+        if (rest < -0.0005) throw new Error(`Retour supérieur à la quantité facturée pour « ${l.description} » (facture ${parent.reference}).`);
+        left.set(l.itemId, rest);
       }
     }
 
@@ -578,7 +721,8 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
     const subtotal = Number(doc.subtotal);
     const taxTotal = Number(doc.taxTotal);
     const total = Number(doc.total);
-    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, ctx.companyId);
+    const centimes = documentCentimes(doc);
+    const { customerCode, revenueCode, vatCode, centimesCode } = await resolveSalesAccounts(tx, ctx.companyId);
     await postJournalEntry(tx, {
       companyId: ctx.companyId,
       journalCode: "VE",
@@ -593,6 +737,7 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
         { accountCode: await auxAccountCode(tx, ctx.companyId, "customer", doc.customerId, customerCode), credit: total, agencyId: doc.agencyId },
         { accountCode: revenueCode, debit: subtotal, agencyId: doc.agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, debit: taxTotal, agencyId: doc.agencyId }] : []),
+        ...(centimes > 0 ? [{ accountCode: centimesCode, debit: centimes, agencyId: doc.agencyId }] : []),
       ],
     });
 
@@ -693,7 +838,7 @@ export async function settleCounterInvoice(ctx: SalesContext, documentId: string
 export async function validateSalesDocument(
   ctx: SalesContext & { userId?: string | null },
   documentId: string,
-  opts: { settleCounter?: boolean } = {},
+  opts: { settleCounter?: boolean; useAdvances?: boolean; incomingPayment?: number } = {},
 ) {
   const { assertNoPendingApproval } = await import("@/lib/approvals");
   await assertNoPendingApproval(ctx.companyId, "REMISE", documentId);
@@ -717,7 +862,7 @@ export async function validateSalesDocument(
         await assertOpenCashSession(prisma, ctx.agencyId);
       }
     }
-    const validated = doc.type === DocType.INVOICE ? await validateInvoice(ctx, documentId) : await validateCreditNote(ctx, documentId);
+    const validated = doc.type === DocType.INVOICE ? await validateInvoice(ctx, documentId, { useAdvances: opts.useAdvances ?? opts.settleCounter !== false, incomingPayment: opts.incomingPayment }) : await validateCreditNote(ctx, documentId);
     if (doc.type === DocType.INVOICE && opts.settleCounter !== false) await settleCounterInvoice(ctx, documentId);
     const { certifyAfterValidation } = await import("@/lib/sfec");
     await certifyAfterValidation(ctx.companyId, documentId, ctx.userId ?? null);
@@ -793,6 +938,7 @@ export async function registerCustomerPayment(
   if (!accountCode) throw new Error(`Moyen de paiement « ${input.method} » non supporté.`);
 
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "customers", input.customerId);
     const customer = await tx.customer.findFirst({
       where: { id: input.customerId, companyId: ctx.companyId, isActive: true },
     });
@@ -916,6 +1062,9 @@ export async function listSalesDocuments(
   return prisma.salesDocument.findMany({
     where: {
       companyId,
+      // Les pièces annulées (doublons) ne s'affichent plus : elles restent en base
+      // pour la traçabilité (journal d'audit, écritures contre-passées).
+      status: { not: DocStatus.CANCELLED },
       ...(opts.type ? { type: opts.type } : {}),
       ...(opts.agencyIds?.length ? { agencyId: { in: opts.agencyIds } } : {}),
     },

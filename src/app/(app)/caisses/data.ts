@@ -12,7 +12,7 @@ export interface CashSession {
   openedAt: string; closedAt: string | null;
   opening: number; theoretical: number; closing: number | null; variance: number | null;
   status: string; ins: number; outs: number; movements: CashMovement[];
-  /** Envoyé au siège / en banque à la clôture, et ce qui reste dans la caisse. */
+  /** Envoyé à la caisse coffre / en banque à la clôture, et ce qui reste dans la caisse. */
   sent: number; remaining: number;
 }
 export interface CashRegister { id: string; name: string; agency: string }

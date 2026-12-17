@@ -126,15 +126,15 @@ export default async function CreancesDettesPage({ searchParams }: { searchParam
                 <td colSpan={3}>Total {isC ? "clients" : "fournisseurs"}</td>
                 <td className="num">{amount(data.totals.debit)}</td>
                 <td className="num">{amount(data.totals.credit)}</td>
-                <td className="num">{amount(data.totals.soldeD)}</td>
-                <td className="num">{amount(data.totals.soldeC)}</td>
+                <td className="num solde-total">{amount(data.totals.soldeD)}</td>
+                <td className="num solde-total">{amount(data.totals.soldeC)}</td>
               </tr>
               {!q && (
                 <tr className="cell-muted">
                   <td colSpan={3}>Balance générale — comptes {isC ? "411 à 419" : "401 à 409"}</td>
                   <td className="num">{amount(data.general.debit)}</td>
                   <td className="num">{amount(data.general.credit)}</td>
-                  <td className="num" colSpan={2}>
+                  <td className="num solde-total" colSpan={2}>
                     {(() => { const g = data.general.debit - data.general.credit; return `${amount(Math.abs(g))} ${g >= 0 ? "D" : "C"}`; })()}
                   </td>
                 </tr>

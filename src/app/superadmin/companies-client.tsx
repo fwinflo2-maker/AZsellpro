@@ -1,5 +1,6 @@
 "use client";
 
+import { GodModeButton } from "./god-mode-button";
 import Link from "next/link";
 import { useState, useTransition, type CSSProperties } from "react";
 import { CalendarClock, Copy, Eye, KeyRound, Pencil, Power, Trash2, X } from "lucide-react";
@@ -197,6 +198,7 @@ export function SuperadminCompanies({ companies, initialFilter }: { companies: C
                   <Link className="icon-btn" href={`/superadmin/entreprises/${c.id}`} aria-label={`Ouvrir ${c.name}`} title="Agences et utilisateurs">
                     <Eye size={14} />
                   </Link>
+                  <GodModeButton companyId={c.id} companyName={c.name} compact />
                   <button className="icon-btn" onClick={() => openEdit(c)} disabled={pending} aria-label={`Modifier ${c.name}`} title="Modifier">
                     <Pencil size={14} />
                   </button>

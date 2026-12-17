@@ -1,5 +1,6 @@
 import { Prisma, TransferStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { nextReference } from "@/lib/refs";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
@@ -121,6 +122,7 @@ export async function createTransfer(
 
 export async function validateTransfer(ctx: TransferContext & { agencyIds: string[] }, transferId: string) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "stock_transfers", transferId);
     const t = await loadTransfer(tx, ctx.companyId, transferId, ctx.agencyIds);
     if (t.status !== TransferStatus.REQUESTED && t.status !== TransferStatus.DRAFT) {
       throw new Error(`Transfert déjà ${TRANSFER_STATUS_LABEL[t.status].toLowerCase()}.`);
@@ -160,6 +162,7 @@ export async function validateTransfer(ctx: TransferContext & { agencyIds: strin
 
 export async function shipTransfer(ctx: TransferContext & { agencyIds: string[] }, transferId: string) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "stock_transfers", transferId);
     const t = await loadTransfer(tx, ctx.companyId, transferId, ctx.agencyIds);
     if (t.status !== TransferStatus.VALIDATED) {
       throw new Error(`Le transfert doit être validé avant expédition (statut ${TRANSFER_STATUS_LABEL[t.status].toLowerCase()}).`);
@@ -175,10 +178,11 @@ export async function shipTransfer(ctx: TransferContext & { agencyIds: string[] 
       if (available < qty) {
         throw new Error(`Stock source insuffisant pour expédier ${qty} (dispo ${available}).`);
       }
-      await tx.stockLevel.update({
-        where: { agencyId_itemId: { agencyId: t.sourceId, itemId: line.itemId } },
+      const taken = await tx.stockLevel.updateMany({
+        where: { agencyId: t.sourceId, itemId: line.itemId, quantity: { gte: qty } },
         data: { quantity: { decrement: qty } },
       });
+      if (!taken.count) throw new Error("Stock source insuffisant : il vient d'être utilisé.");
       await tx.stockMovement.create({
         data: {
           companyId: ctx.companyId,
@@ -229,6 +233,7 @@ export async function receiveTransfer(
   receivedLines?: { lineId: string; quantity: number }[],
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "stock_transfers", transferId);
     const t = await loadTransfer(tx, ctx.companyId, transferId, ctx.agencyIds);
     if (t.status !== TransferStatus.SHIPPED) {
       throw new Error(`Réception impossible (statut ${TRANSFER_STATUS_LABEL[t.status].toLowerCase()}).`);

@@ -6,9 +6,9 @@ import { amount } from "@/lib/format";
 import { buildXlsx } from "@/lib/xlsx-writer";
 import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { generateExecutiveReportPdf, type ReportRowStyle } from "@/lib/pdf/report-pdf";
-import { STATEMENT_KINDS, buildStatement, canSeeStatement, parseStatementParams } from "@/lib/account-statement";
+import { STATEMENT_KINDS, buildStatement, canSeeStatement, parseStatementParams, statementColumns } from "@/lib/account-statement";
 
-// Relevé de compte : /api/releves?type=client|fournisseur|banque|caisse&id=&du=&au=&format=pdf|excel
+// Relevé de compte : /api/releves?type=client|fournisseur|banque|caisse|coffre|transferts|ventes|achats&id=&du=&au=&format=pdf|excel
 
 export async function GET(request: Request) {
   const ctx = await getSessionContext();
@@ -21,6 +21,7 @@ export async function GET(request: Request) {
 
   const format = url.searchParams.get("format") === "pdf" ? "pdf" : "excel";
   const label = STATEMENT_KINDS.find((k) => k.kind === kind)!.label;
+  const [debitLabel, creditLabel, balanceLabel] = statementColumns(kind);
   const fr = (v: string) => v.split("-").reverse().join("/");
   const file = `releve-${kind}-${from}-${until}`;
   await logAudit({ companyId: ctx.companyId, userId: ctx.dbUser?.id ?? null, action: "export", entity: "account_statement", entityId: id!, detail: `Relevé ${label} ${data.accountName} du ${fr(from)} au ${fr(until)} (${format})` });
@@ -28,7 +29,7 @@ export async function GET(request: Request) {
   if (format === "excel") {
     const rows: (string | number | null)[][] = [
       [`Relevé de compte — ${label}`], [data.accountName], [`Compte ${data.accountNo}`], [`Du ${fr(from)} au ${fr(until)}`], [],
-      ["Date", "Heure", "Type", "N° pièce", "Réf.", "Désignation", "Débit", "Crédit", "Solde", "Agence"],
+      ["Date", "Heure", "Type", "N° pièce", "Réf.", "Désignation", debitLabel, creditLabel, balanceLabel, "Agence"],
       [fr(from), "", "", "", "", "Solde d'ouverture", null, null, data.opening],
       ...data.lines.map((l) => [l.date, l.time, l.type, l.number, l.ref, [l.label, ...l.detail].join(" | "), l.debit || null, l.credit || null, l.balance, data.agency]),
       ["", "", "", "", "", "TOTAUX · SOLDE ACTUEL", data.totalDebit, data.totalCredit, data.closing],
@@ -69,15 +70,15 @@ export async function GET(request: Request) {
     meta: [["Compte", data.accountName], ["N° de compte", data.accountNo], ["Période", `${fr(from)} — ${fr(until)}`], ["Lignes", String(data.lines.length)]],
     kpis: [
       { label: "Solde d'ouverture", value: amount(data.opening) },
-      { label: "Total débit", value: amount(data.totalDebit) },
-      { label: "Total crédit", value: amount(data.totalCredit) },
+      { label: `Total ${debitLabel.toLowerCase()}`, value: amount(data.totalDebit) },
+      { label: `Total ${creditLabel.toLowerCase()}`, value: amount(data.totalCredit) },
       { label: "Solde actuel", value: amount(data.closing) },
     ],
     blocks: [{
       type: "table",
       title: data.accountName,
       subtitle: "Montants en FCFA",
-      headers: ["Date", "Type", "N° / Réf.", "Désignation", "Débit", "Crédit", "Solde", ...(data.agency ? ["Agence"] : [])],
+      headers: ["Date", "Type", "N° / Réf.", "Désignation", debitLabel, creditLabel, balanceLabel, ...(data.agency ? ["Agence"] : [])],
       widths: [9, 9, 13, 34, 10, 10, 11, ...(data.agency ? [6] : [])],
       numericCols: [4, 5, 6],
       rows: body,

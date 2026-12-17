@@ -53,12 +53,14 @@ export interface SessionPayload {
   pid: string;
   /** userSession.id — null pour les sessions héritées sans session serveur. */
   sid?: string | null;
+  /** Session « mode God » ouverte par un superadministrateur. */
+  god?: boolean;
   exp: number;
 }
 
-export function signSession(userId: string, sessionId?: string | null): string {
+export function signSession(userId: string, sessionId?: string | null, god = false): string {
   const payload = b64url(
-    JSON.stringify({ pid: userId, sid: sessionId ?? null, exp: Date.now() + MAX_AGE * 1000 }),
+    JSON.stringify({ pid: userId, sid: sessionId ?? null, exp: Date.now() + MAX_AGE * 1000, ...(god ? { god: true } : {}) }),
   );
   return `${payload}.${hmac(payload)}`;
 }

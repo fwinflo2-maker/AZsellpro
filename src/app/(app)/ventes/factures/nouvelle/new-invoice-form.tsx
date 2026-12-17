@@ -2,7 +2,7 @@
 
 import { DocumentPreview } from "@/components/document-preview";
 import Link from "next/link";
-import { useMemo, useState, useTransition, type CSSProperties } from "react";
+import { useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import {
   Barcode,
@@ -24,6 +24,7 @@ import type { PrintDocumentData } from "@/lib/documents";
 import type { SalesLineInput } from "@/lib/sales";
 import { amount, dateFr } from "@/lib/format";
 import { ComboSelect } from "@/components/combo-select";
+import { centimesOn } from "@/lib/vat-congo";
 
 const PAYMENT_METHODS = [
   { value: "cash", label: "Espèces" },
@@ -129,6 +130,10 @@ export function NewInvoiceForm(props: {
   nextReference: string;
   today: string;
   vatRate: number;
+  /** Centimes additionnels en % de la TVA (0 = non appliqués). */
+  centimesRate?: number;
+  /** Avances déjà versées et non servies, par client. */
+  advances?: Record<string, number>;
   documentHeader?: string | null;
   documentFooter?: string | null;
   company: PrintDocumentData["company"];
@@ -142,9 +147,11 @@ export function NewInvoiceForm(props: {
 }) {
   const router = useRouter();
   const [pendingAction, setPendingAction] = useState<"save" | "validate" | null>(null);
+  const submitLock = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [previewFormat, setPreviewFormat] = useState<"a4" | "thermal">("a4");
 
   const [customerId, setCustomerId] = useState(props.initialCustomerId ?? props.customers[0]?.id ?? "");
   const [customerQuery, setCustomerQuery] = useState("");
@@ -158,6 +165,7 @@ export function NewInvoiceForm(props: {
   const [salesRepId, setSalesRepId] = useState<string>("");
   const [buyerName, setBuyerName] = useState<string>("");
   const [buyerPhone, setBuyerPhone] = useState<string>("");
+  const [advance, setAdvance] = useState<string>("");
 
   const [lines, setLines] = useState<Line[]>([
     { key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 },
@@ -203,9 +211,10 @@ export function NewInvoiceForm(props: {
       ht += lineHt;
       tax += (lineHt * rateOf(l.itemId)) / 100;
     }
-    return { brut, remise, ht, tax, total: ht + tax };
+    const centimes = centimesOn(tax, props.centimesRate ?? 0);
+    return { brut, remise, ht, tax, centimes, total: ht + tax + centimes };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lines, props.vatRate, props.items]);
+  }, [lines, props.vatRate, props.centimesRate, props.items]);
 
   const isCounter = customer?.isCounter ?? false;
   const agencyReps = (props.salesReps ?? []).filter((r) => !r.agencyId || r.agencyId === agencyId);
@@ -213,7 +222,10 @@ export function NewInvoiceForm(props: {
   const accountCustomers = props.customers.filter((c) => !c.isCounter);
   const creditLimit = isCounter ? 0 : customer?.creditLimit ?? 0;
   const creditUsedAmt = props.creditUsed[customerId] ?? 0;
-  const creditProjected = creditUsedAmt + totals.total;
+  const availableAdvance = isCounter ? 0 : props.advances?.[customerId] ?? 0;
+  const advanceAmount = isCounter ? 0 : Math.max(0, Number(advance) || 0);
+  const remainingDue = Math.max(0, totals.total - availableAdvance - advanceAmount);
+  const creditProjected = creditUsedAmt + Math.max(0, totals.total - advanceAmount);
   const creditExceeded = creditLimit > 0 && creditProjected > creditLimit + 0.005;
   const creditRatio = creditLimit > 0 ? Math.min(1, creditUsedAmt / creditLimit) : 0;
   const creditAfterRatio = creditLimit > 0 ? Math.min(1, creditProjected / creditLimit) : 0;
@@ -319,11 +331,14 @@ export function NewInvoiceForm(props: {
       salesRepId: isCounter && salesRepId ? salesRepId : undefined,
       counterBuyerName: isCounter && buyerName.trim() ? buyerName.trim() : undefined,
       counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
+      advanceAmount: advanceAmount || undefined,
       lines: payload as SalesLineInput[],
     };
   }
 
   function submit(mode: "save" | "validate") {
+    // Un double clic n'envoie qu'une facture.
+    if (submitLock.current) return;
     setError(null);
     setNotice(null);
     const payload = buildPayload();
@@ -336,20 +351,29 @@ export function NewInvoiceForm(props: {
       setError("Indiquez la vendeuse qui a amené ce client comptoir.");
       return;
     }
+    if (mode === "save" && advanceAmount > 0) {
+      setError("L'acompte s'encaisse à la validation : cliquez « Valider et comptabiliser » ou videz le champ.");
+      return;
+    }
     if (mode === "validate" && creditExceeded) {
       setError("Plafond de crédit dépassé : la validation est bloquée.");
       return;
     }
+    submitLock.current = true;
     setPendingAction(mode);
     startTransition(async () => {
-      const res =
-        mode === "validate"
-          ? await createValidatedInvoiceAction(payload)
-          : await createSalesDocAction({ ...payload, type: "INVOICE" });
+      const res = await (mode === "validate"
+        ? createValidatedInvoiceAction(payload)
+        : createSalesDocAction({ ...payload, type: "INVOICE" })
+      ).catch(() => ({ ok: false, error: "Connexion interrompue : vérifiez la liste des factures avant de réessayer." } as { ok: boolean; error?: string; documentId?: string; warning?: string }));
       setPendingAction(null);
       if (res.ok) {
+        if (res.warning) window.alert(res.warning);
         router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
+        // Échec : le formulaire redevient utilisable (après succès, il reste
+        // verrouillé pendant l'ouverture du document).
+        submitLock.current = false;
         setError(res.error ?? "Erreur inconnue.");
       }
     });
@@ -387,7 +411,8 @@ export function NewInvoiceForm(props: {
       discount: 0,
       taxTotal: totals.tax,
       total: totals.total,
-      paidAmount: 0,
+      centimes: totals.centimes,
+      paidAmount: advanceAmount,
       paymentMethod,
       partyRoleLabel: "Facturé à",
     },
@@ -457,7 +482,7 @@ export function NewInvoiceForm(props: {
         </div>
         <div className="head-actions">
           <button className="btn btn-secondary" onClick={() => setShowPreview(true)}>
-            <Printer size={14} /> Aperçu PDF
+            <Printer size={14} /> Aperçu A4 / 80 mm
           </button>
           <button
             className="btn btn-secondary"
@@ -691,6 +716,17 @@ export function NewInvoiceForm(props: {
                     ))}
                   </select>
                 </label>
+
+                {!isCounter && (
+                  <label className="field">
+                    <span>Acompte versé maintenant (FCFA)</span>
+                    <input style={inputStyle} type="number" min={0} step="any" value={advance} placeholder="0 = aucune avance" onChange={(e) => setAdvance(e.target.value)} />
+                    <small style={{ color: "var(--faint)", fontSize: 10.5 }}>
+                      Encaissé à la validation par le mode de règlement ci-contre.
+                      {availableAdvance > 0 ? ` Avance déjà versée par ce client : ${amount(availableAdvance)} FCFA, déduite d'office.` : ""}
+                    </small>
+                  </label>
+                )}
               </div>
 
               {customer && isCounter && (
@@ -876,7 +912,16 @@ export function NewInvoiceForm(props: {
                 <div><span>Remises</span><b className="num">− {amount(totals.remise)} FCFA</b></div>
                 <div><span>Sous-total HT</span><b className="num">{amount(totals.ht)} FCFA</b></div>
                 <div><span>{mixedVat ? "TVA" : `TVA ${props.vatRate} %`}</span><b className="num">{amount(totals.tax)} FCFA</b></div>
+                {totals.centimes > 0 && (
+                  <div><span>Centimes additionnels {props.centimesRate} %</span><b className="num">{amount(totals.centimes)} FCFA</b></div>
+                )}
                 <div className="grand"><span>Total TTC</span><b className="num">{amount(totals.total)} FCFA</b></div>
+                {advanceAmount + availableAdvance > 0 && (
+                  <>
+                    <div><span>Avance / acompte</span><b className="num">− {amount(Math.min(totals.total, advanceAmount + availableAdvance))} FCFA</b></div>
+                    <div className="grand"><span>Reste à payer</span><b className="num">{amount(remainingDue)} FCFA</b></div>
+                  </>
+                )}
               </div>
             </div>
           </section>
@@ -913,6 +958,14 @@ export function NewInvoiceForm(props: {
                       <td>TVA facturée</td>
                       <td className="num">—</td>
                       <td className="num">{amount(totals.tax)}</td>
+                    </tr>
+                  )}
+                  {totals.centimes > 0 && (
+                    <tr>
+                      <td className="cell-strong num">443</td>
+                      <td>Centimes additionnels</td>
+                      <td className="num">—</td>
+                      <td className="num">{amount(totals.centimes)}</td>
                     </tr>
                   )}
                 </tbody>
@@ -1013,25 +1066,27 @@ export function NewInvoiceForm(props: {
         <div className="modal-card" style={{ maxWidth: 880, width: "95vw", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
           <header className="modal-head">
             <div>
-              <h3>Aperçu A4 — {props.nextReference}</h3>
-              <p>Rendu professionnel prêt pour impression ou enregistrement PDF.</p>
+              <h3>Aperçu {previewFormat === "thermal" ? "thermique 80 mm" : "A4"} — {props.nextReference}</h3>
+              <p>Choisissez le format puis lancez l’impression.</p>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button className="btn btn-primary btn-sm" onClick={() => window.print()}>
-                <Printer size={14} /> Imprimer / Enregistrer PDF
+            <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
+              <button type="button" className={`btn btn-sm ${previewFormat === "a4" ? "btn-primary" : "btn-secondary"}`} aria-pressed={previewFormat === "a4"} onClick={() => setPreviewFormat("a4")}>A4</button>
+              <button type="button" className={`btn btn-sm ${previewFormat === "thermal" ? "btn-primary" : "btn-secondary"}`} aria-pressed={previewFormat === "thermal"} onClick={() => setPreviewFormat("thermal")}>Thermique 80 mm</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+                <Printer size={14} /> Imprimer
               </button>
-              <button className="icon-btn" onClick={() => setShowPreview(false)} aria-label="Fermer"><X size={16} /></button>
+              <button type="button" className="icon-btn" onClick={() => setShowPreview(false)} aria-label="Fermer"><X size={16} /></button>
             </div>
           </header>
           <div className="modal-body" style={{ background: "#eef2f6", padding: 18 }}>
-            <PrintDocument data={previewData} />
+            <PrintDocument data={previewData} format={previewFormat} />
           </div>
         </div>
       </div>
     )}
 
     <div className="print-only">
-      <PrintDocument data={previewData} />
+      <PrintDocument data={previewData} format={previewFormat} />
     </div>
     </>
   );

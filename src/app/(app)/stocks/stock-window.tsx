@@ -2,11 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Tags, Boxes, ChevronLeft, ChevronRight, Pencil, SlidersHorizontal } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Tags, Boxes, ChevronLeft, ChevronRight, Pencil, Plus, SlidersHorizontal } from "lucide-react";
 import { Window, Stat, StatRow, fieldInput } from "@/components/window";
 import { amount, dateFr, fcfa } from "@/lib/format";
 import type { AgencyCol, ItemOption, Movement } from "./types";
-import { EditName } from "@/components/record-editor";
 
 const PAGE_SIZE = 15;
 
@@ -21,10 +21,12 @@ export function StockWindow(props: {
   levels: { itemId: string; agencyId: string; quantity: number }[];
   agencies: AgencyCol[];
   canEdit: boolean;
+  canCreate: boolean;
   canSeeCost: boolean;
   activeTransfers: number;
   movements: Movement[];
 }) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
   const [sortKey, setSortKey] = useState("name");
@@ -89,7 +91,12 @@ export function StockWindow(props: {
 
   return (
     <Window domain="stocks" eyebrow="Stock" title="Stock" subtitle="Quantités disponibles par agence, alertes de seuil et derniers mouvements." icon={Boxes}
-      actions={props.canEdit ? <Link className="btn btn-primary btn-sm" href="/ajustements"><SlidersHorizontal size={14} /> Modifier le stock</Link> : undefined}>
+      actions={(props.canEdit || props.canCreate) ? (
+        <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          {props.canCreate && <Link className="btn btn-secondary btn-sm" href="/articles"><Plus size={14} /> Nouvel article</Link>}
+          {props.canEdit && <Link className="btn btn-primary btn-sm" href="/ajustements"><SlidersHorizontal size={14} /> Modifier le stock</Link>}
+        </span>
+      ) : undefined}>
       <StatRow>
         <Stat label="Valeur du stock" value={props.canSeeCost ? fcfa(Math.round(stockValue)) : "—"} hint={props.canSeeCost ? "au coût d'achat" : "accès restreint"} />
         <Stat label="Articles sous le seuil" value={alerts} hint={`dont ${ruptures} en rupture`} tone={alerts ? "amber" : "green"} />
@@ -97,12 +104,12 @@ export function StockWindow(props: {
         <Stat label="Transferts en cours" value={props.activeTransfers} hint="voir la fenêtre Transferts" tone="accent" />
       </StatRow>
 
-      <div className="grid" style={{ gridTemplateColumns: "minmax(0, 1fr) 300px", alignItems: "start", gap: 18 }}>
-        <section className="card">
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 18 }}>
+        <section className="card" style={{ flex: "999 1 560px", minWidth: 0 }}>
           <header className="card-head">
             <div>
               <h2>Niveaux de stock</h2>
-              <p>Cliquer sur un en-tête pour trier.</p>
+              <p>{props.canEdit ? "Cliquer sur un article pour modifier son stock ; cliquer sur un en-tête pour trier." : "Cliquer sur un en-tête pour trier."}</p>
             </div>
             <div style={{ display: "flex", gap: 8 }}>
               <select aria-label="Filtrer par statut" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setPage(0); }}
@@ -120,6 +127,7 @@ export function StockWindow(props: {
             <table className="tbl">
               <thead>
                 <tr>
+                  {props.canEdit && <th style={{ width: 1 }}>Actions</th>}
                   <th>{sortBtn("sku", "SKU")}</th>
                   <th>{sortBtn("name", "Article")}</th>
                   {props.agencies.map((a) => <th key={a.id} className="num" title={a.name}>{sortBtn(`ag:${a.id}`, a.code)}</th>)}
@@ -127,16 +135,32 @@ export function StockWindow(props: {
                   <th className="num">Seuil</th>
                   {props.canSeeCost && <th className="num">Valeur</th>}
                   <th>Statut</th>
-                  {props.canEdit && <th />}
                 </tr>
               </thead>
               <tbody>
                 {pageRows.map((r) => {
                   const [st, pill] = statusOf(r.total, r.item.minStock);
                   return (
-                    <tr key={r.item.id}>
+                    <tr key={r.item.id} className={props.canEdit ? "is-clickable" : undefined}
+                      title={props.canEdit ? `Modifier le stock de ${r.item.rawName}` : undefined}
+                      onClick={props.canEdit ? (e) => { if (!(e.target as HTMLElement).closest("a,button")) router.push(`/ajustements?article=${r.item.id}`); } : undefined}>
+                      {props.canEdit && (
+                        <td style={{ whiteSpace: "nowrap" }}>
+                          <span style={{ display: "inline-flex", gap: 4 }}>
+                          <Link className="icon-btn" href={`/ajustements?article=${r.item.id}`} title={`Modifier le stock de ${r.item.rawName}`} aria-label={`Modifier le stock de ${r.item.rawName}`}>
+                            <SlidersHorizontal size={13} />
+                          </Link>
+                          <Link className="icon-btn" href={`/prix?article=${r.item.id}`} title={`Modifier les prix de ${r.item.rawName}`} aria-label={`Modifier les prix de ${r.item.rawName}`}>
+                            <Tags size={13} />
+                          </Link>
+                          <Link className="icon-btn" href={`/articles?id=${r.item.id}`} title={`Modifier la fiche ${r.item.rawName}`} aria-label={`Modifier la fiche ${r.item.rawName}`}>
+                            <Pencil size={13} />
+                          </Link>
+                          </span>
+                        </td>
+                      )}
                       <td className="cell-muted num">{r.item.sku}</td>
-                      <td className="cell-strong">{props.canEdit ? <EditName kind="item" id={r.item.id}>{r.item.rawName}</EditName> : r.item.rawName}</td>
+                      <td className="cell-strong">{r.item.rawName}</td>
                       {props.agencies.map((a) => {
                         const q = r.qty[a.id] ?? 0;
                         return <td key={a.id} className="num" style={{ color: q <= 0 ? "var(--faint)" : undefined }}>{q > 0 ? amount(q) : "—"}</td>;
@@ -145,25 +169,14 @@ export function StockWindow(props: {
                       <td className="num cell-muted">{amount(r.item.minStock)}</td>
                       {props.canSeeCost && <td className="num">{amount(Math.round(r.total * r.item.purchasePrice))}</td>}
                       <td><span className={`pill ${pill}`}><i />{st}</span></td>
-                      {props.canEdit && (
-                        <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                          <Link className="icon-btn" href={`/ajustements?article=${r.item.id}`} title={`Modifier le stock de ${r.item.rawName}`} aria-label={`Modifier le stock de ${r.item.rawName}`}>
-                            <SlidersHorizontal size={13} />
-                          </Link>
-                          <Link className="icon-btn" href={`/prix?article=${r.item.id}`} title={`Modifier les prix de ${r.item.rawName}`} aria-label={`Modifier les prix de ${r.item.rawName}`}>
-                            <Tags size={13} />
-                          </Link>
-                          <Link className="icon-btn" href={`/articles?id=${r.item.id}`} title={`Modifier la fiche ${r.item.rawName}`} aria-label={`Modifier ${r.item.rawName}`}>
-                            <Pencil size={13} />
-                          </Link>
-                        </td>
-                      )}
                     </tr>
                   );
                 })}
                 {pageRows.length === 0 && (
                   <tr><td colSpan={5 + props.agencies.length + (props.canSeeCost ? 1 : 0) + (props.canEdit ? 1 : 0)} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>
-                    Aucun article — ajustez la recherche ou le filtre.
+                    {props.items.length === 0
+                      ? <>Aucun article en stock.{props.canCreate && <> <Link href="/articles">Créer un article</Link>.</>}</>
+                      : "Aucun article — ajustez la recherche ou le filtre."}
                   </td></tr>
                 )}
               </tbody>
@@ -178,7 +191,7 @@ export function StockWindow(props: {
           </div>
         </section>
 
-        <section className="card">
+        <section className="card" style={{ flex: "1 1 260px", minWidth: 0 }}>
           <header className="card-head"><div><h2>Stock par agence</h2><p>Quantités{props.canSeeCost ? " et valeur" : ""}.</p></div></header>
           <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {byAgency.map((a) => (

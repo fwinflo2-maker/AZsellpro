@@ -19,13 +19,29 @@ export function AjustementsWindow(props: {
   /** Quantité actuelle par « agence:article ». */
   levels: Record<string, number>;
   canEdit: boolean;
+  /** Agence choisie dans le bandeau : ne pas en changer automatiquement. */
+  lockedAgency?: boolean;
   /** Article présélectionné (lien « Modifier le stock » depuis la fenêtre Stock). */
   defaultItemId?: string;
   history: Row[];
 }) {
   const router = useRouter();
-  const [agencyId, setAgencyId] = useState(props.defaultAgencyId || props.agencies[0]?.id || "");
+  // Agence où se trouve l'article : en vue « Toutes agences », on évite de
+  // proposer une agence vide quand l'article n'est stocké qu'ailleurs.
+  const agencyFor = (id: string, fallback: string) => {
+    if (!id || props.levels[`${fallback}:${id}`]) return fallback;
+    const holders = props.agencies.filter((a) => (props.levels[`${a.id}:${id}`] ?? 0) !== 0);
+    return holders.length === 1 ? holders[0].id : fallback;
+  };
   const [itemId, setItemId] = useState(props.defaultItemId ?? "");
+  const [agencyId, setAgencyId] = useState(() => {
+    const base = props.defaultAgencyId || props.agencies[0]?.id || "";
+    return props.lockedAgency ? base : agencyFor(props.defaultItemId ?? "", base);
+  });
+  function chooseItem(id: string) {
+    setItemId(id);
+    if (!props.lockedAgency) setAgencyId((cur) => agencyFor(id, cur));
+  }
   const [direction, setDirection] = useState<"IN" | "OUT" | "SET">("SET");
   const [qty, setQty] = useState("");
   const [reason, setReason] = useState("");
@@ -66,7 +82,7 @@ export function AjustementsWindow(props: {
             <div className="card-body">
               <div className="form-grid-2">
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Article *</span>
-                  <ComboSelect style={fieldInput} value={itemId} onChange={(e) => setItemId(e.target.value)}>
+                  <ComboSelect style={fieldInput} value={itemId} onChange={(e) => chooseItem(e.target.value)}>
                     <option value="">— Choisir un article ({props.items.length}) —</option>
                     {props.items.map((i) => <option key={i.id} value={i.id} data-search={i.barcode}>{i.name}</option>)}
                   </ComboSelect>

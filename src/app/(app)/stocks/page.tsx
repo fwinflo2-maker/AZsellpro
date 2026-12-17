@@ -42,6 +42,7 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
       levels={levels.map((l) => ({ itemId: l.itemId, agencyId: l.agencyId, quantity: Number(l.quantity) }))}
       agencies={agencies.mine}
       canEdit={ctx.can("stock", "edit")}
+      canCreate={ctx.can("stock", "create")}
       canSeeCost={cost}
       activeTransfers={activeTransfers}
       movements={movements.map((m) => ({

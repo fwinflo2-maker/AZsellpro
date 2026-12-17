@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { Dices, KeyRound, Power, Trash2, X } from "lucide-react";
 import { deleteUserAction, saveUserAction, toggleUserAction } from "../actions";
 import { generateTempPassword } from "@/lib/permissions";
-import { AgencyAssignments } from "./agency-assignments";
 import { ProfilePicker } from "./profile-picker";
 import type { AccessDraft, AdminPerms, AgencyOption, RoleRow, UserRow } from "./types";
 import { Spinner } from "@/components/spinner";
@@ -16,9 +15,9 @@ const inputStyle: CSSProperties = {
   background: "var(--surface)", font: "inherit", fontSize: 13, color: "var(--ink)",
 };
 
-function draftFromUser(u: UserRow | null, roles: RoleRow[]): AccessDraft {
+function draftFromUser(u: UserRow | null, presetRoleId: string): AccessDraft {
   if (!u) {
-    return { roleId: roles[0]?.id ?? "", agencyIds: [], agencyRoles: {}, overrides: [], specialRights: [] };
+    return { roleId: presetRoleId, agencyIds: [], agencyRoles: {}, overrides: [], specialRights: [] };
   }
   return {
     roleId: u.roleId,
@@ -40,6 +39,7 @@ export function UserSheet({
   agencies,
   perms,
   currentUserId,
+  presetRoleId = "",
   onClose,
   onChanged,
 }: {
@@ -48,6 +48,8 @@ export function UserSheet({
   agencies: AgencyOption[];
   perms: AdminPerms;
   currentUserId: string;
+  /** Poste présélectionné à la création. */
+  presetRoleId?: string;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -59,7 +61,7 @@ export function UserSheet({
   const [name, setName] = useState(user?.name ?? "");
   const [email, setEmail] = useState(user?.email ?? "");
   const [password, setPassword] = useState("");
-  const [draft, setDraft] = useState<AccessDraft>(() => draftFromUser(user, roles));
+  const [draft, setDraft] = useState<AccessDraft>(() => draftFromUser(user, presetRoleId));
   const [hoursStart, setHoursStart] = useState(user?.allowedHoursStart ?? "");
   const [hoursEnd, setHoursEnd] = useState(user?.allowedHoursEnd ?? "");
   const [ips, setIps] = useState((user?.allowedIps ?? []).join(", "));
@@ -86,10 +88,10 @@ export function UserSheet({
         allowedIps: ips.split(",").map((s) => s.trim()).filter(Boolean),
       });
       if (!res.ok) { setError(res.error ?? "Erreur."); return; }
-      setNotice(isNew ? "Compte créé — mot de passe temporaire envoyé à l'utilisateur." : "Enregistré.");
+      setNotice(isNew ? "Compte créé. Communiquez-lui son mot de passe temporaire." : "Enregistré.");
       onChanged();
       router.refresh();
-      if (isNew) { setName(""); setEmail(""); setPassword(""); setDraft(draftFromUser(null, roles)); }
+      if (isNew) { setName(""); setEmail(""); setPassword(""); setDraft(draftFromUser(null, presetRoleId)); }
     });
   }
 
@@ -119,6 +121,13 @@ export function UserSheet({
   const selectedRole = roles.find((r) => r.id === draft.roleId);
   const needsAgency = !!selectedRole && selectedRole.scope !== "COMPANY";
   const missingAgency = needsAgency && draft.agencyIds.length === 0;
+  const customized = draft.overrides.length > 0 || draft.specialRights.length > 0 || Object.values(draft.agencyRoles).some(Boolean);
+
+  function toggleAgency(id: string) {
+    const agencyIds = draft.agencyIds.includes(id) ? draft.agencyIds.filter((x) => x !== id) : [...draft.agencyIds, id];
+    const agencyRoles = Object.fromEntries(Object.entries(draft.agencyRoles).filter(([k]) => agencyIds.includes(k)));
+    setDraft({ ...draft, agencyIds, agencyRoles, overrides: draft.overrides.filter((o) => o.agencyId === "" || agencyIds.includes(o.agencyId)) });
+  }
   const canSave = canEdit && !missingAgency && !!name.trim() && !!email.trim() && !!draft.roleId
     && (isNew ? password.length >= 8 : true);
 
@@ -141,25 +150,12 @@ export function UserSheet({
           {error && <p className="form-error">{error}</p>}
           {notice && <p style={{ padding: "9px 12px", borderRadius: 8, background: "var(--green-soft, #ecfdf5)", color: "var(--green)", fontSize: 12.5, fontWeight: 600 }}>{notice}</p>}
 
-          {/* Profil métier */}
-          <div style={{ marginBottom: 16 }}>
-            <ProfilePicker roles={roles} value={draft.roleId} disabled={!canEdit}
-              onChange={(roleId) => {
-                const r = roles.find((x) => x.id === roleId);
-                // Profil d'entreprise = accès consolidé : on retire les rattachements.
-                setDraft(r?.scope === "COMPANY"
-                  ? { ...draft, roleId, agencyIds: [], agencyRoles: {}, overrides: draft.overrides.filter((o) => o.agencyId === "") }
-                  : { ...draft, roleId });
-              }} />
-          </div>
-
-          {/* Informations générales */}
-          <div className="form-grid-2" style={{ marginBottom: 16 }}>
+          <div className="form-grid-2" style={{ marginBottom: 12 }}>
             <label className="field"><span>Nom complet</span>
               <input style={inputStyle} value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} />
             </label>
-            <label className="field"><span>Email</span>
-              <input style={inputStyle} type="text" autoCapitalize="none" value={email} disabled={!canEdit} onChange={(e) => setEmail(e.target.value)} />
+            <label className="field"><span>{isNew ? "Pseudo de connexion" : "Identifiant de connexion"}</span>
+              <input style={inputStyle} type="text" autoCapitalize="none" placeholder={isNew ? "ex. jean.mbemba" : ""} value={email} disabled={!canEdit} onChange={(e) => setEmail(e.target.value)} />
             </label>
             <label className="field"><span>{isNew ? "Mot de passe temporaire" : "Nouveau mot de passe"}</span>
               <div style={{ display: "flex", gap: 6 }}>
@@ -175,39 +171,53 @@ export function UserSheet({
               </div>
             </label>
           </div>
-          {!isNew && user && (
-            <div className="form-grid-2" style={{ marginBottom: 16 }}>
-              <label className="field"><span>Dernière connexion</span>
-                <input style={{ ...inputStyle, background: "var(--canvas)", color: "var(--muted)" }} value={user.lastLoginAt ?? "jamais"} disabled readOnly />
-              </label>
-              <label className="field"><span>Statut</span>
-                <input style={{ ...inputStyle, background: "var(--canvas)", color: "var(--muted)" }}
-                  value={user.isActive ? "Actif" : "Désactivé"} disabled readOnly />
-              </label>
-            </div>
-          )}
-          <p style={{ margin: "-6px 0 16px", color: "var(--faint)", fontSize: 11 }}>
-            <KeyRound size={11} style={{ verticalAlign: -1 }} /> Tout mot de passe défini ici est temporaire : l&apos;utilisateur devra le changer à sa prochaine connexion.
+          <p style={{ margin: "-4px 0 14px", color: "var(--faint)", fontSize: 11 }}>
+            <KeyRound size={11} style={{ verticalAlign: -1 }} /> Le mot de passe devra être changé à la prochaine connexion.
           </p>
+          {isNew && <p className="cell-muted" style={{ margin: "-8px 0 14px", fontSize: 11 }}>Le pseudo ne doit pas être une adresse e-mail.</p>}
 
-          {/* Rattachements multi-agences (profils d'agence uniquement) */}
-          {missingAgency && (
-            <p className="form-error" style={{ marginBottom: 8 }}>Ce profil agit dans des agences : cochez au moins une agence.</p>
-          )}
-          {needsAgency && <AgencyAssignments
-            draft={draft}
-            onChange={setDraft}
-            agencies={agencies}
-            roles={roles}
-            disabled={!canEdit}
-          />}
+          {/* Poste : les fonctionnalités en découlent */}
+          <div style={{ marginBottom: 16 }}>
+            <ProfilePicker roles={roles} value={draft.roleId} disabled={!canEdit}
+              onChange={(roleId) => {
+                const r = roles.find((x) => x.id === roleId);
+                // Changer de poste remet exactement les droits du nouveau poste.
+                setDraft({ roleId, agencyIds: r?.scope === "COMPANY" ? [] : draft.agencyIds, agencyRoles: {}, overrides: [], specialRights: [] });
+              }} />
+            {customized && (
+              <p style={{ margin: "8px 0 0", fontSize: 12, color: "var(--ink-3)" }}>
+                Ce compte a des droits ajustés à la main, différents de son poste.{" "}
+                {canEdit && (
+                  <button type="button" className="btn btn-secondary btn-sm"
+                    onClick={() => setDraft({ ...draft, agencyRoles: {}, overrides: [], specialRights: [] })}>
+                    Revenir aux droits du poste
+                  </button>
+                )}
+              </p>
+            )}
+          </div>
 
-          {/* Restrictions de connexion (PROMPT D §4) */}
-          <div style={{ marginTop: 18 }}>
-            <div style={{ fontSize: 11.5, fontWeight: 650, color: "var(--ink-3)", marginBottom: 6 }}>
-              Restrictions de connexion <span style={{ fontWeight: 400, color: "var(--faint)" }}>(optionnel)</span>
+          {needsAgency && (
+            <div style={{ marginBottom: 16 }}>
+              <div style={{ fontSize: 11.5, fontWeight: 650, color: "var(--ink-3)", marginBottom: 6 }}>Agence</div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {agencies.map((a) => {
+                  const on = draft.agencyIds.includes(a.id);
+                  return (
+                    <button key={a.id} type="button" disabled={!canEdit} aria-pressed={on} onClick={() => toggleAgency(a.id)}
+                      className={`btn btn-sm ${on ? "btn-primary" : "btn-secondary"}`}>
+                      {a.code} — {a.name}
+                    </button>
+                  );
+                })}
+              </div>
+              {missingAgency && <p className="form-error" style={{ marginTop: 8 }}>Choisissez au moins une agence.</p>}
             </div>
-            <div className="form-grid-2">
+          )}
+
+          <details>
+            <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--faint)" }}>Restrictions de connexion (facultatif)</summary>
+            <div className="form-grid-2" style={{ marginTop: 8 }}>
               <label className="field"><span>Heure min. (HH:MM)</span>
                 <input style={inputStyle} placeholder="08:00" value={hoursStart} disabled={!canEdit} onChange={(e) => setHoursStart(e.target.value)} /></label>
               <label className="field"><span>Heure max. (HH:MM)</span>
@@ -215,8 +225,7 @@ export function UserSheet({
             </div>
             <label className="field" style={{ marginTop: 8 }}><span>Adresses IP autorisées</span>
               <input style={inputStyle} placeholder="192.168.1.10, 10.0.0.* — vide = toutes" value={ips} disabled={!canEdit} onChange={(e) => setIps(e.target.value)} /></label>
-          </div>
-
+          </details>
         </div>
 
         <footer className="sheet-foot">

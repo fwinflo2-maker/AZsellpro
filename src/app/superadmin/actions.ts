@@ -8,7 +8,7 @@ import { ANNOUNCEMENT_KEY } from "@/lib/announcement";
 import { getSuperAdminContext } from "@/lib/superadmin";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
-import { loginError, normalizeLogin } from "@/lib/login-id";
+import { loginError, normalizeLogin, usernameError } from "@/lib/login-id";
 import { setPlatformSettings, type PlatformSettings } from "@/lib/platform-settings";
 import { deleteRestorePoints } from "@/lib/restore-points";
 import { createPrincipalAdmin, promoteToPrincipal, PRINCIPAL_AUDIT_ENTITY, PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
@@ -686,7 +686,7 @@ export async function createCompanyAction(input: { adminName: string; adminLogin
 
   // Identifiant : celui saisi, sinon le nom (suffixé s'il est déjà pris).
   const wanted = normalizeLogin(input.adminLogin?.trim() || adminName);
-  const invalid = loginError(wanted);
+  const invalid = usernameError(wanted);
   if (invalid) return { ok: false, error: invalid };
   const taken = async (v: string) =>
     Boolean((await prisma.user.findUnique({ where: { email: v }, select: { id: true } })) ?? (await prisma.superAdmin.findUnique({ where: { email: v }, select: { id: true } })));
@@ -725,7 +725,7 @@ export async function createPrincipalAdminAction(companyId: string, adminLogin: 
   const { ctx, error } = await requireSuperAdmin();
   if (!ctx) return { ok: false, error };
   const login = adminLogin.trim().toLowerCase();
-  if (loginError(login)) return { ok: false, error: loginError(login)! };
+  if (usernameError(login)) return { ok: false, error: usernameError(login)! };
   const password = `Az-${randomBytes(9).toString("base64url")}7`;
   try {
     const userId = await createPrincipalAdmin(companyId, login, await bcrypt.hash(password, 10));

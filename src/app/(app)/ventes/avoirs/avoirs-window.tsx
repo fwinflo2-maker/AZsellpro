@@ -4,9 +4,10 @@ import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Printer, RotateCcw } from "lucide-react";
+import { CheckCircle2, Eye, RotateCcw } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
+import { DocumentPreview } from "@/components/document-preview";
 import { amount } from "@/lib/format";
 import { createCreditNoteAction, validateSalesDocAction } from "../actions";
 import { STATUS_PILL, type SalesDoc } from "../types";
@@ -24,6 +25,7 @@ export function AvoirsWindow(props: {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; reference: string } | null>(null);
   const [pending, startTransition] = useTransition();
   const invoice = props.invoices.find((i) => i.id === invoiceId) ?? null;
   const total = invoice ? invoice.lineItems.reduce((s, l, i) => s + (Number(qty[i]) || 0) * l.unitPrice * (1 - l.discount / 100) * (1 + l.taxRate / 100), 0) : 0;
@@ -69,6 +71,7 @@ export function AvoirsWindow(props: {
   return (
     <Window domain="ventes" eyebrow="Ventes" title="Retours ventes (avoirs)" subtitle="Retour de marchandises d'un client : avoir sur facture, réintégration en stock à la validation." icon={RotateCcw}>
       <Flash notice={notice} error={error} />
+      <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
       <div className={props.canCreate ? "win-split wide-form" : undefined}>
         {props.canCreate && (
           <form className="card win-form" onSubmit={submit}>
@@ -121,7 +124,7 @@ export function AvoirsWindow(props: {
                     <td className="num">{amount(d.total)}</td>
                     <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <Link className="icon-btn" href={`/documents/${d.id}`} title="Aperçu / impression" aria-label={`Aperçu ${d.reference}`} style={{ display: "inline-grid", verticalAlign: "middle", marginRight: 4 }}><Printer size={14} /></Link>
+                      <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Aperçu ${d.reference}`} onClick={() => setPreview(d)}><Eye size={13} /> Aperçu</button>
                       {d.statusKey === "DRAFT" && props.canCreate && <DeleteButton kind="salesDraft" id={d.id} name={d.reference} />}
                       {d.statusKey === "DRAFT" && props.canValidate && (
                         <button className="btn btn-secondary btn-sm" disabled={pendingId === d.id} onClick={() => validate(d)}>

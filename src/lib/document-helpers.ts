@@ -45,8 +45,12 @@ export interface PrintDocumentData {
     subtotal: number;
     discount: number;
     taxTotal: number;
+    /** Centimes additionnels à la TVA (0 ou absent = aucun). */
+    centimes?: number;
     total: number;
     paidAmount: number;
+    /** Solde du compte client (factures) : + avance non servie, − le client doit. */
+    accountBalance?: number | null;
     paymentMethod: string | null;
     parentReference?: string | null;
     parentTypeLabel?: string | null;

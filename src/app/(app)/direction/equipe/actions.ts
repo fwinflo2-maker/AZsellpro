@@ -9,6 +9,7 @@ import { revokeAllUserSessions } from "@/lib/security";
 import { AGENCY_DIRECTOR_ROLES } from "@/lib/direction";
 import { ensureJobProfiles, isAgencyStaffRole } from "@/lib/job-profiles";
 import { hiddenUser } from "@/lib/principal-admin";
+import { usernameError } from "@/lib/login-id";
 
 async function directorAgency() {
   const ctx = await getSessionContext();
@@ -25,7 +26,9 @@ export async function createAgencyUserAction(input: { name: string; email: strin
   const { ctx, agency } = authorized;
   const name = input.name.trim();
   const email = input.email.trim().toLowerCase();
-  if (!name || !/^\S+@\S+\.\S+$/.test(email)) return { ok: false, error: "Nom et adresse email valides obligatoires." };
+  if (!name) return { ok: false, error: "Le nom complet est obligatoire." };
+  const invalidLogin = usernameError(email);
+  if (invalidLogin) return { ok: false, error: invalidLogin };
   if (input.password.length < 12) return { ok: false, error: "Le mot de passe initial doit contenir au moins 12 caractères." };
   try {
     await ensureJobProfiles(ctx.companyId!);
@@ -48,7 +51,7 @@ export async function createAgencyUserAction(input: { name: string; email: strin
     revalidatePath("/direction/equipe");
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error && "code" in error && error.code === "P2002" ? "Cette adresse email est déjà utilisée." : "Impossible de créer le compte." };
+    return { ok: false, error: error instanceof Error && "code" in error && error.code === "P2002" ? "Ce pseudo est déjà utilisé." : "Impossible de créer le compte." };
   }
 }
 

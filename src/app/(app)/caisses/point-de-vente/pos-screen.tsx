@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { centimesOn } from "@/lib/vat-congo";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -23,7 +24,7 @@ import {
   Landmark,
   Split,
 } from "lucide-react";
-import { posCheckoutAction } from "../../pos/actions";
+import { posAdvanceAction, posCheckoutAction } from "../../pos/actions";
 import { closeSessionAction } from "../../caisses/actions";
 import { Spinner } from "@/components/spinner";
 import { amount, fcfa } from "@/lib/format";
@@ -70,11 +71,13 @@ interface TicketResult {
   subtotal: number;
   discount: number;
   taxTotal: number;
+  centimes: number;
   total: number;
   change: number;
   methodLabel: string;
   paidAt: string;
   buyerName?: string;
+  advance: number;
 }
 
 function tileColor(seed: string): string {
@@ -113,6 +116,8 @@ export function PosScreen(props: {
   canClose: boolean;
   /** Taux de TVA par défaut (paramétrage société) — affichage cohérent avec le calcul serveur. */
   vatRate: number;
+  /** Centimes additionnels en % de la TVA (0 = non appliqués). */
+  centimesRate?: number;
   /** Vendeuses de l'agence : celle qui a amené le client comptoir est obligatoire. */
   salesReps?: { id: string; name: string }[];
   /** Acheteurs comptoir déjà connus (autocomplétion). */
@@ -141,6 +146,8 @@ export function PosScreen(props: {
   const [closeNote, setCloseNote] = useState("");
   const [closed, setClosed] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  // Verrou immédiat : un double clic ou F4 maintenu n'envoie qu'une seule vente.
+  const checkoutLock = useRef(false);
   const [, startTransition] = useTransition();
 
   const categories = useMemo(
@@ -172,25 +179,66 @@ export function PosScreen(props: {
     const netHt = ht - remiseAmt;
     // TVA ligne par ligne (taxe de l'article), remise globale répartie au prorata.
     const tva = cart.reduce((s, l) => s + (l.item.price * l.qty * (1 - pct / 100) * (l.item.taxRate ?? VAT)) / 100, 0);
-    return { ht, remiseAmt, netHt, tva, ttc: netHt + tva, pct };
-  }, [cart, remisePct, VAT]);
+    const centimes = centimesOn(tva, props.centimesRate ?? 0);
+    return { ht, remiseAmt, netHt, tva, centimes, ttc: netHt + tva + centimes, pct };
+  }, [cart, remisePct, VAT, props.centimesRate]);
+
+  // Avance non servie de l'acheteur saisi : déduite du net à payer.
+  const buyerKey = buyerName.trim() ? `${buyerName.trim()}|${buyerPhone.trim()}` : "";
+  const [advanceInfo, setAdvanceInfo] = useState({ key: "", amount: 0 });
+  const [advanceRefresh, setAdvanceRefresh] = useState(0);
+  useEffect(() => {
+    if (!buyerKey) return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const [name, phone] = [buyerName.trim(), buyerPhone.trim()];
+      const res = await posAdvanceAction({ buyerName: name, buyerPhone: phone || undefined });
+      if (!cancelled) setAdvanceInfo({ key: buyerKey, amount: res.advance });
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buyerKey, advanceRefresh]);
+  const advanceReady = !buyerKey || advanceInfo.key === buyerKey;
+  const ttcRounded = Math.round(totals.ttc * 100) / 100;
+  const advance = buyerKey && advanceInfo.key === buyerKey ? Math.min(advanceInfo.amount, ttcRounded) : 0;
+  const due = Math.max(0, Math.round((totals.ttc - advance) * 100) / 100);
 
   const receivedNum = Number(received) || 0;
   const splitSum = splits.reduce((s, x) => s + (Number(x.amount) || 0), 0);
-  const cashDue = splitMode
-    ? splits.filter((s) => s.method === "cash").reduce((s, x) => s + (Number(x.amount) || 0), 0)
-    : method === "cash" ? totals.ttc : 0;
+  const cashDue = due <= 0.005
+    ? 0
+    : splitMode
+      ? splits.filter((s) => s.method === "cash").reduce((s, x) => s + (Number(x.amount) || 0), 0)
+      : method === "cash" ? due : 0;
   const change = cashDue > 0 ? Math.max(0, Math.round((receivedNum - cashDue) * 100) / 100) : 0;
   const splitValid =
     !splitMode ||
+    due <= 0.005 ||
     (splits.length > 0 &&
       splits.every((s) => Number(s.amount) > 0) &&
-      Math.abs(splitSum - totals.ttc) <= 0.5);
+      Math.abs(splitSum - due) <= 0.5);
   const canCheckout =
     props.canSell &&
     cart.length > 0 &&
+    advanceReady &&
     splitValid &&
     !(cashDue > 0 && receivedNum > 0 && receivedNum < cashDue - 0.005);
+
+  /** Douchette : le code saisi puis Entrée ajoute l'article au ticket. */
+  function scanEnter() {
+    const q = query.trim().toLowerCase();
+    if (!q) return;
+    const exact = props.catalog.find((i) => (i.barcode ?? "").toLowerCase() === q || i.sku.toLowerCase() === q);
+    const item = exact ?? (filtered.length === 1 ? filtered[0] : undefined);
+    if (!item) return;
+    add(item);
+    const inCart = cart.find((l) => l.item.id === item.id)?.qty ?? 0;
+    if (inCart >= item.stock) setError(`Stock insuffisant : ${item.name} (${item.stock} disponible).`);
+    setQuery("");
+  }
 
   function add(item: CatalogItem) {
     setTicket(null);
@@ -244,7 +292,7 @@ export function PosScreen(props: {
     setSplitMode((v) => {
       const next = !v;
       if (next && splits.length === 0) {
-        setSplits([{ method: "cash", amount: String(Math.ceil(totals.ttc)) }]);
+        setSplits([{ method: "cash", amount: String(Math.ceil(due)) }]);
       }
       return next;
     });
@@ -255,12 +303,12 @@ export function PosScreen(props: {
   }
 
   function addSplit() {
-    const remaining = Math.max(0, Math.round((totals.ttc - splitSum) * 100) / 100);
+    const remaining = Math.max(0, Math.round((due - splitSum) * 100) / 100);
     setSplits((p) => [...p, { method: "cash", amount: remaining > 0 ? String(remaining) : "" }]);
   }
 
   function checkout() {
-    if (!canCheckout) return;
+    if (!canCheckout || checkoutLock.current) return;
     if (!buyerName.trim()) {
       setError("Indiquez le nom de l'acheteur.");
       return;
@@ -270,6 +318,7 @@ export function PosScreen(props: {
       return;
     }
     setError(null);
+    checkoutLock.current = true;
     setPending("checkout");
     const snapshotLines = cart.map((l) => ({
       name: l.item.name,
@@ -278,7 +327,9 @@ export function PosScreen(props: {
       total: l.item.price * l.qty,
     }));
     const snapshotTotals = { ...totals };
-    const snapshotMethodLabel = splitMode
+    const snapshotMethodLabel = due <= 0.005
+      ? "Avance client"
+      : splitMode
       ? splits
           .map((s) => `${METHODS.find((m) => m.key === s.method)?.label ?? s.method} (${amount(Number(s.amount) || 0)})`)
           .join(" + ")
@@ -292,7 +343,7 @@ export function PosScreen(props: {
           quantity: l.qty,
           unitPrice: l.item.price,
         })),
-        ...(splitMode
+        ...(splitMode && due > 0.005
           ? {
               payments: splits.map((s) => ({
                 method: s.method,
@@ -305,8 +356,16 @@ export function PosScreen(props: {
         salesRepId: salesRepId || undefined,
         buyerName: buyerName.trim(),
         buyerPhone: buyerPhone.trim() || undefined,
-      });
+        expectedAdvance: advance,
+      }).catch((): Awaited<ReturnType<typeof posCheckoutAction>> => ({
+        ok: false,
+        error: "Connexion interrompue : vérifiez la liste des ventes avant de réessayer.",
+      }));
+      checkoutLock.current = false;
       setPending(null);
+      // L'avance restante a pu changer : elle sera relue.
+      setAdvanceInfo({ key: "", amount: 0 });
+      setAdvanceRefresh((n) => n + 1);
       if (res.ok) {
         setTicket({
           documentId: res.documentId,
@@ -315,11 +374,13 @@ export function PosScreen(props: {
           subtotal: Math.round(snapshotTotals.netHt),
           discount: Math.round(snapshotTotals.remiseAmt),
           taxTotal: Math.round(snapshotTotals.tva),
+          centimes: Math.round(snapshotTotals.centimes),
           total: res.total!,
           change: res.change!,
           methodLabel: snapshotMethodLabel,
           paidAt: new Date().toLocaleString("fr-FR"),
           buyerName: buyerName.trim(),
+          advance: res.advance ?? 0,
         });
         setBuyerName("");
         setBuyerPhone("");
@@ -359,6 +420,9 @@ export function PosScreen(props: {
   // ─── Raccourcis clavier : F2 recherche, F4 encaisser, F8 en attente ──────
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
+      // Scan alors qu'aucun champ n'est actif : la saisie va dans la recherche.
+      const field = (e.target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable=true], [role=dialog]");
+      if (!field && e.key.length === 1 && e.key !== " " && !e.ctrlKey && !e.metaKey && !e.altKey) searchRef.current?.focus();
       if (e.key === "F2") {
         e.preventDefault();
         searchRef.current?.focus();
@@ -373,7 +437,7 @@ export function PosScreen(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canCheckout, pending, cart, method, received, totals, remisePct]);
+  }, [canCheckout, pending, cart, method, received, totals, remisePct, advance, buyerName, buyerPhone, salesRepId, splits]);
 
   const openedAtLabel = props.sessionOpenedAt
     ? new Date(props.sessionOpenedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
@@ -430,6 +494,9 @@ export function PosScreen(props: {
               <span className="pill blue" style={{ marginLeft: 4 }}><i />{parked.length}</span>
             )}
           </button>
+          <button className="btn btn-secondary btn-sm" onClick={() => router.push("/caisses/encaissement?type=avance")}>
+            <Banknote size={14} /> Avance client
+          </button>
           <button className="btn btn-secondary btn-sm" onClick={() => router.push("/ventes")}>
             <Undo2 size={14} /> Retour / échange
           </button>
@@ -471,6 +538,8 @@ export function PosScreen(props: {
               />
               <input
                 ref={searchRef}
+                autoFocus
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); scanEnter(); } }}
                 style={{
                   width: "100%",
                   padding: "11px 12px 11px 36px",
@@ -732,9 +801,24 @@ export function PosScreen(props: {
               <div style={{ display: "flex", justifyContent: "space-between" }}>
                 <span>{cart.some((l) => (l.item.taxRate ?? VAT) !== VAT) ? "TVA" : `TVA ${VAT} %`}</span><span className="num">{amount(Math.round(totals.tva))}</span>
               </div>
+              {totals.centimes > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between" }}>
+                  <span>Centimes additionnels</span><span className="num">{amount(Math.round(totals.centimes))}</span>
+                </div>
+              )}
               <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 750, fontSize: 19, borderTop: "1px solid var(--line)", paddingTop: 8 }}>
                 <span>Total TTC</span><span className="num">{fcfa(Math.round(totals.ttc))}</span>
               </div>
+              {advance > 0 && (
+                <>
+                  <div style={{ display: "flex", justifyContent: "space-between", color: "var(--green)" }}>
+                    <span>Avance du client (+ {amount(Math.round(advanceInfo.amount))})</span><span className="num">− {amount(Math.round(advance))}</span>
+                  </div>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 750, fontSize: 16 }}>
+                    <span>Net à payer</span><span className="num">{fcfa(Math.round(due))}</span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div style={{ display: "flex", gap: 6 }}>
@@ -791,9 +875,9 @@ export function PosScreen(props: {
                   </button>
                   <span
                     className="num"
-                    style={{ fontSize: 12.5, fontWeight: 650, color: Math.abs(splitSum - totals.ttc) <= 0.5 ? "var(--green)" : "var(--red, #e5484d)" }}
+                    style={{ fontSize: 12.5, fontWeight: 650, color: Math.abs(splitSum - due) <= 0.5 ? "var(--green)" : "var(--red, #e5484d)" }}
                   >
-                    Réglé {fcfa(Math.round(splitSum))} / {fcfa(Math.round(totals.ttc))}
+                    Réglé {fcfa(Math.round(splitSum))} / {fcfa(Math.round(due))}
                   </span>
                 </div>
               </div>
@@ -875,7 +959,7 @@ export function PosScreen(props: {
                 onClick={checkout}
               >
                 {pending === "checkout" ? <Spinner size={17} /> : <CheckCircle2 size={17} />}
-                {pending === "checkout" ? "Encaissement…" : `Encaisser ${fcfa(Math.round(totals.ttc))} — F4`}
+                {pending === "checkout" ? "Encaissement…" : `Encaisser ${fcfa(Math.round(due))} — F4`}
               </button>
             )}
           </div>
@@ -914,7 +998,7 @@ export function PosScreen(props: {
                 const ht = t.lines.reduce((s, l) => s + l.item.price * l.qty, 0);
                 const pct = Number(t.remisePct) || 0;
                 const net = ht * (1 - pct / 100);
-                const ttc = net + t.lines.reduce((s, l) => s + (l.item.price * l.qty * (1 - pct / 100) * (l.item.taxRate ?? VAT)) / 100, 0);
+                const ttc = net + t.lines.reduce((s, l) => s + (l.item.price * l.qty * (1 - pct / 100) * (l.item.taxRate ?? VAT) * (1 + (props.centimesRate ?? 0) / 100)) / 100, 0);
                 return (
                   <div
                     key={t.id}
@@ -991,7 +1075,7 @@ export function PosScreen(props: {
                 />
               </label>
               <p style={{ margin: 0, fontSize: 11.5, color: "var(--muted)" }}>
-                L&apos;écart entre le solde théorique et le comptage sera calculé automatiquement. Tout le montant compté est envoyé au siège : la caisse finit à zéro.
+                L&apos;écart entre le solde théorique et le comptage sera calculé automatiquement. Tout le montant compté est envoyé à la caisse coffre : la caisse finit à zéro.
               </p>
               <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
                 <button className="btn btn-secondary" onClick={() => setShowClose(false)}>Annuler</button>
@@ -1044,6 +1128,11 @@ export function PosScreen(props: {
               Ticket <b className="num">{ticket.reference}</b> — facture validée, stock débité, écriture comptable générée.
             </p>
             <div className="num" style={{ fontSize: 30, fontWeight: 800 }}>{fcfa(ticket.total)}</div>
+            {ticket.advance > 0 && (
+              <p style={{ margin: "8px 0 0", fontSize: 13 }}>
+                Avance déduite : <b className="num">{fcfa(ticket.advance)}</b> · encaissé : <b className="num">{fcfa(Math.max(0, ticket.total - ticket.advance))}</b>
+              </p>
+            )}
             {ticket.change > 0 && (
               <p style={{ margin: "8px 0 0", fontSize: 13 }}>
                 Monnaie à rendre : <b className="num" style={{ color: "var(--green, #12b886)" }}>{fcfa(ticket.change)}</b>
@@ -1051,7 +1140,7 @@ export function PosScreen(props: {
             )}
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 20 }}>
               <button className="btn btn-secondary" style={{ flex: "1 1 150px" }} onClick={() => window.print()}>
-                <Printer size={15} /> Imprimer le ticket
+                <Printer size={15} /> Imprimer le ticket 80 mm
               </button>
               {ticket.documentId && (
                 <>
@@ -1061,7 +1150,7 @@ export function PosScreen(props: {
                     href={`/api/documents/${ticket.documentId}/pdf`}
                     download
                   >
-                    <FileDown size={15} /> Facture PDF
+                    <FileDown size={15} /> Facture PDF A4
                   </a>
                   <a
                     className="btn btn-secondary"
@@ -1070,7 +1159,7 @@ export function PosScreen(props: {
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    <Eye size={15} /> Aperçu A4
+                    <Eye size={15} /> Formats A4 / 80 mm
                   </a>
                 </>
               )}
@@ -1142,9 +1231,24 @@ export function PosScreen(props: {
           <div style={{ display: "flex", justifyContent: "space-between" }}>
             <span>TVA</span><span>{fcfa(ticket.taxTotal)}</span>
           </div>
+          {ticket.centimes > 0 && (
+            <div style={{ display: "flex", justifyContent: "space-between" }}>
+              <span>Centimes additionnels</span><span>{fcfa(ticket.centimes)}</span>
+            </div>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800, fontSize: 14, borderTop: "1px solid #222", paddingTop: 4, marginTop: 2 }}>
             <span>TOTAL TTC</span><span>{fcfa(ticket.total)}</span>
           </div>
+          {ticket.advance > 0 && (
+            <>
+              <div style={{ display: "flex", justifyContent: "space-between" }}>
+                <span>Avance déduite</span><span>−{fcfa(ticket.advance)}</span>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontWeight: 800 }}>
+                <span>Net encaissé</span><span>{fcfa(Math.max(0, ticket.total - ticket.advance))}</span>
+              </div>
+            </>
+          )}
           <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, marginTop: 4 }}>
             <span>Règlement</span><span>{ticket.methodLabel}</span>
           </div>

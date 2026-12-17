@@ -8,17 +8,23 @@
 import { Scope, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PERM_MODULES, PERMISSION_ACTIONS, SPECIAL_RIGHT_CODES } from "@/lib/profiles";
+import { usernameError } from "@/lib/login-id";
 
 export const PRINCIPAL_ROLE_NAME = "Administrateur principal";
+export const SECONDARY_ADMIN_ROLE_NAME = "Administrateur secondaire";
+export const displayRoleName = (name: string) => name === SECONDARY_ADMIN_ROLE_NAME ? "Administrateur" : name;
 /** Marque des entrées d'audit qui ne concernent que l'administrateur principal. */
 export const PRINCIPAL_AUDIT_ENTITY = "principal_admin";
+/** Action d'audit d'une pièce supprimée par l'administrateur principal (`lib/purge.ts`) : son historique est masqué. */
+export const PURGE_AUDIT_ACTION = "purge";
 
 /** À étaler dans un `where` sur les utilisateurs. */
 export const hiddenUser = { NOT: { role: { name: PRINCIPAL_ROLE_NAME } } } satisfies Prisma.UserWhereInput;
 /** À étaler dans un `where` sur les profils. */
 export const hiddenRole = { NOT: { name: PRINCIPAL_ROLE_NAME } } satisfies Prisma.RoleWhereInput;
 
-export const isReservedRoleName = (name: string) => name.trim().toLowerCase() === PRINCIPAL_ROLE_NAME.toLowerCase();
+export const isReservedRoleName = (name: string) =>
+  [PRINCIPAL_ROLE_NAME, SECONDARY_ADMIN_ROLE_NAME].some((reserved) => name.trim().toLowerCase() === reserved.toLowerCase());
 
 export async function principalIds(companyId: string): Promise<string[]> {
   const rows = await prisma.user.findMany({ where: { companyId, role: { name: PRINCIPAL_ROLE_NAME } }, select: { id: true } });
@@ -28,7 +34,8 @@ export async function principalIds(companyId: string): Promise<string[]> {
 /** `where` du journal d'audit sans les traces de l'administrateur principal (à placer dans `AND`). */
 export async function visibleAudit(companyId: string): Promise<Prisma.AuditLogWhereInput> {
   const accounts = await prisma.user.findMany({ where: { companyId, role: { name: PRINCIPAL_ROLE_NAME } }, select: { id: true, email: true } });
-  const ids = accounts.map((a) => a.id);
+  const purged = await prisma.auditLog.findMany({ where: { companyId, entity: PRINCIPAL_AUDIT_ENTITY, action: PURGE_AUDIT_ACTION }, select: { entityId: true } });
+  const ids = [...accounts.map((a) => a.id), ...purged.flatMap((p) => (p.entityId ? [p.entityId] : []))];
   return {
     AND: [
       // Les connexions sont tracées sans identifiant d'utilisateur, avec le login en tête du détail.
@@ -104,6 +111,8 @@ export async function promoteCurrentAdmins(): Promise<number> {
 
 /** Crée le compte principal d'une entreprise (un seul), avec tous les droits. */
 export async function createPrincipalAdmin(companyId: string, login: string, passwordHash: string): Promise<string> {
+  const invalidLogin = usernameError(login);
+  if (invalidLogin) throw new Error(invalidLogin);
   return prisma.$transaction(async (tx) => {
     const company = await tx.company.findUnique({ where: { id: companyId }, select: { id: true } });
     if (!company) throw new Error("Entreprise introuvable.");

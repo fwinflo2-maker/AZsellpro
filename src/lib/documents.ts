@@ -1,8 +1,11 @@
+import { logoDisplayUrl } from "@/lib/logo-cutout";
 // Documents imprimables et PDF (factures, devis, BL, BC, avoirs, achats).
 // Charge les données complètes (société, agence, tiers, lignes, règlements,
 // coordonnées bancaires, modèle de document) pour <PrintDocument> et le moteur PDF.
 
 import { prisma } from "@/lib/prisma";
+import { documentCentimes } from "@/lib/vat-congo";
+import { vatRateResolver } from "@/lib/purchases";
 import type { DocType } from "@prisma/client";
 import {
   DOC_LABEL,
@@ -74,7 +77,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
         orderBy: { id: "asc" },
         include: { item: { select: { sku: true, unit: true } } },
       },
-      customer: { select: { name: true, code: true, address: true, phone: true, email: true, paymentTermsDays: true } },
+      customer: { select: { id: true, name: true, code: true, address: true, phone: true, email: true, paymentTermsDays: true } },
       agency: { select: { name: true, code: true, address: true, phone: true } },
       creator: { select: { name: true } },
       payments: { orderBy: { paidAt: "asc" }, select: { id: true, paidAt: true, method: true, amount: true, reference: true } },
@@ -145,12 +148,25 @@ export async function getPrintDocument(documentId: string, companyId: string): P
     ? { signature: cert.signature ?? "", shortSignature: cert.shortSignature ?? "", certificationDate: cert.certificationDate ?? "", qrCode: cert.qrCode ?? "", env: cert.env }
     : null;
 
+  // Facture : avances imputées (acompte) et solde du compte client.
+  let advances: { id: string; paidAt: Date; method: string; reference: string | null; amount: number }[] = [];
+  let accountBalance: number | null = null;
+  if (doc.type === "INVOICE") {
+    const { documentAdvances, customerBalance } = await import("@/lib/advances");
+    const counter = isCounterCustomer(doc.customer) ? { buyerId: buyer?.id ?? null } : null;
+    [advances, accountBalance] = await Promise.all([
+      documentAdvances(companyId, doc.id),
+      customerBalance(companyId, doc.customerId, counter),
+    ]);
+  }
+
   return {
     doc: {
       id: doc.id,
       reference: doc.reference,
       type: doc.type,
       typeLabel,
+      accountBalance,
       status: doc.status,
       statusLabel,
       issueDate: doc.issueDate.toISOString().slice(0, 10),
@@ -159,6 +175,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       subtotal: Number(doc.subtotal),
       discount: Number(doc.discount),
       taxTotal: Number(doc.taxTotal),
+      centimes: documentCentimes(doc),
       total: Number(doc.total),
       paidAmount: Number(doc.paidAmount),
       paymentMethod: doc.paymentMethod,
@@ -179,13 +196,22 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       taxRate: Number(l.taxRate),
       total: Number(l.total),
     })),
-    payments: doc.payments.map((p) => ({
-      id: p.id,
-      date: p.paidAt.toISOString().slice(0, 10),
-      method: PAYMENT_LABELS[p.method] ?? p.method,
-      amount: Number(p.amount),
-      reference: p.reference,
-    })),
+    payments: [
+      ...advances.map((a) => ({
+        id: a.id,
+        date: a.paidAt.toISOString().slice(0, 10),
+        method: `Avance — ${PAYMENT_LABELS[a.method] ?? a.method}`,
+        amount: a.amount,
+        reference: a.reference,
+      })),
+      ...doc.payments.map((p) => ({
+        id: p.id,
+        date: p.paidAt.toISOString().slice(0, 10),
+        method: PAYMENT_LABELS[p.method] ?? p.method,
+        amount: Number(p.amount),
+        reference: p.reference,
+      })),
+    ],
     customer: doc.customer
       ? {
           name: buyer ? buyer.name : doc.customer.name,
@@ -201,6 +227,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       : null,
     company: {
       ...companyRow,
+      logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
       bankName: primaryBank?.bankName ?? null,
@@ -287,10 +314,72 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
     agency,
     company: {
       ...companyRow,
+      logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
     template: mergeTemplateWithCompanyDefaults(template, docDefaults),
+  };
+}
+
+/**
+ * Articles d'une facture fournisseur, repris de sa commande. Les factures
+ * antérieures au lien enregistré sont rapprochées par fournisseur, agence et
+ * montant ; au moindre doute (aucune commande, ou plusieurs différentes), null.
+ */
+async function supplierInvoiceDetail(inv: { id: string; supplierId: string; agencyId: string; total: unknown }, companyId: string) {
+  const link = await prisma.companySetting.findFirst({
+    where: { companyId, key: `purchase.invoice.order.${inv.id}` },
+    select: { value: true },
+  });
+  const linked = typeof link?.value === "string" ? link.value : null;
+  const orders = await prisma.purchaseOrder.findMany({
+    where: linked
+      ? { id: linked, companyId }
+      : { companyId, supplierId: inv.supplierId, agencyId: inv.agencyId, status: { in: ["INVOICED", "PAID"] } },
+    include: { lines: { orderBy: { id: "asc" } } },
+  });
+  if (!orders.length) return null;
+
+  const rateOf = await vatRateResolver(prisma, companyId);
+  const total = Number(inv.total);
+  const matches = orders.flatMap((order) => {
+    const lines = order.lines
+      .map((l) => {
+        const quantity = Math.min(Number(l.received) > 0 ? Number(l.received) : Number(l.quantity), Number(l.quantity));
+        const ht = quantity * Number(l.unitPrice);
+        const taxRate = rateOf(l.itemId);
+        return { id: l.id, itemId: l.itemId, quantity, unitPrice: Number(l.unitPrice), taxRate, ht, total: ht * (1 + taxRate / 100) };
+      })
+      .filter((l) => l.quantity > 0);
+    const subtotal = lines.reduce((s, l) => s + l.ht, 0);
+    const ttc = lines.reduce((s, l) => s + l.total, 0);
+    return Math.abs(ttc - total) < 0.02 ? [{ reference: order.reference, lines, subtotal }] : [];
+  });
+  const signature = (m: (typeof matches)[number]) => m.lines.map((l) => `${l.itemId}:${l.quantity}:${l.unitPrice}`).sort().join("|");
+  if (!matches.length || new Set(matches.map(signature)).size > 1) return null;
+
+  const match = matches[0];
+  const items = await prisma.item.findMany({
+    where: { id: { in: match.lines.map((l) => l.itemId) }, companyId },
+    select: { id: true, sku: true, name: true, unit: true },
+  });
+  const byId = new Map(items.map((i) => [i.id, i]));
+  return {
+    orderReference: matches.length === 1 ? match.reference : null,
+    subtotal: match.subtotal,
+    taxTotal: total - match.subtotal,
+    lines: match.lines.map((l) => ({
+      id: l.id,
+      sku: byId.get(l.itemId)?.sku ?? null,
+      unit: byId.get(l.itemId)?.unit?.code ?? null,
+      description: byId.get(l.itemId)?.name ?? "Article",
+      quantity: l.quantity,
+      unitPrice: l.unitPrice,
+      discount: 0,
+      taxRate: l.taxRate,
+      total: l.total,
+    })),
   };
 }
 
@@ -316,6 +405,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
     loadCompanyDocDefaults(companyId),
   ]);
   if (!companyRow) return null;
+  const detail = await supplierInvoiceDetail(inv, companyId);
 
   return {
     doc: {
@@ -328,15 +418,17 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
       issueDate: inv.invoiceDate.toISOString().slice(0, 10),
       dueDate: inv.dueDate ? inv.dueDate.toISOString().slice(0, 10) : null,
       currency: companyRow.currency,
-      subtotal: Number(inv.total),
+      subtotal: detail?.subtotal ?? Number(inv.total),
       discount: 0,
-      taxTotal: 0,
+      taxTotal: detail?.taxTotal ?? 0,
+      parentReference: detail?.orderReference ?? null,
+      parentTypeLabel: "Bon de commande",
       total: Number(inv.total),
       paidAmount: Number(inv.paidAmount),
       paymentMethod: null,
       partyRoleLabel: "Fournisseur",
     },
-    lines: [
+    lines: detail?.lines ?? [
       {
         id: inv.id,
         sku: inv.reference,
@@ -367,6 +459,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
     agency,
     company: {
       ...companyRow,
+      logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },

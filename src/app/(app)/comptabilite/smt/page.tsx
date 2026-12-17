@@ -168,7 +168,7 @@ export default async function SmtPage({ searchParams }: { searchParams: Promise<
                     {s.book.length === 0 && <tr><td colSpan={8} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement de trésorerie sur l&apos;exercice.</td></tr>}
                   </tbody>
                   <tfoot>
-                    <tr className="cell-strong"><td colSpan={5}>Totaux</td><td className="num">{amount(s.totalIn)}</td><td className="num">{amount(s.totalOut)}</td><td className="num">{amount(s.cash.closing)}</td></tr>
+                    <tr className="cell-strong"><td colSpan={5}>Totaux</td><td className="num">{amount(s.totalIn)}</td><td className="num">{amount(s.totalOut)}</td><td className="num solde-total">{amount(s.cash.closing)}</td></tr>
                   </tfoot>
                 </table>
               </div>

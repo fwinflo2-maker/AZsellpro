@@ -7,6 +7,7 @@ import { DocStatus, DocType } from "@prisma/client";
 import { resolvePeriod, previousPeriod } from "@/lib/supervision";
 import { salesMetrics, netRevenueByAgency, variationPct } from "@/lib/sales-metrics";
 import type { SessionContext } from "@/lib/session";
+import { SECONDARY_ADMIN_ROLE_NAME } from "@/lib/principal-admin";
 
 // ─── Garde d'accès ──────────────────────────────────────────────────────────
 
@@ -16,6 +17,7 @@ const DIRECTION_ROLES = new Set([
   "Directeur d’agence",
   "Responsable d'agence",
   "Directeur général",
+  SECONDARY_ADMIN_ROLE_NAME,
   "Administrateur principal",
   "Assistant de direction",
   "Auditeur",

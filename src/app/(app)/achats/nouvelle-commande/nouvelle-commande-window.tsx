@@ -8,6 +8,7 @@ import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
 import { createPurchaseOrderAction } from "../actions";
+import { InvoiceCreated, type CreatedInvoice } from "../invoice-created";
 import { ORDER_LABEL, ORDER_PILL, type Order } from "../types";
 import { DraftEditor } from "@/components/draft-editor";
 import { rowEdit } from "@/components/popup";
@@ -32,6 +33,7 @@ export function NouvelleCommandeWindow(props: {
   const [lines, setLines] = useState<Line[]>([newLine(1)]);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [created, setCreated] = useState<CreatedInvoice | null>(null);
   const [pending, startTransition] = useTransition();
   const nextKey = useMemo(() => Math.max(0, ...lines.map((l) => l.key)) + 1, [lines]);
   const total = lines.reduce((s, l) => s + (Number(l.quantity) || 0) * (Number(l.unitPrice) || 0), 0);
@@ -41,6 +43,7 @@ export function NouvelleCommandeWindow(props: {
     e.preventDefault();
     setError(null);
     setNotice(null);
+    setCreated(null);
     const payload = lines.filter((l) => l.itemId && Number(l.quantity) > 0)
       .map((l) => ({ itemId: l.itemId, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) || 0 }));
     if (!supplierId) return setError("Choisissez un fournisseur.");
@@ -48,7 +51,9 @@ export function NouvelleCommandeWindow(props: {
     startTransition(async () => {
       const res = await createPurchaseOrderAction({ supplierId, agencyId, expectedAt: expectedAt || undefined, lines: payload });
       if (!res.ok) return setError(res.error ?? "Erreur.");
-      setNotice(`Commande ${res.reference ?? ""} créée en brouillon${res.pending ? " — soumise au circuit de validation" : ""}. Envoyez-la au fournisseur depuis « Commandes fournisseurs ».`);
+      if (res.invoiceId) setCreated({ id: res.invoiceId, reference: res.reference ?? "" });
+      else if (res.warning) setError(res.warning);
+      else setNotice(`Commande ${res.reference ?? ""} enregistrée${res.pending ? " — soumise au circuit de validation" : ""}. La facture se génère depuis « Commandes fournisseurs ».`);
       setLines([newLine(1)]);
       setExpectedAt("");
       router.refresh();
@@ -66,9 +71,10 @@ export function NouvelleCommandeWindow(props: {
   }
 
   return (
-    <Window domain="achats" eyebrow="Achats" title="Nouvelle commande fournisseur" subtitle="Saisie d'un bon de commande — il est créé en brouillon puis envoyé au fournisseur." icon={ShoppingCart}>
+    <Window domain="achats" eyebrow="Achats" title="Nouvelle commande fournisseur" subtitle="Saisie d'un bon de commande — les articles entrent en stock et la facture fournisseur est générée aussitôt." icon={ShoppingCart}>
       {draftId && <DraftEditor kind="purchase" id={draftId} onClose={() => setDraftId(null)} />}
       <Flash notice={notice} error={error} />
+      <InvoiceCreated invoice={created} showLink />
       <div className="win-split wide-form">
         <form className="card win-form" onSubmit={submit}>
           <header className="card-head"><div><h2>Bon de commande</h2><p>Le prix d&apos;achat de l&apos;article est proposé automatiquement.</p></div></header>
@@ -121,7 +127,7 @@ export function NouvelleCommandeWindow(props: {
           </div>
           <footer className="win-form-foot">
             <button type="submit" className="btn btn-primary" disabled={pending}>
-              {pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> Créer la commande</>}
+              {pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> Créer la commande et la facture</>}
             </button>
           </footer>
         </form>

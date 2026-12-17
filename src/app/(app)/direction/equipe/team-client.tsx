@@ -53,7 +53,7 @@ export function AgencyTeamClient({ agencyName, currentUserId, roles, users, acti
         </header>
         {formOpen && <form className="card-body team-user-form" onSubmit={submit}>
           <label className="field"><span>Nom complet</span><input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-          <label className="field"><span>Email</span><input required type="text" autoCapitalize="none" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
+          <label className="field"><span>Pseudo de connexion</span><input required type="text" autoCapitalize="none" placeholder="ex. jean.mbemba" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /><small className="cell-muted">Sans adresse e-mail.</small></label>
           <label className="field"><span>Métier / profil</span>
             <select required value={form.roleId} onChange={(e) => setForm({ ...form, roleId: e.target.value })}>
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}

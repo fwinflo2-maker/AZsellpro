@@ -1,4 +1,6 @@
+import { logoDisplayUrl } from "@/lib/logo-cutout";
 import { redirect } from "next/navigation";
+import { getCentimesRate } from "@/lib/centimes";
 import { connection } from "next/server";
 import { SessionStatus } from "@prisma/client";
 import { getSessionContext } from "@/lib/session";
@@ -28,7 +30,7 @@ export default async function PointDeVentePage() {
     }),
     getDefaultVatRate(ctx.companyId!),
     prisma.cashSession.findFirst({
-      where: { status: SessionStatus.OPEN, register: { agencyId } },
+      where: { status: SessionStatus.OPEN, register: { agencyId, code: { not: "COFFRE" } } },
       include: { register: true },
       orderBy: { openedAt: "desc" },
     }),
@@ -54,7 +56,7 @@ export default async function PointDeVentePage() {
         address: company?.address ?? null,
         phone: company?.phone ?? null,
         taxId: company?.taxId ?? null,
-        logoUrl: company?.logoUrl ?? null,
+        logoUrl: await logoDisplayUrl(company?.logoUrl),
         documentHeader: docMap.get("document.header") || null,
         documentFooter: docMap.get("document.footer") || null,
       }}
@@ -66,6 +68,7 @@ export default async function PointDeVentePage() {
       canSell={ctx.can("pos", "create")}
       canClose={ctx.can("cash", "close")}
       vatRate={vatRate}
+      centimesRate={await getCentimesRate(ctx.companyId!)}
     />
   );
 }

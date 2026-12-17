@@ -2,10 +2,10 @@
 
 import { UserAvatar } from "@/components/user-avatar";
 import { useMemo, useState, useTransition } from "react";
-import { ChevronLeft, ChevronRight, Download, KeyRound, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
 import { deleteUserAction, toggleUserAction } from "../actions";
-import { SCOPE_LABEL } from "./labels";
-import type { AdminPerms, AgencyOption, RoleRow, UserRow } from "./types";
+import { SCOPE_LABEL, postLabel } from "./labels";
+import type { AdminPerms, RoleRow, UserRow } from "./types";
 
 const PAGE_SIZE = 8;
 
@@ -18,7 +18,6 @@ const selectStyle = { ...inputStyle, width: "auto", minWidth: 140 } as const;
 export function UsersTable({
   users,
   roles,
-  agencies,
   perms,
   currentUserId,
   onOpen,
@@ -27,7 +26,6 @@ export function UsersTable({
 }: {
   users: UserRow[];
   roles: RoleRow[];
-  agencies: AgencyOption[];
   perms: AdminPerms;
   currentUserId: string;
   onOpen: (u: UserRow | null) => void;
@@ -36,8 +34,6 @@ export function UsersTable({
 }) {
   const [query, setQuery] = useState("");
   const [fRole, setFRole] = useState("");
-  const [fAgency, setFAgency] = useState("");
-  const [fStatus, setFStatus] = useState("");
   const [page, setPage] = useState(0);
   const [pending, startTransition] = useTransition();
 
@@ -46,12 +42,9 @@ export function UsersTable({
     return users.filter((u) => {
       if (q && !(`${u.name} ${u.email}`.toLowerCase().includes(q))) return false;
       if (fRole && !u.agencies.some((a) => a.roleId === fRole) && u.roleId !== fRole) return false;
-      if (fAgency && !u.agencies.some((a) => a.id === fAgency)) return false;
-      if (fStatus === "active" && !u.isActive) return false;
-      if (fStatus === "disabled" && u.isActive) return false;
       return true;
     });
-  }, [users, query, fRole, fAgency, fStatus]);
+  }, [users, query, fRole]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, pageCount - 1);
@@ -79,7 +72,7 @@ export function UsersTable({
   }
 
   function exportCsv() {
-    const header = ["Nom", "Email", "Profil principal", "Périmètre", "Agences", "Profils par agence", "Dernière connexion", "Statut"];
+    const header = ["Nom", "Identifiant de connexion", "Profil principal", "Périmètre", "Agences", "Profils par agence", "Dernière connexion", "Statut"];
     const rows = filtered.map((u) => [
       u.name, u.email, u.roleName, SCOPE_LABEL[u.roleScope] ?? u.roleScope,
       u.agencies.map((a) => a.code).join(" ") || "Toutes",
@@ -99,8 +92,8 @@ export function UsersTable({
     <article className="card">
       <header className="card-head">
         <div>
-          <h2>Utilisateurs et droits</h2>
-          <p>{filtered.length} compte(s) — cliquez sur une ligne pour gérer le profil et les droits.</p>
+          <h2>Utilisateurs</h2>
+          <p>{filtered.length} compte(s) — cliquez sur une ligne pour changer son poste.</p>
         </div>
         <div style={{ display: "flex", gap: 8 }}>
           {perms.canExport && (
@@ -118,28 +111,19 @@ export function UsersTable({
       <div style={{ display: "flex", gap: 10, padding: "0 16px 12px", flexWrap: "wrap", alignItems: "center" }}>
         <div style={{ position: "relative", flex: "1 1 220px", maxWidth: 340 }}>
           <Search size={14} style={{ position: "absolute", left: 11, top: "50%", transform: "translateY(-50%)", color: "var(--faint)" }} />
-          <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="Rechercher nom, email…"
+          <input value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} placeholder="Rechercher nom, pseudo…"
             style={{ ...inputStyle, paddingLeft: 32 }} />
         </div>
         <select value={fRole} onChange={(e) => { setFRole(e.target.value); setPage(0); }} style={selectStyle}>
-          <option value="">Tous les profils</option>
-          {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
-        </select>
-        <select value={fAgency} onChange={(e) => { setFAgency(e.target.value); setPage(0); }} style={selectStyle}>
-          <option value="">Toutes les agences</option>
-          {agencies.map((a) => <option key={a.id} value={a.id}>{a.code} — {a.name}</option>)}
-        </select>
-        <select value={fStatus} onChange={(e) => { setFStatus(e.target.value); setPage(0); }} style={selectStyle}>
-          <option value="">Tous les statuts</option>
-          <option value="active">Actifs</option>
-          <option value="disabled">Désactivés</option>
+          <option value="">Tous les postes</option>
+          {roles.map((r) => <option key={r.id} value={r.id}>{postLabel(r.name)}</option>)}
         </select>
       </div>
 
       <div className="table-wrap">
         <table className="tbl">
           <thead>
-            <tr><th>Utilisateur</th><th>Profil(s)</th><th>Agence(s)</th><th>Dernière connexion</th><th>Statut</th><th /></tr>
+            <tr><th>Utilisateur</th><th>Poste</th><th>Agence(s)</th><th>Statut</th><th /></tr>
           </thead>
           <tbody>
             {pageRows.map((u) => (
@@ -154,15 +138,7 @@ export function UsersTable({
                     </div>
                   </div>
                 </td>
-                <td>
-                  <span className="pill blue"><i />{u.roleName}</span>
-                  <span className="cell-muted" style={{ fontSize: 10.5, marginLeft: 6 }}>{SCOPE_LABEL[u.roleScope]}</span>
-                  {u.agencies.some((a) => a.roleId) && (
-                    <div className="cell-muted" style={{ fontSize: 10, marginTop: 2 }}>
-                      + profil spécifique sur {u.agencies.filter((a) => a.roleId).length} agence(s)
-                    </div>
-                  )}
-                </td>
+                <td><span className="pill blue"><i />{postLabel(u.roleName)}</span></td>
                 <td>
                   {u.agencies.length === 0 ? (
                     <span className="pill gray"><i />Toutes</span>
@@ -174,7 +150,6 @@ export function UsersTable({
                     </span>
                   )}
                 </td>
-                <td className="cell-muted num">{u.lastLoginAt ?? "jamais"}</td>
                 <td>
                   <span className={`pill ${u.isActive ? "green" : "red"}`}><i />{u.isActive ? "Actif" : "Désactivé"}</span>
                   {u.mustChangePassword && <span className="pill amber" style={{ marginLeft: 4 }}><i />MDP à changer</span>}
@@ -185,11 +160,6 @@ export function UsersTable({
                       {perms.canEdit && (
                         <button className="icon-btn" title="Modifier" onClick={() => onOpen(u)} disabled={pending}>
                           <Pencil size={14} />
-                        </button>
-                      )}
-                      {perms.canEdit && (
-                        <button className="icon-btn" title="Réinitialiser le mot de passe" onClick={() => onOpen(u)} disabled={pending}>
-                          <KeyRound size={14} />
                         </button>
                       )}
                       {(perms.canEdit || perms.canDelete) && u.id !== currentUserId && (
@@ -210,7 +180,7 @@ export function UsersTable({
               </tr>
             ))}
             {pageRows.length === 0 && (
-              <tr><td colSpan={6} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucun utilisateur ne correspond aux filtres.</td></tr>
+              <tr><td colSpan={5} style={{ textAlign: "center", padding: 28, color: "var(--muted)" }}>Aucun utilisateur ne correspond aux filtres.</td></tr>
             )}
           </tbody>
         </table>

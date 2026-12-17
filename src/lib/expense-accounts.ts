@@ -47,7 +47,7 @@ export const EXPENSE_ACCOUNTS: ExpenseAccount[] = [
 /** Opérations qui ont leur propre fenêtre : elles ne sont pas des charges. */
 const ELSEWHERE: { keywords: string[]; message: string }[] = [
   { keywords: ["retour client", "retour marchandise", "retour de marchandise", "remboursement client", "remboursement retour", "retour comptoir"], message: "Un retour client se saisit dans Ventes → Retours (avoirs) ; son remboursement apparaît ensuite en haut du Décaissement." },
-  { keywords: ["versement banque", "versement en banque", "depot banque", "depot en banque", "versement a la banque"], message: "Un dépôt en banque n'est pas une dépense : saisissez-le dans le bouton « Versement banque / siège / agence » du Décaissement." },
+  { keywords: ["versement banque", "versement en banque", "depot banque", "depot en banque", "versement a la banque"], message: "Un dépôt en banque n'est pas une dépense : saisissez-le dans le bouton « Versement banque / caisse coffre / agence » du Décaissement." },
   { keywords: ["paiement fournisseur", "reglement fournisseur", "regler fournisseur", "paiement facture fournisseur"], message: "Un règlement fournisseur se saisit dans Achats → Règlements." },
   { keywords: ["achat de marchandise", "achat de marchandises", "achat marchandise", "achat marchandises"], message: "Un achat de marchandises se saisit dans Achats (facture fournisseur) pour mettre à jour le stock." },
 ];

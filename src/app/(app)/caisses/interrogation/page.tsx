@@ -12,13 +12,17 @@ import { listSalesReps } from "@/lib/sales-reps";
 import { canInterrogateCash } from "@/lib/classic-home";
 import {
   CUSTOMER_FAMILY_LABELS,
+  loadCashBalance,
   loadCashMovements,
   loadSalesQuery,
+  resolvePeriod,
   SALES_GROUPS,
   type CustomerFamily,
   type SalesGroupBy,
 } from "./data";
 import { ComboSelect } from "@/components/combo-select";
+import { loadCashSummary } from "./summary";
+import { SummaryView } from "./summary-view";
 
 import { EditName } from "@/components/record-editor";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
@@ -31,20 +35,7 @@ const DIRECTIONS = [
   { value: "IN", label: "Entrées uniquement" },
   { value: "OUT", label: "Sorties uniquement" },
 ] as const;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const firstValue = (value: string | string[] | undefined) => Array.isArray(value) ? value[0] ?? "" : value ?? "";
-
-function isDate(value: string): boolean {
-  if (!ISO_DATE.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-function isoDateRange(from: string, to: string) {
-  const end = new Date(`${to}T00:00:00.000Z`);
-  end.setUTCDate(end.getUTCDate() + 1);
-  return { gte: new Date(`${from}T00:00:00.000Z`), lt: end };
-}
 
 export default async function CashInterrogationPage({
   searchParams,
@@ -59,13 +50,8 @@ export default async function CashInterrogationPage({
 
   const sp = await searchParams;
   const get = (key: string) => firstValue(sp[key]);
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = `${today.slice(0, 8)}01`;
-  const rawFrom = get("du");
-  const rawTo = get("au");
-  const from = isDate(rawFrom) ? rawFrom : monthStart;
-  const to = isDate(rawTo) && rawTo >= from ? rawTo : from > today ? from : today;
-  const view = get("vue") === "caisse" ? "caisse" : "ventes";
+  const { from, to, adjusted, range } = resolvePeriod(get("du"), get("au"));
+  const view = get("vue") === "caisse" ? "caisse" : get("vue") === "synthese" ? "synthese" : "ventes";
   const allAgencyIds = scopeAgencyIds(ctx);
   const [agencies, allRegisters, reps, categories, items, customers] = await Promise.all([
     prisma.agency.findMany({
@@ -103,6 +89,7 @@ export default async function CashInterrogationPage({
   const registers = allRegisters.filter((r) => !agencyId || r.agencyId === agencyId);
   const rawRegisterId = get("caisse");
   const registerId = registers.some((r) => r.id === rawRegisterId) ? rawRegisterId : "";
+  const registerDropped = view !== "ventes" && !registerId && allRegisters.some((r) => r.id === rawRegisterId);
   const groupOptions = SALES_GROUPS;
   const rawGroup = get("groupe");
   const groupBy = groupOptions.some((g) => g.value === rawGroup) ? rawGroup as SalesGroupBy : "article";
@@ -119,7 +106,7 @@ export default async function CashInterrogationPage({
     ? await loadSalesQuery({
         companyId: ctx.companyId,
         agencyIds,
-        range: isoDateRange(from, to),
+        range,
         groupBy,
         filters: { itemId, categoryId, customerId, repId, family },
       })
@@ -128,9 +115,19 @@ export default async function CashInterrogationPage({
     ? await loadCashMovements({
         companyId: ctx.companyId,
         agencyIds,
-        range: isoDateRange(from, to),
+        range,
         registerId,
         direction,
+      })
+    : null;
+
+  const balance = await loadCashBalance({ companyId: ctx.companyId, agencyIds, range, registerId });
+  const balanceStat = <Stat label="Solde en caisse" value={`${amount(balance)} FCFA`} hint={`Au ${dateFr(to)} · sessions non clôturées`} tone="accent" />;
+
+  const summary = view === "synthese"
+    ? await loadCashSummary({
+        companyId: ctx.companyId, agencyIds, range, registerId,
+        filters: { itemId: "", categoryId: "", customerId: "", repId: "", family: "" },
       })
     : null;
 
@@ -157,7 +154,7 @@ export default async function CashInterrogationPage({
     if (direction) pdfParams.set("sens", direction);
   }
   const pdfHref = `/api/caisses/interrogation/pdf?${pdfParams.toString()}`;
-  const viewHref = (nextView: "ventes" | "caisse") => {
+  const viewHref = (nextView: "ventes" | "caisse" | "synthese") => {
     const params = new URLSearchParams({ vue: nextView, du: from, au: to });
     if (agencyId) params.set("agence", agencyId);
     if (nextView === "ventes") {
@@ -181,7 +178,7 @@ export default async function CashInterrogationPage({
       title="Interrogation de caisse"
       subtitle="Analysez les ventes validées et les mouvements de caisse par période, agence, article, famille de clients et autres critères."
       icon={Search}
-      actions={<><Link className="btn btn-primary btn-sm no-print" href={pdfHref}><FileDown size={14} /> PDF / Imprimer</Link><Link className="btn btn-secondary btn-sm" href="/caisses"><Wallet size={14} /> Sessions de caisse</Link></>}
+      actions={<><a className="btn btn-primary btn-sm no-print" href={pdfHref}><FileDown size={14} /> PDF / Imprimer</a><Link className="btn btn-secondary btn-sm" href="/caisses"><Wallet size={14} /> Sessions de caisse</Link></>}
     >
       <style>{"@media print { @page { size: A4 landscape; margin: 8mm; } .rpt-table thead { display: table-header-group; } .rpt-table tr { break-inside: avoid-page; } }"}</style>
       <nav className="no-print" aria-label="Consultation des ventes et de la caisse" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
@@ -191,9 +188,13 @@ export default async function CashInterrogationPage({
         <Link className={`btn btn-sm ${view === "caisse" ? "btn-primary" : "btn-secondary"}`} href={viewHref("caisse")}>
           <ArrowDownToLine size={14} /> Mouvements de caisse
         </Link>
+        <Link className={`btn btn-sm ${view === "synthese" ? "btn-primary" : "btn-secondary"}`} href={viewHref("synthese")}>
+          <Wallet size={14} /> Synthèse complète
+        </Link>
       </nav>
 
-      <Form className="card rpt-filters no-print" action="/caisses/interrogation">
+      {/* La clé réaligne les champs sur les critères réellement appliqués. */}
+      <Form key={pdfParams.toString()} className="card rpt-filters no-print" action="/caisses/interrogation">
         <input type="hidden" name="vue" value={view} />
         <label className="field"><span>Du</span><input style={fieldInput} type="date" name="du" defaultValue={from} /></label>
         <label className="field"><span>Au</span><input style={fieldInput} type="date" name="au" defaultValue={to} /></label>
@@ -256,20 +257,24 @@ export default async function CashInterrogationPage({
                 {registers.map((r) => <option key={r.id} value={r.id}>{r.code} — {r.name} ({r.agency.name})</option>)}
               </select>
             </label>
-            <label className="field"><span>Sens du mouvement</span>
+            {view === "caisse" && <label className="field"><span>Sens du mouvement</span>
               <select style={fieldInput} name="sens" defaultValue={direction}>
                 {DIRECTIONS.map((d) => <option key={d.value || "all"} value={d.value}>{d.label}</option>)}
               </select>
-            </label>
+            </label>}
           </>
         )}
         <button type="submit" className="btn btn-primary">Afficher</button>
       </Form>
 
+      {adjusted && <p className="rpt-note no-print" role="status">La date « Au » précédait la date « Du » : période affichée du {dateFr(from)} au {dateFr(to)}.</p>}
+      {registerDropped && <p className="rpt-note no-print" role="status">La caisse choisie n&apos;appartient pas à cette agence : toutes les caisses de l&apos;agence sont affichées.</p>}
+
       {query && (
         <div className="rpt-main">
           <p className="print-only rpt-print-meta">Période : {dateFr(from)} au {dateFr(to)} · {agencyLabel} · Regroupement : {selectedGroup}</p>
           <StatRow>
+            {balanceStat}
             <Stat label="Ventes HT nettes" value={`${amount(query.totalAmount)} FCFA`} hint="Factures validées moins avoirs" tone="accent" />
             <Stat label="Pièces" value={query.totalDocuments.toLocaleString("fr-FR")} hint={`${query.totalCreditNotes.toLocaleString("fr-FR")} avoir(s) inclus` } />
             <Stat label="Quantité nette" value={query.totalQuantity.toLocaleString("fr-FR", { maximumFractionDigits: 3 })} />
@@ -327,10 +332,15 @@ export default async function CashInterrogationPage({
         </div>
       )}
 
+      {summary && (
+        <SummaryView summary={summary} meta={`Période : ${dateFr(from)} au ${dateFr(to)} · ${agencyLabel}`} />
+      )}
+
       {cash && (
         <div className="rpt-main">
           <p className="print-only rpt-print-meta">Période : {dateFr(from)} au {dateFr(to)} · {agencyLabel}{registerId ? ` · Caisse : ${registers.find((r) => r.id === registerId)?.name ?? "sélectionnée"}` : ""}</p>
           <StatRow>
+            {balanceStat}
             <Stat label="Mouvements" value={cash.totalCount.toLocaleString("fr-FR")} />
             <Stat label="Entrées" value={`${amount(cash.totalIn)} FCFA`} tone="green" />
             <Stat label="Sorties" value={`${amount(cash.totalOut)} FCFA`} tone="red" />
@@ -341,7 +351,7 @@ export default async function CashInterrogationPage({
             {cash.truncated && <p className="rpt-note">Affichage limité aux 5 000 mouvements les plus récents : réduisez la période ou sélectionnez une caisse.</p>}
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Date / heure</th><th>Agence</th><th>Caisse</th><th>Session</th><th>Mouvement</th><th>Motif</th><th>Référence</th><th>Opérateur</th><th className="num">Montant</th></tr></thead>
+                <thead><tr><th>Date / heure</th><th>Agence</th><th>Caisse</th><th>Session</th><th>Mouvement</th><th>Motif</th><th>Référence</th><th>Opérateur</th><th className="num">Montant</th><th className="num">Solde après</th></tr></thead>
                 <tbody>
                   {cash.rows.map((row) => (
                     <tr key={row.id}>
@@ -356,9 +366,10 @@ export default async function CashInterrogationPage({
                       <td>{row.reference}</td>
                       <td>{row.operator}</td>
                       <td className="num">{amount(row.amount)}</td>
+                      <td className="num cell-strong">{amount(row.balanceAfter)}</td>
                     </tr>
                   ))}
-                  {cash.rows.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement de caisse pour ces critères.</td></tr>}
+                  {cash.rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement de caisse pour ces critères.</td></tr>}
                 </tbody>
               </table>
             </div>

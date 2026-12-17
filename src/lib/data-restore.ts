@@ -41,6 +41,7 @@ const RESTORE_ORDER = [
 const RAW_ORDER = [
   "sales_reps", "sales_rep_targets", "sales_rep_customers", "sales_rep_product_targets",
   "sales_rep_documents", "counter_buyers", "counter_buyer_documents",
+  "advance_allocations", "advance_buyers",
 ] as const;
 
 type Row = Record<string, unknown>;

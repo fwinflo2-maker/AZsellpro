@@ -6,7 +6,7 @@ import { permissionsToMap, can as permCan, hasSpecialRight, specialRightLimit, w
 import { buildSessionProfile, effectivePermissions, effectiveSpecialRights, type SessionProfile, type SessionUser } from "@/lib/session-profile";
 import { prisma } from "@/lib/prisma";
 import type { Agency } from "@prisma/client";
-import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
+import { displayRoleName, PRINCIPAL_ROLE_NAME, SECONDARY_ADMIN_ROLE_NAME } from "@/lib/principal-admin";
 
 export const AGENCY_COOKIE = "azp_agency";
 
@@ -40,6 +40,8 @@ export interface SessionContext {
   hasSpecial: (code: string) => boolean;
   /** Administrateur principal (compte invisible des autres). */
   isPrincipal: boolean;
+  /** Superadministrateur entré dans l'entreprise avec tous les droits. */
+  godMode: boolean;
   /** Réservé à l'administrateur principal dès que l'entreprise en a un. */
   canManageAgencies: boolean;
   /** Plafond numérique du droit spécial (null si absent ou illimité). */
@@ -83,6 +85,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
   const profile = buildSessionProfile(dbUser);
   const companyId = company.id;
   const isPrincipal = dbUser.role.name === PRINCIPAL_ROLE_NAME;
+  const isSecondaryAdmin = payload.god !== true && dbUser.role.name === SECONDARY_ADMIN_ROLE_NAME;
 
   // Agences autorisées : user_agencies si renseigné ; sinon toutes pour les profils COMPANY.
   const linked = dbUser.agencies.map((ua) => ua.agency).filter((a) => a.isActive);
@@ -103,10 +106,13 @@ export async function getSessionContext(): Promise<SessionContext | null> {
 
   // Droits effectifs pour l'agence active : rôle spécifique de la ligne
   // user_agencies si renseigné, sinon rôle principal + surcharges.
-  const perms = effectivePermissions(dbUser, agency?.id ?? null);
+  const effectivePerms = effectivePermissions(dbUser, agency?.id ?? null);
+  const perms = isSecondaryAdmin
+    ? new Set([...effectivePerms].filter((permission) => !permission.startsWith("administration:")))
+    : effectivePerms;
   const specialRights = effectiveSpecialRights(dbUser, agency?.id ?? null);
   const ua = agency ? dbUser.agencies.find((a) => a.agencyId === agency.id) : undefined;
-  if (ua?.role) profile.roleLabel = `${ua.role.name} · ${agency!.code}`;
+  if (ua?.role) profile.roleLabel = `${displayRoleName(ua.role.name)} · ${agency!.code}`;
   profile.permissions = permissionsToMap(perms);
 
   const can = (module: PermModule, action: PermissionAction): boolean => permCan(perms, module, action);
@@ -121,8 +127,9 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     companyId,
     sessionId: payload.sid ?? null,
     isPrincipal,
-    canManageAgencies: isPrincipal || (await prisma.user.count({ where: { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0,
-    mustSetupTwoFactor: !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
+    godMode: payload.god === true,
+    canManageAgencies: isPrincipal || (!isSecondaryAdmin && (await prisma.user.count({ where: { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0),
+    mustSetupTwoFactor: payload.god !== true && !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
     agency,
     agencyIds,
     agencies: agencyPool.map((a) => ({ id: a.id, code: a.code, name: a.name })),

@@ -8,29 +8,20 @@ import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import {
   CUSTOMER_FAMILY_LABELS,
+  loadCashBalance,
   loadCashMovements,
   loadSalesQuery,
+  resolvePeriod,
   SALES_GROUPS,
   type CustomerFamily,
   type SalesGroupBy,
 } from "@/app/(app)/caisses/interrogation/data";
 
+import { loadCashSummary } from "@/app/(app)/caisses/interrogation/summary";
+
 const STOCK_ORANGE = "#EA580C";
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const SALES_GROUPS_BY_VALUE = new Set<string>(SALES_GROUPS.map((group) => group.value));
 const FAMILY_VALUES = new Set<string>(Object.keys(CUSTOMER_FAMILY_LABELS));
-
-function isDate(value: string): boolean {
-  if (!DATE_PATTERN.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-
-function periodRange(from: string, to: string) {
-  const end = new Date(`${to}T00:00:00.000Z`);
-  end.setUTCDate(end.getUTCDate() + 1);
-  return { gte: new Date(`${from}T00:00:00.000Z`), lt: end };
-}
 
 export async function GET(request: Request) {
   const ctx = await getSessionContext();
@@ -39,22 +30,16 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const params = url.searchParams;
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = `${today.slice(0, 8)}01`;
-  const rawFrom = params.get("du") ?? "";
-  const rawTo = params.get("au") ?? "";
-  const from = isDate(rawFrom) ? rawFrom : monthStart;
-  const to = isDate(rawTo) && rawTo >= from ? rawTo : from > today ? from : today;
+  const { from, to, range } = resolvePeriod(params.get("du") ?? "", params.get("au") ?? "");
   const allowedAgencyIds = scopeAgencyIds(ctx);
   const rawAgencyId = params.get("agence") ?? "";
   const agencyId = allowedAgencyIds.includes(rawAgencyId) ? rawAgencyId : "";
   const agencyIds = agencyId ? [agencyId] : allowedAgencyIds;
-  const view = params.get("vue") === "caisse" ? "caisse" : "ventes";
+  const view = params.get("vue") === "caisse" ? "caisse" : params.get("vue") === "synthese" ? "synthese" : "ventes";
   const rawGroup = params.get("groupe") ?? "";
   const groupBy: SalesGroupBy = SALES_GROUPS_BY_VALUE.has(rawGroup) ? rawGroup as SalesGroupBy : "article";
   const rawFamily = params.get("famille") ?? "";
   const family: CustomerFamily | "" = FAMILY_VALUES.has(rawFamily) ? rawFamily as CustomerFamily : "";
-  const range = periodRange(from, to);
   const company = await prisma.company.findUnique({ where: { id: ctx.companyId } });
   if (!company) return NextResponse.json({ error: "Société introuvable." }, { status: 404 });
 
@@ -74,7 +59,44 @@ export async function GET(request: Request) {
   let title = "Interrogation des ventes";
   let auditDetail = "";
 
-  if (view === "ventes") {
+  const balance = await loadCashBalance({
+    companyId: ctx.companyId, agencyIds, range, registerId: view !== "ventes" ? params.get("caisse") ?? "" : "",
+  });
+
+  if (view === "synthese") {
+    const summary = await loadCashSummary({
+      companyId: ctx.companyId, agencyIds, range, registerId: params.get("caisse") ?? "",
+      filters: { itemId: "", categoryId: "", customerId: "", repId: "", family: "" },
+    });
+    title = "Synthèse de caisse";
+    kpis.push(...summary.kpis);
+    for (const s of summary.sections) {
+      const empty = s.headers.map((_, i) => (i === 0 ? "Aucune donnée sur la période." : ""));
+      const rows = s.rows.length ? s.rows : [empty];
+      blocks.push({
+        type: "table",
+        title: s.title,
+        subtitle: s.subtitle,
+        headers: s.headers,
+        numericCols: s.numericCols,
+        widths: s.widths,
+        rows: s.total && s.rows.length ? [...rows, s.total] : rows,
+        rowStyles: s.total && s.rows.length ? [...rows.map(() => "normal" as const), "total" as const] : undefined,
+      });
+    }
+    // Feuille de comptage à remplir à la main.
+    const coins = [10000, 5000, 2000, 1000, 500, 250, 200, 100, 50, 25, 10, 5];
+    blocks.push({
+      type: "table",
+      title: "Billetage — comptage physique",
+      subtitle: "À remplir au moment du contrôle de caisse",
+      headers: ["Billet / pièce (FCFA)", "Nombre", "Montant"],
+      widths: [2, 2, 2],
+      rows: [...coins.map((c) => [c.toLocaleString("fr-FR"), "", ""]), ["Total compté", "", ""], ["Écart avec le solde en caisse", "", ""]],
+      rowStyles: [...coins.map(() => "normal" as const), "subtotal" as const, "subtotal" as const],
+    });
+    auditDetail = `PDF synthèse de caisse (${from} → ${to})`;
+  } else if (view === "ventes") {
     const result = await loadSalesQuery({
       companyId: ctx.companyId,
       agencyIds,
@@ -160,7 +182,7 @@ export async function GET(request: Request) {
       type: "table",
       title: "Mouvements de caisse",
       subtitle: `${movements.rows.length} ligne(s) affichée(s) sur ${movements.totalCount}.`,
-      headers: ["Date / heure", "Agence", "Caisse", "Session", "Sens", "Motif", "Référence", "Opérateur", "Montant"],
+      headers: ["Date / heure", "Agence", "Caisse", "Session", "Sens", "Motif", "Référence", "Opérateur", "Montant", "Solde après"],
       rows: movements.rows.length
         ? movements.rows.map((row) => [
             row.date,
@@ -172,10 +194,11 @@ export async function GET(request: Request) {
             row.reference,
             row.operator,
             amount(row.amount),
+            amount(row.balanceAfter),
           ])
-        : [["Aucun mouvement pour ces critères.", "", "", "", "", "", "", "", ""]],
-      numericCols: [8],
-      widths: [1.1, 1.2, 1.3, 0.75, 0.65, 1.7, 1, 1, 1],
+        : [["Aucun mouvement pour ces critères.", "", "", "", "", "", "", "", "", ""]],
+      numericCols: [8, 9],
+      widths: [1.1, 1.2, 1.3, 0.75, 0.65, 1.7, 1, 1, 1, 1],
       footnote: movements.truncated ? "Détail limité aux 5 000 mouvements les plus récents. Les totaux portent sur toute la période." : undefined,
     });
     auditDetail = `PDF mouvements de caisse (${from} → ${to})`;
@@ -199,7 +222,10 @@ export async function GET(request: Request) {
     orientation: "landscape",
     kpis,
     blocks,
+    bottomTotal: { label: `Solde en caisse au ${dateFr(to)}`, value: `${amount(balance)} FCFA` },
     confidential: true,
+    signatures: ["La Caissière", "Le Comptable", "Le Directeur"],
+    editedBy: ctx.dbUser?.name ?? null,
   });
   await logAudit({
     companyId: ctx.companyId,

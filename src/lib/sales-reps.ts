@@ -81,6 +81,24 @@ export const SALES_REP_DDL = [
     INDEX \`counter_buyers_company_idx\`(\`company_id\`, \`name_key\`),
     PRIMARY KEY (\`id\`)
   ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  // Avances clients (lib/advances.ts) : imputations et acheteur comptoir.
+  `CREATE TABLE IF NOT EXISTS \`advance_allocations\` (
+    \`id\` VARCHAR(191) NOT NULL,
+    \`company_id\` VARCHAR(191) NOT NULL,
+    \`payment_id\` VARCHAR(191) NOT NULL,
+    \`document_id\` VARCHAR(191) NOT NULL,
+    \`amount\` DECIMAL(18,2) NOT NULL,
+    \`created_at\` DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    INDEX \`advance_allocations_payment_idx\`(\`company_id\`, \`payment_id\`),
+    INDEX \`advance_allocations_document_idx\`(\`document_id\`),
+    PRIMARY KEY (\`id\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS \`advance_buyers\` (
+    \`payment_id\` VARCHAR(191) NOT NULL,
+    \`buyer_id\` VARCHAR(191) NOT NULL,
+    \`company_id\` VARCHAR(191) NOT NULL,
+    PRIMARY KEY (\`payment_id\`)
+  ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS \`counter_buyer_documents\` (
     \`document_id\` VARCHAR(191) NOT NULL,
     \`buyer_id\` VARCHAR(191) NOT NULL,
@@ -237,6 +255,7 @@ export interface SaleLine {
   isCreditNote: boolean;
   agencyId: string;
   customerId: string;
+  customerCode: string;
   customerName: string;
   paymentMethod: string | null;
   /** Nom saisi de l'acheteur (vente au client comptoir). */
@@ -280,7 +299,7 @@ export async function loadSaleLines(companyId: string, agencyIds: string[], rang
         document: {
           select: {
             id: true, reference: true, type: true, subtotal: true, agencyId: true, issueDate: true, parentId: true, paymentMethod: true,
-            customerId: true, customer: { select: { name: true } },
+            customerId: true, customer: { select: { code: true, name: true } },
           },
         },
       },
@@ -314,6 +333,7 @@ export async function loadSaleLines(companyId: string, agencyIds: string[], rang
       isCreditNote,
       agencyId: d.agencyId,
       customerId: d.customerId,
+      customerCode: d.customer.code,
       customerName: d.customer.name,
       paymentMethod: d.paymentMethod,
       buyerName: buyers.get(d.id)?.name ?? (d.parentId ? buyers.get(d.parentId)?.name : undefined) ?? null,

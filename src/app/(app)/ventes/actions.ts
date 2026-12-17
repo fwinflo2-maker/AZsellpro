@@ -21,6 +21,8 @@ export interface ActionResult {
   documentId?: string;
   /** true = soumis à un circuit de validation (PROMPT B). */
   pending?: boolean;
+  /** La pièce est enregistrée mais une suite a échoué (acompte…). */
+  warning?: string;
 }
 
 function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, agencyId?: string) {
@@ -35,6 +37,7 @@ function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionCon
     agencyId: resolvedAgency,
     userId: ctx.dbUser?.id ?? null,
     remiseLimitPct: ctx.specialLimit("REMISE_MAX"),
+    selfApproves: (total: number) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total),
   };
 }
 
@@ -53,6 +56,8 @@ export interface SalesDocPayload {
   /** Nom (et téléphone) de l'acheteur pour une vente au client comptoir. */
   counterBuyerName?: string;
   counterBuyerPhone?: string;
+  /** Acompte versé avec la facture (client enregistré), encaissé à la validation. */
+  advanceAmount?: number;
   lines: SalesLineInput[];
 }
 
@@ -107,6 +112,11 @@ export async function createSalesDocAction(input: {
   try {
     const counterError = await checkSalesRep(ctx.companyId!, scope.agencyId, input, input.type === "INVOICE");
     if (counterError) return { ok: false, error: counterError };
+    if (input.type === "INVOICE" && !input.parentId) {
+      const { findRecentTwinInvoice } = await import("@/lib/sales");
+      const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines });
+      if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
+    }
     const doc = await createSalesDocument(scope, {
       type: DocType[input.type],
       customerId: input.customerId,
@@ -159,9 +169,22 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
+  let createdId: string | null = null;
   try {
     const repError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);
     if (repError) return { ok: false, error: repError };
+    const advance = Math.round(Number(input.advanceAmount ?? 0) * 100) / 100;
+    const method = (["cash", "bank", "mobile_money", "check"] as const).find((m) => m === input.paymentMethod) ?? "cash";
+    if (advance < 0) return { ok: false, error: "Acompte invalide." };
+    // Espèces : la caisse doit être ouverte AVANT de valider la facture.
+    if (advance > 0 && method === "cash") {
+      const { assertOpenCashSession } = await import("@/lib/cash");
+      await assertOpenCashSession(prisma, scope.agencyId);
+    }
+    // Même facture déjà enregistrée à l'instant : on l'ouvre au lieu d'en créer une autre.
+    const { findRecentTwinInvoice } = await import("@/lib/sales");
+    const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines });
+    if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
     const doc = await createSalesDocument(scope, {
       type: DocType.INVOICE,
       customerId: input.customerId,
@@ -170,13 +193,59 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
       paymentMethod: input.paymentMethod || null,
       lines: input.lines,
     });
+    createdId = doc.id;
     await attachSalesRep(ctx.companyId!, doc.id, input);
-    await validateSalesDocument(scope, doc.id);
+    await validateSalesDocument(scope, doc.id, { incomingPayment: advance });
+    const warning = advance > 0 ? await collectInvoiceAdvance(doc.id, advance, method) : undefined;
     revalidatePath("/ventes", "layout");
-    return { ok: true, reference: doc.reference, documentId: doc.id };
+    return { ok: true, reference: doc.reference, documentId: doc.id, warning };
   } catch (e) {
+    // Échec de la validation : le brouillon créé à l'instant est retiré, pour
+    // qu'un nouvel essai ne produise pas une seconde facture identique.
+    // Facture déjà validée (seule la suite a échoué) : on l'ouvre.
+    if (createdId && (await prisma.salesDocument.count({ where: { id: createdId, status: { not: "DRAFT" } } }))) {
+      revalidatePath("/ventes", "layout");
+      return { ok: true, documentId: createdId };
+    }
+    if (createdId) {
+      const { discardFailedDraft } = await import("@/lib/sales");
+      if (await discardFailedDraft(ctx.companyId!, createdId)) {
+        revalidatePath("/ventes", "layout");
+        return { ok: true, pending: true, documentId: createdId };
+      }
+    }
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création et validation." };
   }
+}
+
+/**
+ * Encaisse l'acompte saisi sur une facture qui vient d'être validée. Ce qui
+ * dépasse le reste à payer reste en avance sur le compte du client.
+ * Renvoie un message si tout n'a pas été encaissé.
+ */
+async function collectInvoiceAdvance(
+  documentId: string,
+  amount: number,
+  method: "cash" | "bank" | "mobile_money" | "check",
+): Promise<string | undefined> {
+  const doc = await prisma.salesDocument.findUnique({
+    where: { id: documentId },
+    select: { reference: true, customerId: true, total: true, paidAmount: true, customer: { select: { code: true } } },
+  });
+  const { isCounterCustomer } = await import("@/lib/sales");
+  // Comptoir : la facture est déjà encaissée en totalité.
+  if (!doc || isCounterCustomer(doc.customer)) return undefined;
+  const due = Math.max(0, Math.round((Number(doc.total) - Number(doc.paidAmount)) * 100) / 100);
+  const parts = [
+    { documentId, amount: Math.min(amount, due), reference: `Acompte ${doc.reference}` },
+    { documentId: undefined, amount: Math.round((amount - due) * 100) / 100, reference: `Avance ${doc.reference}` },
+  ].filter((p) => p.amount > 0.005);
+  for (const p of parts) {
+    const res = await registerPaymentAction({ customerId: doc.customerId, method, ...p });
+    if (!res.ok) return `Facture ${doc.reference} validée, mais l'acompte n'a pas été encaissé : ${res.error} Saisissez-le dans Ventes → Règlements.`;
+    if (res.pending) return `Facture ${doc.reference} validée. L'acompte attend une approbation avant d'être encaissé.`;
+  }
+  return undefined;
 }
 
 /** Conservé pour compatibilité : crée une facture. */
@@ -240,6 +309,51 @@ export async function convertSalesDocAction(documentId: string, target?: "INVOIC
   }
 }
 
+/**
+ * « Facturer » un devis, une commande ou une livraison en une seule fois :
+ * validation de la pièce, création de la facture puis sa validation.
+ */
+export async function invoiceSalesDocAction(documentId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("sales", "create") || !ctx.can("sales", "validate")) {
+    return { ok: false, error: "Permissions « créer » et « valider » requises sur les ventes." };
+  }
+  const source = await prisma.salesDocument.findFirst({
+    where: { id: documentId, companyId: ctx.companyId! },
+    select: { agencyId: true, status: true, total: true },
+  });
+  if (!source) return { ok: false, error: "Document introuvable." };
+  const scope = ctxFromSession(ctx, source.agencyId);
+  if ("error" in scope) return { ok: false, error: scope.error };
+
+  let invoiceId: string | null = null;
+  try {
+    if (!ctx.withinApprovalLimit(Number(source.total))) {
+      return { ok: false, error: `Montant ${Number(source.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
+    }
+    if (source.status === "DRAFT") await validateSalesDocument(scope, documentId);
+    const invoice = await convertSalesDocument(scope, documentId, DocType.INVOICE);
+    invoiceId = invoice.id;
+    await validateSalesDocument(scope, invoice.id);
+    return { ok: true, reference: invoice.reference, documentId: invoice.id };
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "Erreur lors de la facturation.";
+    if (invoiceId) {
+      // Facture déjà validée (seule la suite a échoué) : on l'ouvre.
+      if (await prisma.salesDocument.count({ where: { id: invoiceId, status: { not: "DRAFT" } } })) {
+        return { ok: true, documentId: invoiceId, warning: message };
+      }
+      // Sinon le brouillon est retiré, pour pouvoir réessayer proprement.
+      const { discardFailedDraft } = await import("@/lib/sales");
+      await discardFailedDraft(ctx.companyId!, invoiceId);
+    }
+    return { ok: false, error: message };
+  } finally {
+    revalidatePath("/ventes", "layout");
+  }
+}
+
 export async function registerPaymentAction(input: {
   customerId: string;
   documentId?: string;
@@ -286,6 +400,62 @@ export async function registerPaymentAction(input: {
     return { ok: true, reference: payment.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };
+  }
+}
+
+/** Avance client : argent reçu sans marchandise, imputé sur la prochaine facture. */
+export async function registerAdvanceAction(input: {
+  /** Client confirmé ; vide pour un client comptoir. */
+  customerId?: string;
+  buyerName?: string;
+  buyerPhone?: string;
+  agencyId?: string;
+  method: "cash" | "bank" | "mobile_money" | "check";
+  amount: number;
+  reference?: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("sales", "create") && !ctx.can("cash", "create")) return { ok: false, error: "Permission refusée pour encaisser une avance." };
+  const scope = ctxFromSession(ctx, input.agencyId);
+  if ("error" in scope) return { ok: false, error: scope.error };
+  if (!(input.amount > 0)) return { ok: false, error: "Saisissez un montant positif." };
+
+  try {
+    const { ensureCounterCustomer, isCounterCustomer } = await import("@/lib/sales");
+    let customerId = input.customerId ?? "";
+    let buyer: string | null = null;
+    if (!customerId) {
+      const { findOrCreateCounterBuyer } = await import("@/lib/counter-buyers");
+      buyer = await findOrCreateCounterBuyer(ctx.companyId!, { name: input.buyerName, phone: input.buyerPhone, agencyId: scope.agencyId });
+      if (!buyer) return { ok: false, error: "Indiquez le nom du client comptoir." };
+      customerId = (await ensureCounterCustomer(ctx.companyId!)).id;
+    } else {
+      const customer = await prisma.customer.findFirst({ where: { id: customerId, companyId: ctx.companyId! }, select: { code: true } });
+      if (!customer || isCounterCustomer(customer)) return { ok: false, error: "Choisissez un client confirmé." };
+    }
+    const payment = { customerId, method: input.method, amount: input.amount, reference: input.reference?.trim() || undefined };
+    const req = await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "PAIEMENT",
+      // Identifiant unique : une avance en attente n'en masque pas une autre.
+      documentId: `customer:${customerId}:${Date.now()}`,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: scope.agencyId, amount: input.amount,
+      payload: { kind: "customer", documentId: null, buyerId: buyer, ...payment, reference: payment.reference ?? null },
+    });
+    if (req) {
+      revalidatePath("/validation");
+      return { ok: true, pending: true };
+    }
+    const created = await registerCustomerPayment(scope, payment);
+    if (buyer) {
+      const { linkAdvanceBuyer } = await import("@/lib/advances");
+      await linkAdvanceBuyer(ctx.companyId!, created.id, buyer);
+    }
+    revalidatePath("/ventes", "layout");
+    revalidatePath("/caisses", "layout");
+    return { ok: true, reference: created.id };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'enregistrement de l'avance." };
   }
 }
 

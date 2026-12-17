@@ -11,6 +11,8 @@ import { addMovementAction, refundReturnAction } from "./actions";
 import type { PendingRefund } from "@/lib/counter-refunds";
 import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt, expenseAccount, receiptAccount } from "@/lib/expense-accounts";
 import type { CashSession } from "./data";
+import { EncaissementTabs } from "./encaissement-tabs";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 
 // Formatage déterministe (pas de fuseau navigateur → pas d'écart serveur / client).
 const time = (iso: string) => iso.slice(11, 16);
@@ -95,11 +97,12 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
           </>)}
         </p>
       )}
+      {isIn && <EncaissementTabs active="recette" />}
       {props.transfer && (
         <nav aria-label="Type de sortie de caisse" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-secondary" : "btn-primary"}`} aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-primary" : "btn-secondary"}`} aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
-            Versement banque / siège / agence (585){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
+            Versement banque / caisse coffre / agence{props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
           </Link>
         </nav>
       )}
@@ -181,7 +184,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
             <header className="card-head"><div><h2>{isIn ? "Encaissements" : "Décaissements"} de la session</h2><p>{session ? `${session.register} — ouverte le ${dateFr(session.openedAt)}` : ""}</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Heure</th><th>Motif</th><th>Compte</th><th className="num">Montant</th></tr></thead>
+                <thead><tr><th>Heure</th><th>Motif</th><th>Compte</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
                 <tbody>
                   {moves.map((m) => (
                     <tr key={m.id}>
@@ -191,9 +194,10 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
                         {m.reference?.startsWith("Cpte ") ? `${m.reference.slice(5)} — ${accountOf(m.reference.slice(5))?.label ?? ""}` : m.reference ?? "—"}
                       </td>
                       <td className="num cell-strong" style={{ color: isIn ? "var(--green)" : "var(--red)" }}>{isIn ? "+" : "−"}{amount(m.amount)}</td>
+                      <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={isIn ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {moves.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
+                  {moves.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
                 </tbody>
               </table>
             </div>

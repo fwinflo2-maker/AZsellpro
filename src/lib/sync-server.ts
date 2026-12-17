@@ -519,7 +519,8 @@ async function applyPosSaleOp(params: {
     const netSubtotal = Math.max(0, Math.round((totals.subtotal - discount) * 100) / 100);
     const effectiveRate = totals.subtotal > 0 ? totals.taxTotal / totals.subtotal : 0;
     const taxTotal = Math.round(netSubtotal * effectiveRate * 100) / 100;
-    const total = Math.round((netSubtotal + taxTotal) * 100) / 100;
+    const centimes = totals.taxTotal > 0 ? Math.round((totals.centimes / totals.taxTotal) * taxTotal * 100) / 100 : 0;
+    const total = Math.round((netSubtotal + taxTotal + centimes) * 100) / 100;
 
     // Référence hors ligne pré-allouée si valide et libre, sinon séquence serveur.
     let reference = typeof payload.clientRef === "string" ? payload.clientRef.trim() : "";
@@ -623,7 +624,7 @@ async function applyPosSaleOp(params: {
       );
     }
 
-    const { customerCode, revenueCode, vatCode } = await resolveSalesAccounts(tx, params.companyId);
+    const { customerCode, revenueCode, vatCode, centimesCode } = await resolveSalesAccounts(tx, params.companyId);
     await postJournalEntry(tx, {
       companyId: params.companyId,
       journalCode: "VE",
@@ -638,6 +639,7 @@ async function applyPosSaleOp(params: {
         { accountCode: await auxAccountCode(tx, params.companyId, "customer", doc.customerId, customerCode), debit: total, agencyId },
         { accountCode: revenueCode, credit: netSubtotal, agencyId },
         ...(taxTotal > 0 ? [{ accountCode: vatCode, credit: taxTotal, agencyId }] : []),
+        ...(centimes > 0 ? [{ accountCode: centimesCode, credit: centimes, agencyId }] : []),
       ],
     });
 
@@ -797,7 +799,7 @@ export async function pushSyncOperations(params: {
         const label = String(op.payload.label ?? "Mouvement hors ligne").trim();
         if (!(amount > 0)) throw new Error("Montant de mouvement invalide.");
         const openSession = await prisma.cashSession.findFirst({
-          where: { status: "OPEN", register: { agencyId: targetAgencyId, agency: { companyId: params.companyId } } },
+          where: { status: "OPEN", register: { agencyId: targetAgencyId, code: { not: "COFFRE" }, agency: { companyId: params.companyId } } },
         });
         if (!openSession) {
           status = "CONFLICT";

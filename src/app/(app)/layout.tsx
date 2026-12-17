@@ -9,6 +9,8 @@ import { TwoFactorSetup } from "./securite/two-factor-setup";
 import { CompanySetup } from "./company-setup";
 import { isSetupPending } from "@/lib/company-setup";
 import { getAnnouncement } from "@/lib/announcement";
+import { WelcomeSound } from "@/components/welcome-sound";
+import { leaveGodModeAction } from "@/app/superadmin/god-mode";
 
 export const instant = false;
 
@@ -18,7 +20,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Mot de passe temporaire : l'application reste inaccessible tant que
   // l'utilisateur n'a pas choisi son propre mot de passe.
-  if (ctx?.dbUser?.mustChangePassword) {
+  if (ctx?.dbUser?.mustChangePassword && !ctx.godMode) {
     return (
       <div className="login-scene">
         <main className="login-glass" style={{ maxWidth: 440 }}>
@@ -100,6 +102,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     >
       {/* Agences réservées à l'administrateur principal : aucun lien n'y mène pour les autres. */}
       {ctx && !ctx.canManageAgencies && <style>{'a[href="/administration/agences"]{display:none!important}'}</style>}
+      <WelcomeSound />
+      {ctx?.godMode && (
+        <form action={leaveGodModeAction} className="platform-banner warning" role="status" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}>
+          <span><b>Mode God</b> — vous êtes dans « {company?.name} » avec tous les droits.</span>
+          <button type="submit" className="btn btn-secondary btn-sm">Quitter</button>
+        </form>
+      )}
       {announcement && (
         <p className={`platform-banner ${announcement.level}`} role="status">{announcement.text}</p>
       )}

@@ -1,4 +1,4 @@
-import { loginError } from "@/lib/login-id";
+import { loginError, usernameError } from "@/lib/login-id";
 // Résolution des droits effectifs — pur et sans dépendance Prisma/Next.
 // Source de vérité : tables roles / role_permissions / user_agencies /
 // user_permission_overrides (voir prisma/schema.prisma).
@@ -154,10 +154,10 @@ export interface UserDraftError {
 
 
 /** Valide le brouillon de création/édition d'utilisateur. Retourne les erreurs. */
-export function validateUserDraft(input: UserDraftInput, opts: { requirePassword: boolean }): UserDraftError[] {
+export function validateUserDraft(input: UserDraftInput, opts: { requirePassword: boolean; requireUsername?: boolean }): UserDraftError[] {
   const errors: UserDraftError[] = [];
   if (!input.name.trim()) errors.push({ field: "name", message: "Le nom complet est obligatoire." });
-  const invalidLogin = loginError(input.email);
+  const invalidLogin = opts.requireUsername ? usernameError(input.email) : loginError(input.email);
   if (invalidLogin) errors.push({ field: "email", message: invalidLogin });
   if (opts.requirePassword) {
     if (!input.password || input.password.length < 8) {

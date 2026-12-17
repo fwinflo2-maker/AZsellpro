@@ -1,5 +1,5 @@
-// Fenêtre « Relevé de compte » : client, fournisseur, compte banque ou compte
-// caisse — ouverture, une ligne par pièce, débit, crédit, solde progressif.
+// Fenêtre « Relevé de compte » : client, fournisseur, banque, caisse, caisse
+// coffre, transferts, ventes, achats — ouverture, une ligne par pièce, débit, crédit, solde progressif.
 
 import Form from "next/form";
 import Link from "next/link";
@@ -7,7 +7,8 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { BookOpen, FileDown } from "lucide-react";
 import { getSessionContext } from "@/lib/session";
-import { STATEMENT_KINDS, buildStatement, canSeeStatement, parseStatementParams, statementAccounts, todayIso } from "@/lib/account-statement";
+import { STATEMENT_KINDS, buildStatement, canSeeStatement, parseStatementParams, statementAccounts, statementColumns, todayIso } from "@/lib/account-statement";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Stat, StatRow, fieldInput } from "@/components/window";
 import { ComboSelect } from "@/components/combo-select";
 import { amount } from "@/lib/format";
@@ -25,8 +26,9 @@ export default async function RelevesPage({ searchParams }: { searchParams: Prom
   if (!canSeeStatement(ctx, kind)) redirect("/espace");
 
   const accounts = await statementAccounts(ctx, kind);
-  // La banque et la caisse ont peu de comptes : le premier est affiché d'office.
-  const selected = id ?? (kind === "banque" || kind === "caisse" ? accounts[0]?.id ?? null : null);
+  // Hors tiers, il y a peu de comptes : le premier est affiché d'office.
+  const selected = id ?? (kind !== "client" && kind !== "fournisseur" ? accounts[0]?.id ?? null : null);
+  const [debitLabel, creditLabel, balanceLabel] = statementColumns(kind);
   const data = selected ? await buildStatement(ctx, kind, selected, from, until) : null;
   const label = STATEMENT_KINDS.find((k) => k.kind === kind)!.label;
   const today = todayIso();
@@ -35,13 +37,14 @@ export default async function RelevesPage({ searchParams }: { searchParams: Prom
 
   return (
     <Window
-      domain={kind === "banque" ? "banque" : kind === "caisse" ? "caisses" : "tiers"}
+      domain={kind === "banque" ? "banque" : kind === "caisse" || kind === "coffre" || kind === "transferts" ? "caisses" : "tiers"}
       eyebrow={`Relevé de compte · ${label.toLowerCase()}`}
       title={data ? data.accountName : "Relevé de compte"}
       subtitle={data ? `Compte ${data.accountNo} — du ${dateText(from)} au ${dateText(until)}.` : "Choisissez le compte et la période."}
       icon={BookOpen}
       actions={data && (
         <>
+          <PdfPreviewButton url={exportUrl("pdf")} title={data.accountName} className="btn btn-primary btn-sm" />
           <a className="btn btn-secondary btn-sm" href={exportUrl("pdf")}><FileDown size={13} /> PDF</a>
           <a className="btn btn-secondary btn-sm" href={exportUrl("excel")} download><FileDown size={13} /> Excel</a>
         </>
@@ -73,15 +76,15 @@ export default async function RelevesPage({ searchParams }: { searchParams: Prom
         <>
           <StatRow>
             <Stat label="Solde d'ouverture" value={amount(data.opening)} />
-            <Stat label="Total débit" value={amount(data.totalDebit)} />
-            <Stat label="Total crédit" value={amount(data.totalCredit)} />
+            <Stat label={`Total ${debitLabel.toLowerCase()}`} value={amount(data.totalDebit)} />
+            <Stat label={`Total ${creditLabel.toLowerCase()}`} value={amount(data.totalCredit)} />
             <Stat label="Solde actuel" value={amount(data.closing)} tone="accent" />
           </StatRow>
           <section className="card">
             <div className="table-wrap">
               <table className="tbl tbl-compact">
                 <thead>
-                  <tr><th>Date</th><th>Type</th><th>N° pièce</th><th>Réf.</th><th>Désignation</th><th className="num">Débit</th><th className="num">Crédit</th><th className="num">Solde</th>{data.agency && <th>Agence</th>}</tr>
+                  <tr><th>Date</th><th>Type</th><th>N° pièce</th><th>Réf.</th><th>Désignation</th><th className="num">{debitLabel}</th><th className="num">{creditLabel}</th><th className="num">{balanceLabel}</th>{data.agency && <th>Agence</th>}</tr>
                 </thead>
                 <tbody>
                   <tr className="cell-strong">
@@ -109,7 +112,7 @@ export default async function RelevesPage({ searchParams }: { searchParams: Prom
                 <tfoot>
                   <tr className="cell-strong">
                     <td colSpan={5}>Totaux de la période · solde actuel</td>
-                    <td className="num">{amount(data.totalDebit)}</td><td className="num">{amount(data.totalCredit)}</td><td className="num">{amount(data.closing)}</td>{data.agency && <td />}
+                    <td className="num">{amount(data.totalDebit)}</td><td className="num">{amount(data.totalCredit)}</td><td className="num solde-total">{amount(data.closing)}</td>{data.agency && <td />}
                   </tr>
                 </tfoot>
               </table>

@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import PDFDocument from "pdfkit";
-import { dateFr } from "@/lib/format";
+import { logoPngBuffer } from "@/lib/logo-cutout";
+import { authQrCode, FOOTER_H, drawBanner, drawFooters, drawRunningHeader, fitText as fitLine, PDF_STYLE, RUNNING_TOP } from "@/lib/pdf/pdf-chrome";
 
 // Moteur de rapports PDF « exécutifs » (A4) — rendu professionnel commun à
 // tous les états : rapports de direction, grand livre par compte, balance,
@@ -40,19 +41,6 @@ function registerFonts(doc: PDFKit.PDFDocument) {
 
 function clean(s: string): string {
   return s.replace(/[  ]/g, " ");
-}
-
-function resolveLogoBuffer(logoUrl: string | null): Buffer | null {
-  if (!logoUrl) return null;
-  if (logoUrl.startsWith("data:image/")) {
-    const b64 = logoUrl.split(",")[1];
-    return b64 ? Buffer.from(b64, "base64") : null;
-  }
-  if (logoUrl.startsWith("/")) {
-    const p = path.join(process.cwd(), "public", logoUrl);
-    if (fs.existsSync(p)) return fs.readFileSync(p);
-  }
-  return null;
 }
 
 export interface ReportCompanyInfo {
@@ -160,6 +148,8 @@ export async function generateExecutiveReportPdf(input: {
   blocks?: ReportBlock[];
   tables?: ReportTableSection[];
   textSections?: ReportTextSection[];
+  /** Total de solde imprimé en bas du document, en rouge. */
+  bottomTotal?: { label: string; value: string };
   /** Cases de visa en fin de document (ex. « Le Comptable », « Le Directeur général »). */
   signatures?: string[];
   /** Utilisateur éditeur, imprimé en pied de page. */
@@ -209,12 +199,12 @@ export async function generateExecutiveReportPdf(input: {
   const ML = 40;
   const MR = 40;
   const CONTENT_W = PAGE_W - ML - MR;
-  const BOTTOM_LIMIT = PAGE_H - 58;
+  const BOTTOM_LIMIT = PAGE_H - FOOTER_H;
 
   // Empreinte des données imprimées (contrôle d'intégrité du document).
   const fingerprint = crypto
     .createHash("sha256")
-    .update(JSON.stringify({ t: input.title, b: input.badge, k: input.kpis, bl: input.blocks, tb: input.tables }))
+    .update(JSON.stringify({ t: input.title, b: input.badge, k: input.kpis, bl: input.blocks, tb: input.tables, bt: input.bottomTotal }))
     .digest("hex")
     .slice(0, 16)
     .toUpperCase()
@@ -225,96 +215,24 @@ export async function generateExecutiveReportPdf(input: {
     g.stop(0, brandFrom).stop(1, brandTo);
     return g;
   };
-  /** En-tête allégé des pages de suite : bandeau dégradé avec rappel du titre. */
   const newPage = () => {
     pdf.addPage();
-    pdf.save();
-    pdf.rect(0, 0, PAGE_W, 28).fill(gradient(0, 0, PAGE_W));
-    pdf.restore();
-    pdf.font(fonts.bold).fontSize(8.5).fillColor("#FFFFFF").text(clean(input.company.name), ML, 10, { width: CONTENT_W / 2, lineBreak: false });
-    pdf.font(fonts.regular).fontSize(7.8).fillColor("#DCEBFF").text(clean(`${input.title} · ${input.badge}`), ML + CONTENT_W / 2, 10.5, { width: CONTENT_W / 2, align: "right", lineBreak: false });
-    return 42;
+    drawRunningHeader(pdf, fonts, input.company.name, `${input.title} · ${input.badge}`);
+    return RUNNING_TOP;
   };
   const ensure = (y: number, h: number) => (y + h > BOTTOM_LIMIT ? newPage() : y);
 
-  /**
-   * Écrit un texte sur une seule ligne : réduit la police jusqu'à `minSize`
-   * pour tenir dans `width`, puis tronque avec « … » si nécessaire.
-   */
-  const fitText = (
-    text: string, x: number, y: number, width: number,
-    opts: { font: string; size: number; minSize?: number; color: string; align?: "left" | "right" | "center" },
-  ) => {
-    let size = opts.size;
-    const min = opts.minSize ?? Math.max(5.5, opts.size - 2.5);
-    let t = clean(text);
-    pdf.font(opts.font).fontSize(size);
-    while (size > min && pdf.widthOfString(t) > width) {
-      size -= 0.25;
-      pdf.fontSize(size);
-    }
-    if (pdf.widthOfString(t) > width) {
-      while (t.length > 1 && pdf.widthOfString(`${t}…`) > width) t = t.slice(0, -1);
-      t = `${t.trimEnd()}…`;
-    }
-    pdf.fillColor(opts.color).text(t, x, y, { width, align: opts.align ?? "left", lineBreak: false });
-  };
+  const fitText = (text: string, x: number, y: number, width: number, opts: Parameters<typeof fitLine>[5]) =>
+    fitLine(pdf, text, x, y, width, opts);
 
   // ─── En-tête de première page : bandeau dégradé ──────────────────────────
-  const BAND_H = 112;
-  pdf.save();
-  pdf.rect(0, 0, PAGE_W, BAND_H).fill(gradient(0, 0, PAGE_W));
-  pdf.fillOpacity(0.08).fillColor("#FFFFFF");
-  pdf.circle(PAGE_W - 60, 8, 90).fill();
-  pdf.circle(PAGE_W * 0.55, BAND_H + 30, 60).fill();
-  pdf.fillOpacity(1);
-  pdf.rect(0, BAND_H, PAGE_W, 3).fill("#FFB020");
-  pdf.restore();
-
-  let y = 22;
-  const logoBuf = resolveLogoBuffer(input.company.logoUrl ?? null);
-  let textX = ML;
-  if (logoBuf) {
-    try {
-      pdf.save();
-      pdf.roundedRect(ML, y, 56, 56, 10).fill("#FFFFFF");
-      pdf.image(logoBuf, ML + 5, y + 5, { fit: [46, 46], align: "center", valign: "center" });
-      pdf.restore();
-      textX = ML + 68;
-    } catch {
-      textX = ML;
-    }
-  } else {
-    const initials = input.company.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
-    pdf.save();
-    pdf.roundedRect(ML, y, 56, 56, 10).fill("#FFFFFF");
-    pdf.font(fonts.bold).fontSize(20).fillColor(brandFrom).text(initials || "•", ML, y + 16, { width: 56, align: "center" });
-    pdf.restore();
-    textX = ML + 68;
-  }
-
-  const leftW = CONTENT_W * 0.5;
-  pdf.font(fonts.bold).fontSize(14).fillColor("#FFFFFF").text(clean(input.company.name), textX, y + 2, { width: leftW - (textX - ML) });
-  const legal = [input.company.legalForm, input.company.taxId ? `NIU : ${input.company.taxId}` : null, input.company.rccm ? `RCCM : ${input.company.rccm}` : null]
-    .filter(Boolean).join(" · ");
-  if (legal) pdf.font(fonts.regular).fontSize(7.5).fillColor("#DCEBFF").text(clean(legal), textX, pdf.y + 2, { width: leftW - (textX - ML) });
-  const contact = [input.company.address, input.company.phone, input.company.email].filter(Boolean).join(" · ");
-  if (contact) pdf.font(fonts.regular).fontSize(7.2).fillColor("#DCEBFF").text(clean(contact), textX, pdf.y + 1, { width: leftW - (textX - ML) });
-
-  const rightW = CONTENT_W * 0.46;
-  const rightX = PAGE_W - MR - rightW;
-  pdf.font(fonts.bold).fontSize(17).fillColor("#FFFFFF").text(clean(input.title), rightX, y, { width: rightW, align: "right" });
-  pdf.font(fonts.bold).fontSize(8.5);
-  const badgeText = clean(input.badge);
-  const badgeW = Math.min(rightW, pdf.widthOfString(badgeText) + 20);
-  const badgeY = pdf.y + 5;
-  pdf.save();
-  pdf.roundedRect(PAGE_W - MR - badgeW, badgeY, badgeW, 18, 9).fill("#FFB020");
-  pdf.restore();
-  pdf.font(fonts.bold).fontSize(8.5).fillColor(navy).text(badgeText, PAGE_W - MR - badgeW, badgeY + 4.5, { width: badgeW, align: "center", lineBreak: false });
-  pdf.font(fonts.regular).fontSize(7.5).fillColor("#DCEBFF").text(clean(input.subtitle), rightX, badgeY + 24, { width: rightW, align: "right" });
-
-  y = BAND_H + 18;
+  let y = drawBanner(pdf, fonts, {
+    company: input.company,
+    logo: await logoPngBuffer(input.company.logoUrl),
+    title: input.title,
+    badge: input.badge,
+    subtitle: input.subtitle,
+  }) + 15;
 
   // ─── Cartouche de métadonnées (lignes de 3) ───────────────────────────────
   const meta = input.meta.slice(0, 6);
@@ -355,7 +273,8 @@ export async function generateExecutiveReportPdf(input: {
       pdf.fillOpacity(0.07).roundedRect(kx, ky + 4, kpiW, kpiH - 4, 6).fill(kc).fillOpacity(1);
       pdf.restore();
       fitText(kpi.label.toUpperCase(), kx + 10, ky + 9, kpiW - 18, { font: fonts.bold, size: 6.6, minSize: 5.2, color: kc });
-      fitText(kpi.value, kx + 10, ky + 20, kpiW - 18, { font: fonts.bold, size: 11.5, minSize: 7.5, color: navy });
+      const isBalance = /solde|reste/i.test(kpi.label) && !/ouverture/i.test(kpi.label);
+      fitText(kpi.value, kx + 10, ky + 20, kpiW - 18, { font: fonts.bold, size: 11.5, minSize: 7.5, color: isBalance ? PDF_STYLE.balance : navy });
       if (kpi.sub) {
         const c = kpi.tone === "up" ? green : kpi.tone === "down" || kpi.tone === "alert" ? red : muted;
         fitText(kpi.sub, kx + 10, ky + 37, kpiW - 18, { font: fonts.regular, size: 6.8, minSize: 5.5, color: c });
@@ -679,8 +598,38 @@ export async function generateExecutiveReportPdf(input: {
       colWidths = Array.from({ length: nCols }, (_, c) => (numSet.has(c) ? numW : textW));
     }
 
+    // Largeur minimale de chaque colonne : le mot (ou montant) le plus long.
+    // La place est prise aux colonnes larges ; si tout ne tient pas, la police
+    // est réduite.
+    const longest = (text: string) => Math.max(0, ...clean(text).split(/[ \n]+/).map((w) => pdf.widthOfString(w)));
+    const needed = (size: number) => Array.from({ length: nCols }, (_, c) => {
+      pdf.font(fonts.bold).fontSize(size - 0.6);
+      let w = longest(tbl.headers[c]);
+      tbl.rows.forEach((row, i) => {
+        const style = tbl.rowStyles?.[i] ?? "normal";
+        if (style === "section") return;
+        const strong = style === "total" || style === "subtotal" || style === "opening";
+        pdf.font(numSet.has(c) ? (strong ? fonts.monoBold : fonts.mono) : (strong ? fonts.bold : fonts.regular)).fontSize(size);
+        const text = String(row[c] ?? "");
+        w = Math.max(w, numSet.has(c) ? pdf.widthOfString(clean(text)) : Math.min(95, longest(text)));
+      });
+      return w + 13;
+    });
+    let fontSize = 7.8;
+    let minW = needed(fontSize);
+    while (fontSize > 5.8 && minW.reduce((a, b) => a + b, 0) > CONTENT_W) {
+      fontSize -= 0.4;
+      minW = needed(fontSize);
+    }
+    const deficit = colWidths.reduce((a, w, c) => a + Math.max(0, minW[c] - w), 0);
+    const slack = colWidths.reduce((a, w, c) => a + Math.max(0, w - minW[c]), 0);
+    if (deficit > 0 && slack > 0) {
+      const ratio = Math.min(1, deficit / slack);
+      colWidths = colWidths.map((w, c) => (w < minW[c] ? w + (minW[c] - w) * Math.min(1, slack / deficit) : w - (w - minW[c]) * ratio));
+    }
+
     const drawHeader = (topY: number) => {
-      pdf.font(fonts.bold).fontSize(7.2);
+      pdf.font(fonts.bold).fontSize(fontSize - 0.6);
       const hh = Math.max(20, ...tbl.headers.map((h, c) => pdf.heightOfString(clean(h), { width: colWidths[c] - 12 }) + 10));
       pdf.save();
       pdf.roundedRect(ML, topY, CONTENT_W, hh, 4).fill(gradient(ML, topY, CONTENT_W));
@@ -689,7 +638,7 @@ export async function generateExecutiveReportPdf(input: {
       for (let c = 0; c < nCols; c++) {
         // Colonne colorée : fond plein de sa couleur, texte blanc.
         if (tbl.colColors?.[c]) pdf.save().rect(cx, topY, colWidths[c], hh).fill(tbl.colColors[c]).restore();
-        pdf.font(fonts.bold).fontSize(7.2).fillColor("#FFFFFF")
+        pdf.font(fonts.bold).fontSize(fontSize - 0.6).fillColor("#FFFFFF")
           .text(clean(tbl.headers[c]), cx + 6, topY + 6, { width: colWidths[c] - 12, align: numSet.has(c) ? "right" : "left" });
         cx += colWidths[c];
       }
@@ -715,7 +664,7 @@ export async function generateExecutiveReportPdf(input: {
           maxH = Math.max(maxH, pdf.heightOfString(clean(String(row[0] ?? "")), { width: CONTENT_W - 12 }) + 8);
         } else {
           for (let c = 0; c < nCols; c++) {
-            pdf.font(fontFor(c)).fontSize(7.8);
+            pdf.font(fontFor(c)).fontSize(fontSize);
             const h = pdf.heightOfString(clean(String(row[c] ?? "")), { width: colWidths[c] - 12 }) + 8;
             if (h > maxH) maxH = h;
           }
@@ -728,12 +677,26 @@ export async function generateExecutiveReportPdf(input: {
           y = drawHeader(y);
         }
 
+        // Totaux de soldes en rouge : colonnes « Solde » (ou total d'une balance
+        // âgée) des lignes de total, et lignes intitulées « Solde » / « Reste ».
+        const isSum = style === "total" || style === "subtotal";
+        const balanceRow = isSum && row.some((v) => /solde|reste en/i.test(String(v)));
+        const balanceCell = (c: number) => isSum && numSet.has(c) && String(row[c] ?? "") !== "" &&
+          (balanceRow || /solde/i.test(tbl.headers[c]) || (/balance âg/i.test(input.title) && /^total/i.test(tbl.headers[c])));
+
         pdf.save();
         if (style === "total") pdf.rect(ML, y, CONTENT_W, maxH).fill(gradient(ML, y, CONTENT_W));
         else if (style === "subtotal") pdf.rect(ML, y, CONTENT_W, maxH).fill("#DCEBFF");
         else if (style === "opening") pdf.rect(ML, y, CONTENT_W, maxH).fill(accentSoft);
         else if (style === "section") pdf.rect(ML, y, CONTENT_W, maxH).fill("#F1F5F9");
         else if (zebra++ % 2 === 1) pdf.rect(ML, y, CONTENT_W, maxH).fill(surface);
+        if (style === "total") {
+          let bx = ML;
+          for (let c = 0; c < nCols; c++) {
+            if (balanceCell(c)) pdf.rect(bx, y, colWidths[c], maxH).fill(PDF_STYLE.balance);
+            bx += colWidths[c];
+          }
+        }
         pdf.restore();
         if (style !== "normal" && style !== "muted") zebra = 0;
 
@@ -743,8 +706,8 @@ export async function generateExecutiveReportPdf(input: {
         } else {
           let cx = ML;
           for (let c = 0; c < nCols; c++) {
-            const colColor = style !== "total" ? tbl.colColors?.[c] : undefined;
-            pdf.font(colColor ? (numSet.has(c) ? fonts.monoBold : fonts.bold) : fontFor(c)).fontSize(7.8).fillColor(colColor ?? color).text(clean(String(row[c] ?? "")), cx + 6, y + 4.5, {
+            const colColor = style === "total" ? undefined : balanceCell(c) ? PDF_STYLE.balance : tbl.colColors?.[c];
+            pdf.font(colColor ? (numSet.has(c) ? fonts.monoBold : fonts.bold) : fontFor(c)).fontSize(fontSize).fillColor(colColor ?? color).text(clean(String(row[c] ?? "")), cx + 6, y + 4.5, {
               width: colWidths[c] - 12,
               align: numSet.has(c) ? "right" : "left",
             });
@@ -781,6 +744,16 @@ export async function generateExecutiveReportPdf(input: {
   for (const tbl of input.tables ?? []) drawTable(tbl);
   for (const sec of input.textSections ?? []) drawText(sec);
 
+  if (input.bottomTotal) {
+    y = ensure(y, 34);
+    pdf.save();
+    pdf.roundedRect(ML, y, CONTENT_W, 30, 6).fill(PDF_STYLE.balance);
+    pdf.restore();
+    fitText(input.bottomTotal.label.toUpperCase(), ML + 12, y + 10, CONTENT_W * 0.55, { font: fonts.bold, size: 10.5, color: "#FFFFFF" });
+    fitText(input.bottomTotal.value, ML + CONTENT_W * 0.55, y + 8.5, CONTENT_W * 0.45 - 12, { font: fonts.monoBold, size: 13, color: "#FFFFFF", align: "right" });
+    y += 44;
+  }
+
   // ─── Visas et signatures ──────────────────────────────────────────────────
   if (input.signatures && input.signatures.length > 0) {
     const n = Math.min(3, input.signatures.length);
@@ -803,27 +776,13 @@ export async function generateExecutiveReportPdf(input: {
   }
 
   // ─── Pied de page ─────────────────────────────────────────────────────────
-  const now = new Date();
-  const stamp = `${dateFr(now)} à ${now.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}`;
-  const range = pdf.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i++) {
-    pdf.switchToPage(i);
-    pdf.page.margins.bottom = 0; // évite toute pagination automatique en pied de page
-    const fy = PAGE_H - 40;
-    pdf.save();
-    pdf.rect(0, PAGE_H - 5, PAGE_W, 5).fill(gradient(0, PAGE_H - 5, PAGE_W));
-    pdf.moveTo(ML, fy).lineTo(PAGE_W - MR, fy).lineWidth(0.6).strokeColor(accentLine).stroke();
-    const left = `${input.company.name} — Édité le ${stamp}${input.editedBy ? ` par ${input.editedBy}` : ""}`;
-    fitText(left, ML, fy + 6, CONTENT_W * 0.44, { font: fonts.regular, size: 6.8, minSize: 5.5, color: muted });
-    fitText(
-      `${input.confidential ? "Confidentiel — usage interne · " : ""}SYSCOHADA révisé · AZsellpro+`,
-      ML + CONTENT_W * 0.45, fy + 6, CONTENT_W * 0.4, { font: fonts.regular, size: 6.8, minSize: 5.5, color: muted, align: "center" },
-    );
-    fitText(`Page ${i + 1} / ${range.count}`, PAGE_W - MR - CONTENT_W * 0.14, fy + 6, CONTENT_W * 0.14, { font: fonts.bold, size: 6.8, color: muted, align: "right" });
-    pdf.font(fonts.mono).fontSize(6).fillColor("#94A3B8")
-      .text(`Empreinte des données : ${fingerprint}`, ML, fy + 17, { width: CONTENT_W, align: "right", lineBreak: false });
-    pdf.restore();
-  }
+  drawFooters(pdf, fonts, {
+    qr: await authQrCode(["ETAT", input.company.name, input.title, input.badge, fingerprint]),
+    companyName: input.company.name,
+    editedBy: input.editedBy,
+    confidential: input.confidential,
+    reference: `Empreinte des données : ${fingerprint}`,
+  });
 
   pdf.end();
   return done;

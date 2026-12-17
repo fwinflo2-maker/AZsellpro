@@ -446,7 +446,7 @@ async function workspaceCompta(ctx: SessionContext, companyId: string, agencyIds
 async function workspaceCaisse(ctx: SessionContext, companyId: string, agencyIds: string[], today: Date, base: Base): Promise<WorkspaceData> {
   const [openSession, todayEnc, recentSessions, salesToday] = await Promise.all([
     prisma.cashSession.findFirst({
-      where: { status: "OPEN", register: { agencyId: { in: agencyIds } } },
+      where: { status: "OPEN", register: { agencyId: { in: agencyIds }, code: { not: "COFFRE" } } },
       include: {
         register: { select: { code: true, name: true, agency: { select: { code: true } } } },
         movements: { orderBy: { createdAt: "desc" }, take: 15 },

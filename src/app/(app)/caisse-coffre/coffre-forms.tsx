@@ -1,0 +1,180 @@
+"use client";
+
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Flash, fieldInput } from "@/components/window";
+import { Spinner } from "@/components/spinner";
+import { amount } from "@/lib/format";
+import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt } from "@/lib/expense-accounts";
+import {
+  coffreConfirmAction, coffreMovementAction, coffreSupplierAction, coffreTransferAction, coffreWithdrawalAction,
+  type CoffreResult,
+} from "./actions";
+
+export function ConfirmButton(props: { id: string; question: string; label: string }) {
+  const router = useRouter();
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+  return (
+    <>
+      <button type="button" className="btn btn-primary btn-sm" disabled={pending}
+        onClick={() => {
+          if (!window.confirm(props.question)) return;
+          setError(null);
+          startTransition(async () => {
+            const res = await coffreConfirmAction(props.id);
+            if (!res.ok) return setError(res.error ?? "Erreur.");
+            router.refresh();
+          });
+        }}>
+        {pending ? <><Spinner size={13} /> Confirmation…</> : props.label}
+      </button>
+      {error && <small role="alert" style={{ display: "block", marginTop: 4, color: "var(--red)" }}>{error}</small>}
+    </>
+  );
+}
+
+export interface CoffreFormData {
+  balance: number;
+  banks: { id: string; label: string; balance: number }[];
+  agencies: { id: string; name: string }[];
+  invoices: { id: string; label: string; remaining: number }[];
+}
+
+export type CoffreOperation = "transfert-agence" | "versement-banque" | "retrait-banque" | "fournisseur" | "depense" | "entree";
+
+export function CoffreForm({ operation, data }: { operation: CoffreOperation; data: CoffreFormData }) {
+  const router = useRouter();
+  const [value, setValue] = useState("");
+  const [target, setTarget] = useState("");
+  const [mode, setMode] = useState<"cheque" | "virement" | "especes">("cheque");
+  const [reference, setReference] = useState("");
+  const [label, setLabel] = useState("");
+  const [chosenCode, setCode] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, startTransition] = useTransition();
+
+  const out = operation === "depense";
+  const accounts = out ? EXPENSE_ACCOUNTS : RECEIPT_ACCOUNTS;
+  const detected = (out ? detectExpense : detectReceipt)(label);
+  // Le motif propose le code ; le choix à l'écran l'emporte.
+  const code = chosenCode || (detected.account?.code ?? "");
+
+  function action(a: number): Promise<CoffreResult> | string {
+    switch (operation) {
+      case "transfert-agence":
+        if (!target) return "Choisissez l'agence destinataire.";
+        return coffreTransferAction({ destination: "agency", targetAgencyId: target, amount: a, slip: reference });
+      case "versement-banque":
+        if (!target) return "Choisissez le compte bancaire.";
+        return coffreTransferAction({ destination: "bank", bankAccountId: target, amount: a, slip: reference });
+      case "retrait-banque":
+        if (!target) return "Choisissez le compte bancaire.";
+        if (mode === "cheque" && !reference.trim()) return "Saisissez le numéro du chèque.";
+        return coffreWithdrawalAction({ accountId: target, amount: a, mode, reference, label });
+      case "fournisseur":
+        if (!target) return "Choisissez la facture à régler.";
+        return coffreSupplierAction({ invoiceId: target, amount: a });
+      default:
+        if (!code) return "Choisissez le code SYSCOHADA.";
+        if (out && !label.trim()) return "Saisissez le motif de la dépense.";
+        return coffreMovementAction({ direction: out ? "OUT" : "IN", accountCode: code, amount: a, reason: label });
+    }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setNotice(null);
+    const a = Number(value);
+    if (!(a > 0)) return setError("Saisissez un montant positif.");
+    const call = action(a);
+    if (typeof call === "string") return setError(call);
+    startTransition(async () => {
+      const res = await call;
+      if (!res.ok) return setError(res.error ?? "Erreur.");
+      setNotice(res.message ?? "Opération enregistrée.");
+      setValue(""); setReference(""); setLabel(""); setCode("");
+      if (operation === "fournisseur") setTarget("");
+      router.refresh();
+    });
+  }
+
+  const select = (caption: string, options: { id: string; text: string }[], empty: ReactNode) =>
+    options.length === 0 ? (
+      <div className="field" style={{ gridColumn: "1 / -1" }}><span>{caption}</span><p style={{ margin: 0, color: "var(--muted)", fontSize: 12.5 }}>{empty}</p></div>
+    ) : (
+      <label className="field" style={{ gridColumn: "1 / -1" }}><span>{caption}</span>
+        <select style={fieldInput} value={target} onChange={(e) => {
+          setTarget(e.target.value);
+          if (operation === "fournisseur") {
+            const invoice = data.invoices.find((i) => i.id === e.target.value);
+            setValue(invoice ? String(invoice.remaining) : "");
+          }
+        }}>
+          <option value="">— Choisir —</option>
+          {options.map((o) => <option key={o.id} value={o.id}>{o.text}</option>)}
+        </select>
+      </label>
+    );
+
+  const bankOptions = data.banks.map((b) => ({ id: b.id, text: `${b.label} · solde ${amount(b.balance)}` }));
+  const noBank = <>Aucun compte bancaire. <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>Créer un compte</Link>.</>;
+
+  return (
+    <form className="card win-form" onSubmit={submit} style={{ maxWidth: 640 }}>
+      <header className="card-head"><div><h2>Nouvelle opération</h2><p>Solde du coffre : <b className="num">{amount(data.balance)} FCFA</b>. L&apos;écriture comptable est générée automatiquement.</p></div></header>
+      <div className="card-body">
+        <Flash notice={notice} error={error} />
+        <div className="form-grid-2">
+          {operation === "transfert-agence" && select("Agence destinataire *", data.agencies.map((a) => ({ id: a.id, text: a.name })), "Aucune agence disponible.")}
+          {operation === "versement-banque" && select("Compte bancaire à créditer *", bankOptions, noBank)}
+          {operation === "retrait-banque" && select("Compte bancaire à débiter *", bankOptions, noBank)}
+          {operation === "fournisseur" && select("Facture fournisseur à régler *", data.invoices.map((i) => ({ id: i.id, text: i.label })), "Aucune facture fournisseur en attente de règlement.")}
+          {operation === "retrait-banque" && (
+            <label className="field"><span>Mode de retrait *</span>
+              <select style={fieldInput} value={mode} onChange={(e) => setMode(e.target.value as typeof mode)}>
+                <option value="cheque">Chèque</option>
+                <option value="virement">Virement</option>
+                <option value="especes">Espèces (cash)</option>
+              </select>
+            </label>
+          )}
+          {(operation === "depense" || operation === "entree") && (
+            <>
+              <label className="field" style={{ gridColumn: "1 / -1" }}><span>{out ? "Motif de la dépense *" : "Motif de l'entrée"}</span>
+                <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={out ? "Facture d'électricité, loyer, carburant…" : "Apport, emprunt…"} autoFocus />
+              </label>
+              <label className="field" style={{ gridColumn: "1 / -1" }}><span>Code SYSCOHADA *</span>
+                <select style={fieldInput} value={code} onChange={(e) => setCode(e.target.value)}>
+                  <option value="">— Choisir —</option>
+                  {accounts.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.label}</option>)}
+                </select>
+              </label>
+            </>
+          )}
+          <label className="field"><span>Montant (FCFA) *</span>
+            <input style={fieldInput} type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} />
+          </label>
+          {(operation === "retrait-banque" || operation === "versement-banque" || operation === "transfert-agence") && (
+            <label className="field"><span>{operation === "retrait-banque" ? (mode === "cheque" ? "N° du chèque *" : "Référence") : "N° de bordereau"}</span>
+              <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} />
+            </label>
+          )}
+          {operation === "retrait-banque" && (
+            <label className="field" style={{ gridColumn: "1 / -1" }}><span>Libellé</span>
+              <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Motif du retrait" />
+            </label>
+          )}
+        </div>
+        {out && detected.elsewhere && !chosenCode && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detected.elsewhere}</p>}
+      </div>
+      <footer className="win-form-foot">
+        <Link className="btn btn-secondary" href="/caisse-coffre">Retour au coffre</Link>
+        <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer"}</button>
+      </footer>
+    </form>
+  );
+}

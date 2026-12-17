@@ -5,7 +5,7 @@ import { buildSessionProfile, effectivePermissions, effectiveSpecialRights, type
 import { permissionsToMap, can as permCan, hasSpecialRight, specialRightLimit, withinApprovalLimit, withinDiscountLimit } from "@/lib/permissions";
 import type { PermModule, PermissionAction } from "@/lib/profiles";
 import type { Agency } from "@prisma/client";
-import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
+import { displayRoleName, PRINCIPAL_ROLE_NAME, SECONDARY_ADMIN_ROLE_NAME } from "@/lib/principal-admin";
 
 const USER_INCLUDE = {
   role: { include: { permissions: true, specialRights: true } },
@@ -84,10 +84,14 @@ export async function getApiContext(req: Request): Promise<ApiAuthResult> {
       agency = agency ?? agencyPool[0] ?? null;
     }
 
-    const perms = effectivePermissions(dbUser, agency?.id ?? null);
+    const effectivePerms = effectivePermissions(dbUser, agency?.id ?? null);
+    const isSecondaryAdmin = dbUser.role.name === SECONDARY_ADMIN_ROLE_NAME;
+    const perms = isSecondaryAdmin
+      ? new Set([...effectivePerms].filter((permission) => !permission.startsWith("administration:")))
+      : effectivePerms;
     const specialRights = effectiveSpecialRights(dbUser, agency?.id ?? null);
     const ua = agency ? dbUser.agencies.find((a) => a.agencyId === agency.id) : undefined;
-    if (ua?.role) profile.roleLabel = `${ua.role.name} · ${agency!.code}`;
+    if (ua?.role) profile.roleLabel = `${displayRoleName(ua.role.name)} · ${agency!.code}`;
     profile.permissions = permissionsToMap(perms);
 
     return {
@@ -98,7 +102,11 @@ export async function getApiContext(req: Request): Promise<ApiAuthResult> {
         companyId: company.id,
         sessionId: null,
         isPrincipal: dbUser.role.name === PRINCIPAL_ROLE_NAME,
-        canManageAgencies: dbUser.role.name === PRINCIPAL_ROLE_NAME || (await prisma.user.count({ where: { companyId: company.id, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0,
+        godMode: false,
+        canManageAgencies: dbUser.role.name === PRINCIPAL_ROLE_NAME || (
+          dbUser.role.name !== SECONDARY_ADMIN_ROLE_NAME &&
+          (await prisma.user.count({ where: { companyId: company.id, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0
+        ),
         mustSetupTwoFactor: !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
         agency,
         agencyIds,

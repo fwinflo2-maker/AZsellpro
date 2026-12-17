@@ -275,7 +275,7 @@ export async function saveUserAction(input: {
 
   const draftErrors = validateUserDraft(
     { name: input.name, email: input.email, password: input.password, roleId: input.roleId, agencyIds: input.agencyIds },
-    { requirePassword: !input.id },
+    { requirePassword: !input.id, requireUsername: !input.id },
   );
   if (draftErrors.length) return { ok: false, error: draftErrors[0].message };
   const name = input.name.trim();
@@ -467,7 +467,7 @@ export async function saveUserAction(input: {
     } else {
       if (!input.password || input.password.length < 8) return { ok: false, error: "Mot de passe requis (8 caractères min.)." };
       const exists = await prisma.user.findUnique({ where: { email } });
-      if (exists) return { ok: false, error: "Cet email est déjà utilisé." };
+      if (exists) return { ok: false, error: "Cet identifiant est déjà utilisé." };
       const user = await prisma.user.create({
         data: {
           companyId,

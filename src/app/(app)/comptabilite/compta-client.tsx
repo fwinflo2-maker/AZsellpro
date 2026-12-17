@@ -1,5 +1,7 @@
 "use client";
 
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
+
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Spinner } from "@/components/spinner";
@@ -546,6 +548,19 @@ export function ComptabiliteClient(props: {
           </select>
           {props.canExport && (
             <>
+              {((tab === "livre" && props.livre?.account) || tab === "balance") && (
+                <PdfPreviewButton
+                  url={`/api/rapports/comptable?${new URLSearchParams({
+                    inline: "1",
+                    type: tab === "livre" ? "grand-livre" : "balance",
+                    ...(tab === "livre" && props.livre?.account ? { compte: props.livre.account.id } : {}),
+                    ...(props.fiscalYear ? { ex: props.fiscalYear.id } : {}),
+                    ...(props.agencyFilter !== "ALL" ? { agence: props.agencyFilter } : {}),
+                  }).toString()}`}
+                  title={tab === "livre" ? "Grand livre" : "Balance générale"}
+                  className="btn btn-secondary"
+                />
+              )}
               <button className="btn btn-primary" onClick={exportPdf} disabled={pdfLoading}>
                 {pdfLoading ? <Spinner size={14} /> : <FileDown size={14} />} Télécharger PDF
               </button>
@@ -619,7 +634,7 @@ export function ComptabiliteClient(props: {
                     <td colSpan={3} style={{ textAlign: "right", paddingRight: 12 }}>Totaux</td>
                     <td className="num">{amount(Math.round(totalD * 100) / 100)}</td>
                     <td className="num">{amount(Math.round(totalC * 100) / 100)}</td>
-                    <td className="num">{amount(Math.round((totalD - totalC) * 100) / 100)}</td>
+                    <td className="num solde-total">{amount(Math.round((totalD - totalC) * 100) / 100)}</td>
                   </tr>
                 </tfoot>
               )}

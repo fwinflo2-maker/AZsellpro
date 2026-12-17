@@ -78,7 +78,7 @@ export default async function BalanceAgeePage({ searchParams }: { searchParams: 
                 <td colSpan={2}>Total</td>
                 {data.totals.buckets.map((v, i) => <td key={i} className="num">{amount(v)}</td>)}
                 <td className="num">{amount(data.totals.other)}</td>
-                <td className="num">{amount(data.totals.total)}</td>
+                <td className="num solde-total">{amount(data.totals.total)}</td>
                 {isC && <td />}
               </tr>
             </tfoot>

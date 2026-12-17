@@ -57,14 +57,39 @@ export async function attachCounterBuyer(
   documentId: string,
   input: { name?: string | null; phone?: string | null; agencyId?: string | null },
 ): Promise<void> {
+  const buyerId = await findOrCreateCounterBuyer(companyId, input);
+  if (!buyerId) return;
+  await prisma.$executeRaw`
+    INSERT INTO counter_buyer_documents (document_id, buyer_id, company_id)
+    VALUES (${documentId}, ${buyerId}, ${companyId})
+    ON DUPLICATE KEY UPDATE buyer_id = VALUES(buyer_id)`;
+}
+
+/** Fiche existante de ce nom (et téléphone si renseigné), sans rien créer. */
+export async function findCounterBuyer(
+  companyId: string,
+  input: { name?: string | null; phone?: string | null },
+): Promise<{ id: string; phone: string | null } | null> {
   const name = cleanBuyerName(input.name);
-  if (!name) return;
+  if (!name) return null;
+  await ensureSalesRepTables();
+  const phone = cleanPhone(input.phone);
+  const candidates = await prisma.$queryRaw<{ id: string; phone: string | null }[]>`
+    SELECT id, phone FROM counter_buyers WHERE company_id = ${companyId} AND name_key = ${nameKey(name)}`;
+  return (phone ? candidates.find((c) => c.phone === phone) ?? candidates.find((c) => !c.phone) : candidates[0]) ?? null;
+}
+
+/** Fiche acheteur comptoir de ce nom (et téléphone), créée au besoin. */
+export async function findOrCreateCounterBuyer(
+  companyId: string,
+  input: { name?: string | null; phone?: string | null; agencyId?: string | null },
+): Promise<string | null> {
+  const name = cleanBuyerName(input.name);
+  if (!name) return null;
   await ensureSalesRepTables();
   const key = nameKey(name);
   const phone = cleanPhone(input.phone);
-  const candidates = await prisma.$queryRaw<{ id: string; phone: string | null }[]>`
-    SELECT id, phone FROM counter_buyers WHERE company_id = ${companyId} AND name_key = ${key}`;
-  let buyer = phone ? candidates.find((c) => c.phone === phone) ?? candidates.find((c) => !c.phone) : candidates[0];
+  let buyer = await findCounterBuyer(companyId, input);
   if (!buyer) {
     buyer = { id: randomUUID(), phone };
     await prisma.$executeRaw`
@@ -75,10 +100,7 @@ export async function attachCounterBuyer(
       UPDATE counter_buyers SET name = ${name}, phone = COALESCE(${phone}, phone), last_purchase_at = NOW(3)
       WHERE id = ${buyer.id}`;
   }
-  await prisma.$executeRaw`
-    INSERT INTO counter_buyer_documents (document_id, buyer_id, company_id)
-    VALUES (${documentId}, ${buyer.id}, ${companyId})
-    ON DUPLICATE KEY UPDATE buyer_id = VALUES(buyer_id)`;
+  return buyer.id;
 }
 
 /** Conversion d'un document (devis → commande → …) : l'acheteur et la vendeuse suivent. */

@@ -57,7 +57,9 @@ export const fieldInput: CSSProperties = {
 
 /** Petite carte d'indicateur. */
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: string; tone?: "red" | "green" | "amber" | "accent" }) {
-  const color = tone === "red" ? "var(--red)" : tone === "green" ? "var(--green)" : tone === "amber" ? "var(--amber, #b45309)" : tone === "accent" ? "var(--accent, #4f46e5)" : undefined;
+  // Les totaux de soldes s'affichent en rouge partout.
+  const isBalance = /solde|reste/i.test(label) && !/ouverture/i.test(label);
+  const color = isBalance || tone === "red" ? "var(--red)" : tone === "green" ? "var(--green)" : tone === "amber" ? "var(--amber, #b45309)" : tone === "accent" ? "var(--accent, #4f46e5)" : undefined;
   return (
     <article className="card" style={{ padding: 16 }}>
       <small style={{ color: "var(--muted)" }}>{label}</small>

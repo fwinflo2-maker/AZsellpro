@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import PDFDocument from "pdfkit";
-import QRCode from "qrcode";
 import { amount, dateFr } from "@/lib/format";
+import { logoPngBuffer } from "@/lib/logo-cutout";
 import {
   amountInWords,
   amountWordsPrefix,
@@ -10,6 +10,9 @@ import {
   PAYMENT_LABELS,
   type PrintDocumentData,
 } from "@/lib/document-helpers";
+import {
+  authQrCode, BAND_H, FOOTER_H, brandGradient, drawBanner, drawFooters, drawRunningHeader, fitText, PDF_STYLE, RUNNING_TOP,
+} from "@/lib/pdf/pdf-chrome";
 
 // ─── Polices Unicode embarquées ──────────────────────────────────────────────
 
@@ -38,64 +41,6 @@ function registerFonts(doc: PDFKit.PDFDocument) {
   return { regular: "Helvetica", bold: "Helvetica-Bold", mono: "Courier", monoBold: "Courier-Bold" };
 }
 
-// ─── Palette exécutive par type de document ─────────────────────────────────
-
-interface DocTheme {
-  navy: string;
-  accent: string;
-  /** Fin du dégradé (teinte plus claire de l'accent). */
-  accentTo: string;
-  accentSoft: string;
-  border: string;
-  surface: string;
-  ink: string;
-  muted: string;
-}
-
-function getTheme(type: PrintDocumentData["doc"]["type"]): DocTheme {
-  const base = {
-    navy: "#0B2E59",
-    border: "#D9E4F2",
-    surface: "#F4F8FD",
-    ink: "#1E293B",
-    muted: "#64748B",
-  };
-  switch (type) {
-    case "QUOTE":
-      return { ...base, accent: "#0F766E", accentTo: "#14B8A6", accentSoft: "#E6FAF6" };
-    case "CREDIT_NOTE":
-      return { ...base, accent: "#BE123C", accentTo: "#F43F5E", accentSoft: "#FFF1F3" };
-    case "ORDER":
-    case "PURCHASE_ORDER":
-      return { ...base, accent: "#5B21B6", accentTo: "#8B5CF6", accentSoft: "#F3EEFF" };
-    case "DELIVERY":
-      return { ...base, accent: "#B45309", accentTo: "#F59E0B", accentSoft: "#FFF6E5" };
-    default:
-      return { ...base, accent: "#0A3D91", accentTo: "#1E8FFF", accentSoft: "#EAF3FF" };
-  }
-}
-
-function getStatusBadgeColors(status: string): { bg: string; fg: string } {
-  switch (status) {
-    case "PAID":
-    case "RECEIVED":
-      return { bg: "#DCFCE7", fg: "#166534" };
-    case "VALIDATED":
-    case "INVOICED":
-    case "ORDERED":
-      return { bg: "#E0F2FE", fg: "#075985" };
-    case "PARTIALLY_PAID":
-    case "PARTIALLY_RECEIVED":
-    case "PARTIAL":
-      return { bg: "#FEF3C7", fg: "#92400E" };
-    case "CANCELLED":
-    case "UNPAID":
-      return { bg: "#FEE2E2", fg: "#991B1B" };
-    default:
-      return { bg: "#F1F5F9", fg: "#475569" };
-  }
-}
-
 /** Normalise les espaces insécables étroits (\u202f) pour un rendu homogène. */
 function clean(str: string): string {
   return str.replace(/[\u202f\u00a0]/g, " ");
@@ -113,35 +58,18 @@ function isPdfImage(buf: Buffer | null): buf is Buffer {
   return png || jpg;
 }
 
-/** Logo défini par l'administrateur (Logo & en-tête). Aucun logo de la plateforme n'est substitué. */
-function resolveLogoBuffer(logoUrl: string | null): Buffer | null {
-  if (!logoUrl) return null;
-  let buf: Buffer | null = null;
-  if (logoUrl.startsWith("data:image/")) {
-    const b64 = logoUrl.split(",")[1];
-    buf = b64 ? Buffer.from(b64, "base64") : null;
-  } else if (logoUrl.startsWith("/")) {
-    const p = path.join(process.cwd(), "public", logoUrl);
-    if (fs.existsSync(p)) buf = fs.readFileSync(p);
-  }
-  return isPdfImage(buf) ? buf : null;
-}
-
 // ─── Génération du buffer PDF ────────────────────────────────────────────────
 
 export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promise<Buffer> {
   const { doc: d, company, customer, agency, template, lines, payments } = data;
-  const theme = getTheme(d.type);
+  const theme = PDF_STYLE;
   const showPrices = template?.showPrices ?? true;
   const showLogo = template?.showLogo ?? true;
-  const logoBuf = showLogo ? resolveLogoBuffer(company.logoUrl) : null;
+  // Logo défini par l'administrateur, détouré. Aucun logo de la plateforme n'est substitué.
+  const logoRaw = showLogo ? await logoPngBuffer(company.logoUrl) : null;
+  const logoBuf = isPdfImage(logoRaw) ? logoRaw : null;
 
-  const qrPayload = `AZSELLPRO|${d.typeLabel}|${d.reference}|${d.issueDate}|${Math.round(d.total)}|${d.currency}|${company.name}`;
-  const qrBuffer = await QRCode.toBuffer(qrPayload, {
-    width: 140,
-    margin: 1,
-    color: { dark: theme.navy, light: "#FFFFFF" },
-  });
+  const qrBuffer = await authQrCode([d.typeLabel, d.reference, d.issueDate, Math.round(d.total), d.currency, company.name]);
 
   const pdf = new PDFDocument({
     size: "A4",
@@ -169,227 +97,99 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   const ML = 40;
   const MR = 40;
   const CONTENT_W = PAGE_W - ML - MR; // 515.28
-  const BOTTOM_LIMIT = PAGE_H - 58;
+  const BOTTOM_LIMIT = PAGE_H - FOOTER_H;
 
-  // Dégradé de la couleur du type de document.
-  const grad = (x: number, yy: number, w: number) => {
-    const g = pdf.linearGradient(x, yy, x + w, yy);
-    g.stop(0, theme.accent).stop(1, theme.accentTo);
-    return g;
-  };
-  // Bande supérieure en dégradé + filet doré
-  const drawTopBar = () => {
-    pdf.save();
-    pdf.rect(0, 0, PAGE_W, 10).fill(grad(0, 0, PAGE_W));
-    pdf.rect(0, 10, PAGE_W, 2).fill("#FFB020");
-    pdf.restore();
+  const grad = (x: number, yy: number, w: number) => brandGradient(pdf, x, yy, w);
+  const nextPage = () => {
+    pdf.addPage();
+    drawRunningHeader(pdf, fonts, company.name, `${d.typeLabel} ${d.reference}`);
+    return RUNNING_TOP;
   };
 
-  drawTopBar();
+  // ─── En-tête ─────────────────────────────────────────────────────────────
+  const origin = d.parentReference ? `Origine : ${d.parentTypeLabel ?? "Document"} ${d.parentReference}` : "";
+  const agencyText = agency ? `Agence ${agency.name} (${agency.code})` : null;
+  let y = 0;
 
-  let y = 26;
-
-  // ─── Papier à en-tête (bannière chargée par l'administrateur) ────────────
+  // Papier à en-tête chargé par l'administrateur : il remplace logo et raison sociale.
   const bannerBuf = company.headerImageUrl?.startsWith("data:image/")
     ? Buffer.from(company.headerImageUrl.split(",")[1] ?? "", "base64")
     : null;
-  let hasBanner = false;
   if (bannerBuf && bannerBuf.length > 0) {
     try {
       const img = (pdf as unknown as { openImage: (b: Buffer) => { width: number; height: number } }).openImage(bannerBuf);
       const h = Math.min(95, (CONTENT_W * img.height) / Math.max(1, img.width));
       const w = Math.min(CONTENT_W, (h * img.width) / Math.max(1, img.height));
-      pdf.image(bannerBuf, ML + (CONTENT_W - w) / 2, y, { width: w, height: h });
-      y += h + 12;
-      hasBanner = true;
+      pdf.image(bannerBuf, ML + (CONTENT_W - w) / 2, 16, { width: w, height: h });
+      const top = 16 + h + 10;
+      pdf.save();
+      pdf.rect(0, top, PAGE_W, 34).fill(grad(0, top, PAGE_W));
+      pdf.rect(0, top + 34, PAGE_W, 3).fill(theme.gold);
+      pdf.restore();
+      fitText(pdf, [d.typeLabel, agencyText].filter(Boolean).join(" — "), ML, top + 11, CONTENT_W * 0.6, { font: fonts.bold, size: 13, color: "#FFFFFF" });
+      fitText(pdf, d.reference, ML + CONTENT_W * 0.6, top + 12, CONTENT_W * 0.4, { font: fonts.bold, size: 11, color: "#FFFFFF", align: "right" });
+      y = top + 34 + 17;
     } catch {
-      hasBanner = false;
+      y = 0;
     }
   }
-
-  // ─── En-tête société + titre document ────────────────────────────────────
-  const LOGO_MAX_W = 128;
-  const LOGO_MAX_H = 54;
-  let logoSize = hasBanner ? 0 : LOGO_MAX_H;
-  let brandTextX = ML;
-  if (hasBanner) {
-    // La bannière porte déjà logo, raison sociale et coordonnées.
-  } else if (logoBuf) {
-    try {
-      const img = (pdf as unknown as { openImage: (b: Buffer) => { width: number; height: number } }).openImage(logoBuf);
-      const ratio = Math.min(LOGO_MAX_W / img.width, LOGO_MAX_H / img.height);
-      const w = img.width * ratio;
-      const h = img.height * ratio;
-      pdf.image(logoBuf, ML, y + (LOGO_MAX_H - h) / 2, { width: w, height: h });
-      brandTextX = ML + w + 14;
-    } catch {
-      brandTextX = ML;
-    }
-  } else {
-    // Monogramme élégant si aucun logo n'a été chargé
-    const initials = company.name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((w) => w[0]?.toUpperCase() ?? "")
-      .join("");
-    logoSize = 52;
-    pdf.save();
-    pdf.roundedRect(ML, y, logoSize, logoSize, 10).fill(grad(ML, y, logoSize));
-    pdf.font(fonts.bold).fontSize(17).fillColor("#FFFFFF").text(initials || "•", ML, y + 16, { width: logoSize, align: "center" });
-    pdf.restore();
-    brandTextX = ML + logoSize + 12;
+  if (y === 0) {
+    drawBanner(pdf, fonts, {
+      company,
+      logo: logoBuf,
+      title: d.typeLabel,
+      badge: d.reference,
+      subtitle: origin,
+      agency: agency ? { name: agency.name, code: agency.code, address: agency.address, phone: agency.phone ?? null } : null,
+    });
+    y = BAND_H + 18;
   }
 
-  const brandMaxW = Math.max(150, PAGE_W - MR - 195 - 12 - brandTextX);
-  let brandY = y;
-  if (!hasBanner) {
-  pdf.font(fonts.bold).fontSize(14).fillColor(theme.navy).text(clean(company.name), brandTextX, y, { width: brandMaxW });
-  brandY = pdf.y + 2;
-
-  const legalParts = [
-    company.legalForm,
-    company.taxId ? `NIU : ${company.taxId}` : null,
-    company.rccm ? `RCCM : ${company.rccm}` : null,
-    company.shareCapital != null ? `Capital : ${fmtAmt(company.shareCapital)} ${company.currency}` : null,
-  ].filter(Boolean) as string[];
-
-  if (legalParts.length > 0) {
-    pdf.font(fonts.regular).fontSize(7.5).fillColor(theme.muted).text(clean(legalParts.join("  ·  ")), brandTextX, brandY, { width: brandMaxW, lineGap: 1.5 });
-    brandY = pdf.y + 2;
-  }
-
-  const contactLines = [
-    [company.address, agency ? `Agence ${agency.name} (${agency.code})` : null].filter(Boolean).join(" — "),
-    [company.phone ? `Tél. ${company.phone}` : null, company.email].filter(Boolean).join("  ·  "),
-  ].filter(Boolean);
-
-  if (contactLines.length > 0) {
-    pdf.font(fonts.regular).fontSize(8).fillColor(theme.ink).text(clean(contactLines.join("\n")), brandTextX, brandY, { width: brandMaxW, lineGap: 1.8 });
-    brandY = pdf.y;
-  }
-  } else if (agency) {
-    pdf.font(fonts.regular).fontSize(8).fillColor(theme.ink).text(clean(`Agence ${agency.name} (${agency.code})`), ML, y, { width: brandMaxW });
-    brandY = pdf.y;
-  }
-
-  // Bloc titre à droite
-  const titleBlockW = 195;
-  const titleBlockX = PAGE_W - MR - titleBlockW;
-  pdf.font(fonts.bold).fontSize(19).fillColor(theme.accent).text(clean(d.typeLabel), titleBlockX, y, {
-    width: titleBlockW,
-    align: "right",
-  });
-  let titleY = pdf.y + 4;
-
-  // Pilule référence
-  const refText = clean(d.reference);
-  pdf.font(fonts.monoBold).fontSize(10.5);
-  const refW = Math.min(titleBlockW, pdf.widthOfString(refText) + 18);
-  const refBoxX = PAGE_W - MR - refW;
-  pdf.save();
-  pdf.roundedRect(refBoxX, titleY, refW, 20, 10).fill(grad(refBoxX, titleY, refW));
-  pdf.fillColor("#FFFFFF").text(refText, refBoxX, titleY + 4.5, { width: refW, align: "center" });
-  pdf.restore();
-  titleY += 25;
-
-  // Badge statut
-  const stText = clean(d.statusLabel.toUpperCase());
-  const stColors = getStatusBadgeColors(d.status);
-  pdf.font(fonts.bold).fontSize(7.5);
-  const stW = Math.min(titleBlockW, pdf.widthOfString(stText) + 16);
-  const stX = PAGE_W - MR - stW;
-  pdf.save();
-  pdf.roundedRect(stX, titleY, stW, 16, 8).fill(stColors.bg);
-  pdf.fillColor(stColors.fg).text(stText, stX, titleY + 4, { width: stW, align: "center" });
-  pdf.restore();
-  titleY += 20;
-
-  if (d.parentReference) {
-    pdf.font(fonts.regular).fontSize(7.5).fillColor(theme.muted).text(
-      clean(`Origine : ${d.parentTypeLabel ?? "Document"} ${d.parentReference}`),
-      titleBlockX,
-      titleY,
-      { width: titleBlockW, align: "right" },
-    );
-    titleY = pdf.y;
-  }
-
-  y = Math.max(brandY, titleY, y + logoSize) + 14;
-
-  // Ligne de séparation
-  pdf.save();
-  pdf.moveTo(ML, y).lineTo(PAGE_W - MR, y).lineWidth(1).strokeColor(theme.border).stroke();
-  pdf.restore();
-  y += 14;
-
-  // ─── Cartes Métadonnées & Tiers ──────────────────────────────────────────
-  const gap = 14;
-  const metaW = 210;
-  const partyW = CONTENT_W - metaW - gap;
-  const partyX = ML + metaW + gap;
-
-  // Calcul dynamique de la hauteur des deux boîtes
-  const metaRows: [string, string][] = [
-    ["Date d'émission", clean(dateFr(d.issueDate))],
-    ...(d.dueDate ? [[d.type === "QUOTE" ? "Valable jusqu'au" : d.type === "PURCHASE_ORDER" ? "Livraison prévue" : "Échéance", clean(dateFr(d.dueDate))] as [string, string]] : []),
-    ...(d.paymentMethod ? [["Règlement", clean(PAYMENT_LABELS[d.paymentMethod] ?? d.paymentMethod)] as [string, string]] : []),
-    ["Devise", clean(d.currency)],
-    ...(d.creatorName ? [["Établi par", clean(d.creatorName)] as [string, string]] : []),
+  // ─── Cartouche d'informations (même habillage que les états) ──────────────
+  type Field = [string, string];
+  const dueLabel = d.type === "QUOTE" ? "Valable jusqu'au" : d.type === "PURCHASE_ORDER" ? "Livraison prévue" : "Échéance";
+  const columns: Field[][] = [
+    [
+      ["Date d'émission", dateFr(d.issueDate)],
+      ...(d.dueDate ? [[dueLabel, dateFr(d.dueDate)] as Field] : []),
+      ...(d.paymentMethod ? [["Règlement", PAYMENT_LABELS[d.paymentMethod] ?? d.paymentMethod] as Field] : []),
+    ],
+    [
+      ["Statut", d.statusLabel],
+      ["Devise", d.currency],
+      ...(d.creatorName ? [["Établi par", d.creatorName] as Field] : []),
+    ],
   ];
+  const partyW = CONTENT_W * 0.46;
+  const colW = (CONTENT_W - partyW) / 2;
+  const partyDetails = customer
+    ? clean([`Code : ${customer.code}`, customer.address, customer.phone ? `Tél. ${customer.phone}` : null, customer.email].filter(Boolean).join("\n"))
+    : "";
+  const partyName = clean(customer?.name ?? "Client de passage");
+  pdf.font(fonts.bold).fontSize(10);
+  const nameH = pdf.heightOfString(partyName, { width: partyW - 24 });
+  pdf.font(fonts.regular).fontSize(7.8);
+  const detailsH = partyDetails ? pdf.heightOfString(partyDetails, { width: partyW - 24, lineGap: 1.5 }) : 0;
+  const boxH = Math.max(34 + nameH + detailsH, 14 + Math.max(...columns.map((c) => c.length)) * 26);
 
-  const metaBoxH = Math.max(76, 22 + metaRows.length * 14);
-  const partyLinesCount =
-    1 +
-    (customer ? [customer.address, customer.phone ? `Tél. ${customer.phone}` : null, customer.email].filter(Boolean).length : 0);
-  const partyBoxH = Math.max(76, 36 + partyLinesCount * 12);
-  const cardH = Math.max(metaBoxH, partyBoxH);
-
-  // Boîte gauche : Détails
   pdf.save();
-  pdf.roundedRect(ML, y, metaW, cardH, 6).fillAndStroke(theme.surface, theme.border);
+  pdf.roundedRect(ML, y, CONTENT_W, boxH, 7).fillAndStroke(theme.surface, theme.border);
   pdf.restore();
-  pdf.font(fonts.bold).fontSize(7.5).fillColor(theme.accent).text("INFORMATIONS", ML + 12, y + 10);
-  let my = y + 24;
-  for (const [label, val] of metaRows) {
-    pdf.font(fonts.regular).fontSize(8).fillColor(theme.muted).text(label, ML + 12, my, { width: 82 });
-    pdf.font(fonts.bold).fontSize(8).fillColor(theme.navy).text(val, ML + 94, my, { width: metaW - 106, align: "right" });
-    my += 14;
+  pdf.font(fonts.bold).fontSize(6.8).fillColor(theme.muted).text(clean((d.partyRoleLabel ?? "Facturé à").toUpperCase()), ML + 12, y + 8);
+  pdf.font(fonts.bold).fontSize(10).fillColor(theme.navy).text(partyName, ML + 12, y + 19, { width: partyW - 24 });
+  if (partyDetails) {
+    pdf.font(fonts.regular).fontSize(7.8).fillColor(theme.muted).text(partyDetails, ML + 12, y + 22 + nameH, { width: partyW - 24, lineGap: 1.5 });
   }
+  columns.forEach((fields, c) => {
+    const x = ML + partyW + c * colW + 8;
+    fields.forEach(([label, value], i) => {
+      const top = y + 8 + i * 26;
+      fitText(pdf, label.toUpperCase(), x, top, colW - 16, { font: fonts.bold, size: 6.8, color: theme.muted });
+      fitText(pdf, value, x, top + 10, colW - 16, { font: fonts.bold, size: 8.5, minSize: 6.5, color: theme.navy });
+    });
+  });
 
-  // Boîte droite : Destinataire
-  pdf.save();
-  pdf.roundedRect(partyX, y, partyW, cardH, 6).fillAndStroke("#FFFFFF", theme.border);
-  // Barre accent verticale à gauche de la carte client
-  pdf.rect(partyX, y + 6, 3, cardH - 12).fill(theme.accent);
-  pdf.restore();
-
-  pdf.font(fonts.bold).fontSize(7.5).fillColor(theme.accent).text(
-    clean((d.partyRoleLabel ?? "Facturé à").toUpperCase()),
-    partyX + 14,
-    y + 10,
-  );
-  if (customer) {
-    pdf.font(fonts.bold).fontSize(10.5).fillColor(theme.navy).text(clean(customer.name), partyX + 14, y + 23, { width: partyW - 26 });
-    let py = pdf.y + 2;
-    pdf.font(fonts.mono).fontSize(7.5).fillColor(theme.muted).text(`Code : ${clean(customer.code)}`, partyX + 14, py);
-    py = pdf.y + 4;
-    const pDetails = [
-      customer.address,
-      customer.phone ? `Tél. ${customer.phone}` : null,
-      customer.email,
-    ].filter(Boolean) as string[];
-    if (pDetails.length > 0) {
-      pdf.font(fonts.regular).fontSize(8.2).fillColor(theme.ink).text(clean(pDetails.join("\n")), partyX + 14, py, {
-        width: partyW - 26,
-        lineGap: 2,
-      });
-    }
-  } else {
-    pdf.font(fonts.bold).fontSize(10).fillColor(theme.navy).text("Client de passage", partyX + 14, y + 26);
-  }
-
-  y += cardH + 14;
+  y += boxH + 12;
 
   // Texte d'en-tête personnalisé (avec interpolation de variables)
   const headerNote = interpolateTemplate(template?.headerText, data);
@@ -403,35 +203,48 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
     y += noteH + 10;
   }
 
-  // ─── Tableau des lignes ──────────────────────────────────────────────────
-  const cols = showPrices
+  // ─── Tableau des lignes (même habillage que les états) ────────────────────
+  pdf.font(fonts.bold).fontSize(11).fillColor(theme.navy).text("Détail des articles", ML, y, { width: CONTENT_W });
+  y = pdf.y + 6;
+
+  type Col = { key: string; label: string; w: number; num?: boolean };
+  const layout: Col[] = showPrices
     ? [
-        { key: "idx", label: "#", x: ML, w: 24, align: "center" as const },
-        { key: "desc", label: "DÉSIGNATION", x: ML + 24, w: 221, align: "left" as const },
-        { key: "qty", label: "QTÉ", x: ML + 245, w: 44, align: "right" as const },
-        { key: "pu", label: "P.U. HT", x: ML + 289, w: 74, align: "right" as const },
-        { key: "rem", label: "REM.", x: ML + 363, w: 38, align: "right" as const },
-        { key: "tva", label: "TVA", x: ML + 401, w: 36, align: "right" as const },
-        { key: "tot", label: "TOTAL TTC", x: ML + 437, w: 78.28, align: "right" as const },
+        { key: "ref", label: "Référence", w: 68 },
+        { key: "desc", label: "Désignation", w: 171.28 },
+        { key: "qty", label: "Qté", w: 38, num: true },
+        { key: "pu", label: "P.U. HT", w: 72, num: true },
+        { key: "rem", label: "Rem.", w: 36, num: true },
+        { key: "tva", label: "TVA", w: 34, num: true },
+        { key: "tot", label: "Total TTC", w: 96, num: true },
       ]
     : [
-        { key: "idx", label: "#", x: ML, w: 28, align: "center" as const },
-        { key: "sku", label: "RÉFÉRENCE", x: ML + 28, w: 96, align: "left" as const },
-        { key: "desc", label: "DÉSIGNATION", x: ML + 124, w: 315, align: "left" as const },
-        { key: "qty", label: "QUANTITÉ", x: ML + 439, w: 76.28, align: "right" as const },
+        { key: "ref", label: "Référence", w: 100 },
+        { key: "desc", label: "Désignation", w: 335.28 },
+        { key: "qty", label: "Quantité", w: 80, num: true },
       ];
+  let offset = ML;
+  const cols = layout.map((c) => {
+    const col = { ...c, x: offset };
+    offset += c.w;
+    return col;
+  });
+  const cell = (c: (typeof cols)[number], text: string, top: number) =>
+    pdf.text(clean(text), c.x + 6, top, { width: c.w - 12, align: c.num ? "right" : "left" });
 
   const drawTableHeader = (topY: number) => {
     pdf.save();
-    pdf.roundedRect(ML, topY, CONTENT_W, 24, 5).fill(grad(ML, topY, CONTENT_W));
-    pdf.font(fonts.bold).fontSize(7.3).fillColor("#FFFFFF");
-    for (const c of cols) {
-      const padL = c.align === "left" ? 6 : 2;
-      const padR = c.align === "right" ? 6 : 2;
-      pdf.text(c.label, c.x + padL, topY + 8, { width: c.w - padL - padR, align: c.align });
-    }
+    pdf.roundedRect(ML, topY, CONTENT_W, 22, 4).fill(grad(ML, topY, CONTENT_W));
     pdf.restore();
-    return topY + 24;
+    pdf.font(fonts.bold).fontSize(7.2).fillColor("#FFFFFF");
+    for (const c of cols) cell(c, c.label, topY + 7);
+    return topY + 22;
+  };
+  const continued = () => {
+    y = nextPage();
+    pdf.font(fonts.bold).fontSize(9).fillColor(theme.navy).text(clean(`${d.typeLabel} ${d.reference} (suite)`), ML, y);
+    y = pdf.y + 6;
+    y = drawTableHeader(y);
   };
 
   y = drawTableHeader(y);
@@ -442,71 +255,55 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   } else {
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
-      const titleText = clean(l.description);
-      const subText = clean([l.sku ? `Réf. ${l.sku}` : null, l.unit ? `Unité : ${l.unit}` : null].filter(Boolean).join(" · "));
-
-      const descCol = cols.find((c) => c.key === "desc")!;
-      pdf.font(fonts.bold).fontSize(8.5);
-      const titleH = pdf.heightOfString(titleText, { width: descCol.w - 12 });
-      pdf.font(fonts.regular).fontSize(7.2);
-      const subH = subText ? pdf.heightOfString(subText, { width: descCol.w - 12 }) + 2 : 0;
-      const rowH = Math.max(24, titleH + subH + 12);
-
-      // Saut de page propre si nécessaire
-      if (y + rowH > BOTTOM_LIMIT) {
-        pdf.addPage();
-        drawTopBar();
-        y = 28;
-        pdf.font(fonts.bold).fontSize(9).fillColor(theme.navy).text(
-          clean(`${d.typeLabel} ${d.reference} — Suite`),
-          ML,
-          y,
-        );
-        y = pdf.y + 8;
-        y = drawTableHeader(y);
+      const values: Record<string, string> = {
+        ref: l.sku ?? "—",
+        desc: l.description,
+        qty: `${l.quantity}`,
+        pu: fmtAmt(l.unitPrice),
+        rem: l.discount > 0 ? `${l.discount}%` : "—",
+        tva: `${l.taxRate > 0 ? l.taxRate : 0}%`,
+        tot: fmtAmt(l.total),
+      };
+      let rowH = 17;
+      for (const c of cols) {
+        pdf.font(c.num ? fonts.mono : fonts.regular).fontSize(7.8);
+        rowH = Math.max(rowH, pdf.heightOfString(clean(values[c.key]), { width: c.w - 12 }) + 8);
       }
+      if (y + rowH > BOTTOM_LIMIT) continued();
 
       if (i % 2 === 1) {
         pdf.save();
         pdf.rect(ML, y, CONTENT_W, rowH).fill(theme.surface);
         pdf.restore();
       }
-
-      const textY = y + 6;
-      pdf.font(fonts.mono).fontSize(7.8).fillColor(theme.muted).text(String(i + 1), cols[0].x + 2, textY, { width: cols[0].w - 4, align: "center" });
-
-      if (showPrices) {
-        pdf.font(fonts.bold).fontSize(8.5).fillColor(theme.ink).text(titleText, descCol.x + 6, textY, { width: descCol.w - 12 });
-        if (subText) {
-          pdf.font(fonts.regular).fontSize(7.2).fillColor(theme.muted).text(subText, descCol.x + 6, textY + titleH + 1.5, { width: descCol.w - 12 });
-        }
-        pdf.font(fonts.mono).fontSize(8.2).fillColor(theme.ink);
-        pdf.text(clean(String(l.quantity)), cols[2].x + 2, textY, { width: cols[2].w - 8, align: "right" });
-        pdf.text(fmtAmt(l.unitPrice), cols[3].x + 2, textY, { width: cols[3].w - 8, align: "right" });
-        pdf.fillColor(l.discount > 0 ? theme.accent : theme.muted).text(l.discount > 0 ? `${l.discount}%` : "—", cols[4].x + 2, textY, { width: cols[4].w - 8, align: "right" });
-        pdf.fillColor(theme.muted).text(l.taxRate > 0 ? `${l.taxRate}%` : "0%", cols[5].x + 2, textY, { width: cols[5].w - 8, align: "right" });
-        pdf.font(fonts.monoBold).fontSize(8.3).fillColor(theme.navy).text(fmtAmt(l.total), cols[6].x + 2, textY, { width: cols[6].w - 8, align: "right" });
-      } else {
-        pdf.font(fonts.mono).fontSize(8).fillColor(theme.muted).text(clean(l.sku ?? "—"), cols[1].x + 6, textY, { width: cols[1].w - 12 });
-        pdf.font(fonts.bold).fontSize(8.5).fillColor(theme.ink).text(titleText, descCol.x + 6, textY, { width: descCol.w - 12 });
-        pdf.font(fonts.monoBold).fontSize(8.5).fillColor(theme.navy).text(clean(`${l.quantity}${l.unit ? ` ${l.unit}` : ""}`), cols[3].x + 2, textY, { width: cols[3].w - 8, align: "right" });
+      for (const c of cols) {
+        pdf.font(c.num ? fonts.mono : fonts.regular).fontSize(7.8).fillColor(theme.ink);
+        cell(c, values[c.key], y + 4.5);
       }
-
       pdf.save();
-      pdf.moveTo(ML, y + rowH).lineTo(PAGE_W - MR, y + rowH).lineWidth(0.5).strokeColor(theme.border).stroke();
+      pdf.moveTo(ML, y + rowH).lineTo(PAGE_W - MR, y + rowH).lineWidth(0.4).strokeColor(theme.border).stroke();
       pdf.restore();
       y += rowH;
     }
+
+    // Ligne de total en bandeau, comme sur les états.
+    if (y + 20 > BOTTOM_LIMIT) continued();
+    const quantity = Math.round(lines.reduce((a, l) => a + l.quantity, 0) * 1000) / 1000;
+    pdf.save();
+    pdf.rect(ML, y, CONTENT_W, 20).fill(grad(ML, y, CONTENT_W));
+    pdf.restore();
+    pdf.font(fonts.bold).fontSize(7.8).fillColor("#FFFFFF");
+    cell(cols[0], "Total", y + 6);
+    pdf.font(fonts.monoBold);
+    cell(cols.find((c) => c.key === "qty")!, `${quantity}`, y + 6);
+    if (showPrices) cell(cols[cols.length - 1], fmtAmt(d.total), y + 6);
+    y += 20;
   }
 
   y += 16;
 
   // Vérifier qu'on a assez de place pour les totaux + mentions (~180pt)
-  if (y + 175 > BOTTOM_LIMIT) {
-    pdf.addPage();
-    drawTopBar();
-    y = 32;
-  }
+  if (y + 175 > BOTTOM_LIMIT) y = nextPage();
 
   // ─── Totaux + Arrêté en lettres + QR Code ────────────────────────────────
   const leftColW = 265;
@@ -530,38 +327,38 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
     leftY += boxH + 10;
   }
 
-  // Bloc QR + Coordonnées bancaires
-  const qrSize = 54;
-  pdf.save();
-  pdf.roundedRect(ML, leftY, leftColW, qrSize + 12, 5).fillAndStroke("#FFFFFF", theme.border);
+  // Certification SFEC (QR officiel) ou coordonnées bancaires.
   const sfec = d.sfec;
-  const sfecQr = sfec?.qrCode?.startsWith("data:image/") ? Buffer.from(sfec.qrCode.split(",")[1] ?? "", "base64") : null;
-  pdf.image(sfecQr && sfecQr.length ? sfecQr : qrBuffer, ML + 8, leftY + 6, { width: qrSize, height: qrSize });
-  pdf.font(fonts.bold).fontSize(7.5).fillColor(theme.navy).text(
-    sfec ? `Facture électronique certifiée — SFEC / DGID${sfec.env === "sandbox" ? " (TEST)" : ""}` : "Contrôle d'authenticité AZsellpro+",
-    ML + qrSize + 18, leftY + 10, { width: leftColW - qrSize - 26 },
-  );
-  pdf.font(fonts.regular).fontSize(7).fillColor(theme.muted).text(
-    clean(sfec
-      ? `Code ${sfec.shortSignature} · Certifiée le ${sfec.certificationDate ? dateFr(sfec.certificationDate.slice(0, 10)) : "—"}`
-      : `Réf. ${d.reference} · Émis le ${dateFr(d.issueDate)}`),
-    ML + qrSize + 18,
-    leftY + 22,
-    { width: leftColW - qrSize - 26 },
-  );
+  const bank = !sfec && company.bankName && company.bankAccount && (d.type === "INVOICE" || d.type === "QUOTE");
   if (sfec) {
-    pdf.font(fonts.mono).fontSize(5.5).fillColor(theme.muted).text(clean(`Signature ${sfec.signature}`), ML + qrSize + 18, leftY + 32, { width: leftColW - qrSize - 26 });
-  }
-  if (!sfec && company.bankName && company.bankAccount && (d.type === "INVOICE" || d.type === "QUOTE")) {
-    pdf.font(fonts.regular).fontSize(7).fillColor(theme.ink).text(
-      clean(`Banque : ${company.bankName}\nRIB/IBAN : ${company.bankAccount}`),
-      ML + qrSize + 18,
-      leftY + 35,
-      { width: leftColW - qrSize - 26, lineGap: 1.5 },
+    const sfecQr = sfec.qrCode?.startsWith("data:image/") ? Buffer.from(sfec.qrCode.split(",")[1] ?? "", "base64") : null;
+    const qrSize = sfecQr && sfecQr.length ? 54 : 0;
+    const tx = ML + (qrSize ? qrSize + 18 : 12);
+    const tw = leftColW - (tx - ML) - 8;
+    pdf.save();
+    pdf.roundedRect(ML, leftY, leftColW, 66, 5).fillAndStroke("#FFFFFF", theme.border);
+    if (qrSize) pdf.image(sfecQr!, ML + 8, leftY + 6, { width: qrSize, height: qrSize });
+    pdf.font(fonts.bold).fontSize(7.5).fillColor(theme.navy).text(
+      `Facture électronique certifiée — SFEC / DGID${sfec.env === "sandbox" ? " (TEST)" : ""}`,
+      tx, leftY + 10, { width: tw },
     );
+    pdf.font(fonts.regular).fontSize(7).fillColor(theme.muted).text(
+      clean(`Code ${sfec.shortSignature} · Certifiée le ${sfec.certificationDate ? dateFr(sfec.certificationDate.slice(0, 10)) : "—"}`),
+      tx, leftY + 22, { width: tw },
+    );
+    pdf.font(fonts.mono).fontSize(5.5).fillColor(theme.muted).text(clean(`Signature ${sfec.signature}`), tx, leftY + 34, { width: tw });
+    pdf.restore();
+    leftY += 72;
+  } else if (bank) {
+    pdf.save();
+    pdf.roundedRect(ML, leftY, leftColW, 40, 5).fillAndStroke("#FFFFFF", theme.border);
+    pdf.font(fonts.regular).fontSize(7.5).fillColor(theme.ink).text(
+      clean(`Banque : ${company.bankName}\nRIB/IBAN : ${company.bankAccount}`),
+      ML + 12, leftY + 10, { width: leftColW - 20, lineGap: 2 },
+    );
+    pdf.restore();
+    leftY += 46;
   }
-  pdf.restore();
-  leftY += qrSize + 18;
 
   // Colonne droite : bloc totaux
   let rightY = y;
@@ -572,9 +369,12 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
       ...(d.discount > 0 ? [{ label: "Remises accordées", value: `- ${fmtAmt(d.discount)} ${d.currency}`, accent: true }] : []),
       { label: "Sous-total HT", value: `${fmtAmt(d.subtotal)} ${d.currency}` },
       { label: "TVA", value: `${fmtAmt(d.taxTotal)} ${d.currency}` },
+      ...(d.centimes ? [{ label: "Centimes additionnels", value: `${fmtAmt(d.centimes)} ${d.currency}` }] : []),
     ];
 
-    const summaryCardH = summaryRows.length * 18 + 42 + (d.paidAmount > 0 ? 38 : 0);
+    const showPaid = d.paidAmount > 0 || d.type === "INVOICE";
+    const balance = d.accountBalance ?? null;
+    const summaryCardH = summaryRows.length * 18 + 42 + (showPaid ? 38 : 0) + (balance != null ? 18 : 0);
     pdf.save();
     pdf.roundedRect(rightColX, rightY, rightColW, summaryCardH, 6).fillAndStroke(theme.surface, theme.border);
     pdf.restore();
@@ -608,17 +408,30 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
     pdf.restore();
     sy += 32;
 
-    if (d.paidAmount > 0) {
+    if (showPaid) {
       const remaining = Math.max(0, d.total - d.paidAmount);
-      pdf.font(fonts.regular).fontSize(8).fillColor(theme.muted).text(d.type === "CREDIT_NOTE" ? "Déjà remboursé" : "Déjà réglé", rightColX + 12, sy + 2, { width: 95 });
+      pdf.font(fonts.regular).fontSize(8).fillColor(theme.muted).text(d.type === "CREDIT_NOTE" ? "Déjà remboursé" : d.type === "INVOICE" ? "Acompte / réglé" : "Déjà réglé",rightColX + 12, sy + 2, { width: 95 });
       pdf.font(fonts.monoBold).fontSize(8.2).fillColor("#15803D").text(clean(`${fmtAmt(d.paidAmount)} ${d.currency}`), rightColX + 105, sy + 2, {
         width: rightColW - 117,
         align: "right",
       });
       sy += 16;
-      pdf.font(fonts.bold).fontSize(8.3).fillColor(theme.navy).text(d.type === "CREDIT_NOTE" ? "Reste à rembourser" : "Reste à payer", rightColX + 12, sy + 2, { width: 95 });
-      pdf.font(fonts.monoBold).fontSize(8.8).fillColor(remaining > 0 ? theme.accent : "#15803D").text(
+      pdf.font(fonts.bold).fontSize(8.3).fillColor(theme.balance).text(d.type === "CREDIT_NOTE" ? "Reste à rembourser" : "Reste à payer", rightColX + 12, sy + 2, { width: 95 });
+      pdf.font(fonts.monoBold).fontSize(8.8).fillColor(theme.balance).text(
         clean(`${fmtAmt(remaining)} ${d.currency}`),
+        rightColX + 105,
+        sy + 2,
+        { width: rightColW - 117, align: "right" },
+      );
+    }
+
+    if (balance != null) {
+      sy += 18;
+      const color = theme.balance;
+      const sign = balance < -0.005 ? "- " : balance > 0.005 ? "+ " : "";
+      pdf.font(fonts.bold).fontSize(8.3).fillColor(color).text("Solde client", rightColX + 12, sy + 2, { width: 95 });
+      pdf.font(fonts.monoBold).fontSize(8.8).fillColor(color).text(
+        clean(`${sign}${fmtAmt(Math.abs(balance))} ${d.currency}`),
         rightColX + 105,
         sy + 2,
         { width: rightColW - 117, align: "right" },
@@ -633,11 +446,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   // ─── Historique des règlements (si présent) ──────────────────────────────
   if (payments && payments.length > 0 && showPrices) {
     const needed = 34 + payments.length * 16;
-    if (y + needed > BOTTOM_LIMIT) {
-      pdf.addPage();
-      drawTopBar();
-      y = 32;
-    }
+    if (y + needed > BOTTOM_LIMIT) y = nextPage();
     pdf.font(fonts.bold).fontSize(8).fillColor(theme.navy).text("RÈGLEMENTS ENREGISTRÉS", ML, y);
     y += 12;
     for (const p of payments) {
@@ -663,11 +472,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
 
   // ─── Cadre signature pour Devis / Bon de livraison ───────────────────────
   if (d.type === "QUOTE" || d.type === "DELIVERY") {
-    if (y + 78 > BOTTOM_LIMIT) {
-      pdf.addPage();
-      drawTopBar();
-      y = 32;
-    }
+    if (y + 78 > BOTTOM_LIMIT) y = nextPage();
     const sigW = (CONTENT_W - 14) / 2;
     pdf.save();
     pdf.roundedRect(ML, y, sigW, 66, 6).fillAndStroke("#FFFFFF", theme.border);
@@ -698,11 +503,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
     const block = clean([legal, footer].filter(Boolean).join("\n"));
     pdf.font(fonts.regular).fontSize(7.5);
     const bh = pdf.heightOfString(block, { width: CONTENT_W });
-    if (y + bh + 10 > BOTTOM_LIMIT) {
-      pdf.addPage();
-      drawTopBar();
-      y = 32;
-    }
+    if (y + bh + 10 > BOTTOM_LIMIT) y = nextPage();
     pdf.font(fonts.regular).fontSize(7.5).fillColor(theme.muted).text(block, ML, y, {
       width: CONTENT_W,
       lineGap: 2,
@@ -710,21 +511,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   }
 
   // ─── Pied de page paginé sur toutes les pages ────────────────────────────
-  const range = pdf.bufferedPageRange();
-  for (let i = range.start; i < range.start + range.count; i++) {
-    pdf.switchToPage(i);
-    // Écrire sous la marge basse ne doit pas créer de page blanche.
-    pdf.page.margins.bottom = 0;
-    const fy = PAGE_H - 36;
-    pdf.save();
-    pdf.rect(0, PAGE_H - 6, PAGE_W, 6).fill(grad(0, PAGE_H - 6, PAGE_W));
-    pdf.moveTo(ML, fy).lineTo(PAGE_W - MR, fy).lineWidth(0.6).strokeColor(theme.border).stroke();
-    pdf.font(fonts.regular).fontSize(7).fillColor(theme.muted);
-    pdf.text(clean(`${company.name} · ${d.reference}`), ML, fy + 8, { width: 200, align: "left" });
-    pdf.text("Document généré par AZsellpro+", ML + 170, fy + 8, { width: 175, align: "center" });
-    pdf.text(`Page ${i + 1} / ${range.count}`, PAGE_W - MR - 90, fy + 8, { width: 90, align: "right" });
-    pdf.restore();
-  }
+  drawFooters(pdf, fonts, { companyName: company.name, reference: `Réf. ${d.reference}`, qr: qrBuffer });
 
   pdf.end();
   return done;

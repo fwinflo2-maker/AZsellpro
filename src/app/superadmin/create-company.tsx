@@ -42,7 +42,7 @@ export function CreateCompany() {
       <form className="card-body" onSubmit={submit}>
         <div className="form-grid-2">
           <label className="field"><span>Nom de l&apos;administrateur *</span><input style={inputStyle} value={adminName} onChange={(e) => setAdminName(e.target.value)} required /></label>
-          <label className="field"><span>Identifiant de connexion</span><input style={inputStyle} value={adminLogin} onChange={(e) => setAdminLogin(e.target.value)} placeholder="Facultatif : son nom par défaut" autoCapitalize="none" /></label>
+          <label className="field"><span>Pseudo de connexion</span><input style={inputStyle} value={adminLogin} onChange={(e) => setAdminLogin(e.target.value)} placeholder="Facultatif : son nom par défaut" autoCapitalize="none" /><small className="cell-muted">Sans adresse e-mail.</small></label>
         </div>
         {error && <p className="form-error" role="alert">{error}</p>}
         <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>

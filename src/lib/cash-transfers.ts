@@ -1,8 +1,8 @@
 // Versements de fin de journée (SYSCOHADA : 585 « Virements de fonds »).
 //
 // 1. La caissière déclare le versement : débit 585 / crédit 571, sortie de sa
-//    caisse. La somme est « en route » vers la banque ou le siège.
-// 2. Le comptable vérifie la réception : débit 521 (banque) ou 571 (siège) /
+//    caisse. La somme est « en route » vers la banque ou la caisse coffre.
+// 2. Le comptable vérifie la réception : débit 521 (banque) ou 571 (caisse coffre) /
 //    crédit 585. Tant qu'il n'a pas confirmé, la somme reste au 585.
 //
 // Suivi dans company_settings (clés `cash.transfer.<id>`), sans migration.
@@ -10,10 +10,12 @@
 import { randomUUID } from "node:crypto";
 import { BankTxType, Prisma, SessionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { logAudit } from "@/lib/audit";
 import { notify } from "@/lib/notifications";
 import { postJournalEntry } from "@/lib/accounting";
 import { ensureAccount } from "@/lib/cash";
+import { COFFRE_CODE, ensureCoffre, type Coffre } from "@/lib/coffre";
 
 const PREFIX = "cash.transfer.";
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -48,6 +50,10 @@ export interface TransferScope {
   userName: string;
   /** Sans droit comptable ni banque : ne peut que recevoir les envois faits à son agence. */
   cashierOnly?: boolean;
+  /** Utilisateur autorisé à sortir de l'argent de la caisse coffre. */
+  coffre?: boolean;
+  /** Toutes les agences de l'utilisateur (le coffre peut être hors de l'agence de travail). */
+  allAgencyIds?: string[];
 }
 
 export async function listCashTransfers(companyId: string, agencyIds: string[]): Promise<CashTransfer[]> {
@@ -94,7 +100,9 @@ export async function declareCashTransfer(
   if (!["bank", "head_office", "agency"].includes(input.destination)) throw new Error("Destination invalide.");
 
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "cash_sessions", input.sessionId);
     const { session, balance } = await openSession(tx, input.sessionId, scope.agencyIds);
+    if (session.register.code === COFFRE_CODE && !scope.coffre) throw new Error("Les sorties du coffre se font dans Trésorerie → Caisse coffre.");
     if (amount > balance + 0.005) throw new Error(`Montant supérieur au solde de la caisse (${round(balance)} FCFA).`);
     return createTransfer(tx, scope, session, { ...input, amount });
   });
@@ -104,8 +112,12 @@ export async function declareCashTransfer(
 export async function createTransfer(
   tx: Prisma.TransactionClient,
   scope: TransferScope,
-  session: { id: string; register: { name: string; agencyId: string } },
-  input: { destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; amount: number; slip?: string },
+  session: { id: string; register: { name: string; agencyId: string; code?: string } },
+  input: {
+    destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; amount: number; slip?: string;
+    /** Clôture de caisse : l'argent entre tout de suite dans ce coffre, sans réception à confirmer. */
+    coffre?: Coffre;
+  },
 ) {
     const amount = round(Number(input.amount));
     const bank = input.destination === "bank"
@@ -117,12 +129,15 @@ export async function createTransfer(
       ? await tx.agency.findFirst({ where: { id: input.targetAgencyId ?? "", companyId: scope.companyId, isActive: true, type: { not: "DEPOT" } }, select: { id: true, name: true } })
       : null;
     if (input.destination === "agency" && !target) throw new Error("Choisissez l'agence destinataire.");
-    if (target && target.id === session.register.agencyId) throw new Error("Choisissez une autre agence que celle de la caisse.");
+    const fromCoffre = session.register.code === COFFRE_CODE;
+    if (fromCoffre && input.destination === "head_office") throw new Error("Cet argent est déjà dans la caisse coffre.");
+    // Le coffre peut aussi alimenter les caisses de l'agence qui l'héberge.
+    if (target && !fromCoffre && target.id === session.register.agencyId) throw new Error("Choisissez une autre agence que celle de la caisse.");
 
     const id = randomUUID();
     const reference = `VF-${new Date().getFullYear()}-${id.slice(0, 6).toUpperCase()}`;
     const agencyId = session.register.agencyId;
-    const where = bank ? `banque ${bank.name}` : target ? `agence ${target.name}` : "siège";
+    const where = bank ? `banque ${bank.name}` : target ? `agence ${target.name}` : "caisse coffre";
     await tx.cashMovement.create({
       data: { sessionId: session.id, direction: "OUT", amount, reason: `Versement ${where}`, reference, createdById: scope.userId ?? null },
     });
@@ -141,12 +156,34 @@ export async function createTransfer(
         { accountCode: await cashCode(tx, scope.companyId), credit: amount, agencyId },
       ],
     });
+    const auto = input.destination === "head_office" ? input.coffre ?? null : null;
+    if (auto) {
+      await tx.cashMovement.create({
+        data: { sessionId: auto.sessionId, direction: "IN", amount, reason: `Recette de clôture ${session.register.name}`, reference, createdById: scope.userId ?? null },
+      });
+      await postJournalEntry(tx, {
+        companyId: scope.companyId,
+        journalCode: "CA",
+        reference,
+        label: `Réception au coffre ${reference} — ${session.register.name}`.slice(0, 190),
+        sourceType: "cash_transfer",
+        sourceId: id,
+        agencyId: auto.agencyId,
+        createdById: scope.userId ?? null,
+        lines: [
+          { accountCode: await cashCode(tx, scope.companyId), debit: amount, agencyId: auto.agencyId },
+          { accountCode: "585", credit: amount, agencyId },
+        ],
+      });
+    }
     const transfer: CashTransfer = {
       id, reference, destination: input.destination, bankAccountId: bank?.id ?? null, bankName: bank?.name ?? null,
       targetAgencyId: target?.id ?? null, targetAgencyName: target?.name ?? null,
       amount, slip: input.slip?.trim().slice(0, 80) || null, agencyId, sessionId: session.id, register: session.register.name,
       createdAt: new Date().toISOString(), createdByName: scope.userName,
-      status: "pending", checkedAt: null, checkedByName: null,
+      status: auto ? "verified" : "pending",
+      checkedAt: auto ? new Date().toISOString() : null,
+      checkedByName: auto ? "Automatique à la clôture" : null,
     };
     await tx.companySetting.create({ data: { companyId: scope.companyId, key: PREFIX + id, value: transfer as unknown as Prisma.InputJsonValue } });
     await logAudit({
@@ -155,9 +192,9 @@ export async function createTransfer(
     }, tx);
     await notify({
       companyId: scope.companyId, audience: `agency:${agencyId}`, type: "info",
-      title: `Versement ${reference} à vérifier`,
+      title: auto ? `Recette ${reference} versée à la caisse coffre` : `Versement ${reference} à vérifier`,
       body: `${amount.toLocaleString("fr-FR")} FCFA vers ${where} — ${session.register.name}`,
-      href: "/caisses/decaissement?type=versement",
+      href: auto ? "/caisses" : "/caisses/decaissement?type=versement",
     }, tx);
     if (target) {
       await notify({
@@ -182,8 +219,15 @@ async function pendingTransfer(tx: Prisma.TransactionClient, scope: TransferScop
   return { row, transfer };
 }
 
-/** Étape 2 — le comptable confirme la réception : 521 ou 571 siège / 585. */
+/** Étape 2 — le comptable confirme la réception : 521 ou 571 caisse coffre / 585. */
 export async function verifyCashTransfer(scope: TransferScope, input: { id: string; receivingSessionId?: string }) {
+  // Les recettes envoyées « à la caisse coffre » entrent toujours dans le coffre.
+  const peek = await prisma.companySetting.findFirst({ where: { companyId: scope.companyId, key: PREFIX + input.id }, select: { value: true } });
+  const coffre = (peek?.value as unknown as CashTransfer | undefined)?.destination === "head_office"
+    ? await ensureCoffre(scope.companyId, scope.userId) : null;
+  if (coffre && !(scope.allAgencyIds ?? scope.agencyIds).includes(coffre.agencyId)) {
+    throw new Error("La réception au coffre est réservée à la comptabilité ou à la trésorerie du siège.");
+  }
   return prisma.$transaction(async (tx) => {
     const { row, transfer } = await pendingTransfer(tx, scope, input.id);
     const { amount, reference } = transfer;
@@ -205,10 +249,12 @@ export async function verifyCashTransfer(scope: TransferScope, input: { id: stri
       });
     } else {
       debitCode = await cashCode(tx, scope.companyId);
-      if (!input.receivingSessionId) throw new Error("Choisissez la caisse qui reçoit (ouvrez sa session au besoin).");
+      const receivingId = coffre ? coffre.sessionId : input.receivingSessionId;
+      if (!receivingId) throw new Error("Choisissez la caisse qui reçoit (ouvrez sa session au besoin).");
       {
-        if (input.receivingSessionId === transfer.sessionId) throw new Error("La caisse qui reçoit doit être différente de la caisse d'origine.");
-        const { session } = await openSession(tx, input.receivingSessionId, scope.agencyIds);
+        if (receivingId === transfer.sessionId) throw new Error("La caisse qui reçoit doit être différente de la caisse d'origine.");
+        const { session } = await openSession(tx, receivingId, coffre ? [coffre.agencyId] : scope.agencyIds);
+        if (!coffre && session.register.code === COFFRE_CODE) throw new Error("Choisissez une caisse de l'agence destinataire.");
         if (transfer.destination === "agency" && session.register.agencyId !== transfer.targetAgencyId) {
           throw new Error(`La réception doit se faire dans une caisse de l'agence ${transfer.targetAgencyName ?? "destinataire"}.`);
         }

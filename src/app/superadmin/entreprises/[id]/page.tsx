@@ -10,6 +10,7 @@ import { DeleteCompanyButton } from "./delete-company-button";
 import { ResetAdminPasswordButton } from "./reset-admin-button";
 import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 import { PrincipalAdminCard } from "./principal-admin-card";
+import { GodModeButton } from "../../god-mode-button";
 
 export const instant = false;
 
@@ -104,6 +105,7 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
         </div>
         <div className="head-actions">
           <span className={`pill ${company.isActive ? "green" : "gray"}`}><i />{company.isActive ? "Active" : "Inactive"}</span>
+          <GodModeButton companyId={company.id} companyName={company.name} />
           <DeleteCompanyButton
             companyId={company.id}
             companyName={company.name}

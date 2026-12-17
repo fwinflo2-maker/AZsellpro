@@ -182,9 +182,9 @@ export default async function DsfBalancePage({
                   <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.openCredit, 0))}</td>
                   <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.movDebit, 0))}</td>
                   <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.movCredit, 0))}</td>
-                  <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.closeDebit, 0))}</td>
-                  <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.closeCredit, 0))}</td>
-                  <td className="num">{amount(comp.balanceN.reduce((s, b) => s + b.net, 0))}</td>
+                  <td className="num solde-total">{amount(comp.balanceN.reduce((s, b) => s + b.closeDebit, 0))}</td>
+                  <td className="num solde-total">{amount(comp.balanceN.reduce((s, b) => s + b.closeCredit, 0))}</td>
+                  <td className="num solde-total">{amount(comp.balanceN.reduce((s, b) => s + b.net, 0))}</td>
                   {comp.fiscalYearN1 && <td />}
                 </tr>
               </tfoot>

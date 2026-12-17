@@ -35,3 +35,6 @@ export const ACTION_LABEL: Record<string, string> = {
 };
 
 export const SCOPE_LABEL: Record<string, string> = { COMPANY: "Consolidé", AGENCY: "Agence", all: "Consolidé", agency: "Agence" };
+
+/** Nom affiché d'un poste : le directeur général est le compte « administrateur ». */
+export const postLabel = (name: string) => (name === "Directeur général" ? "Administrateur (directeur général)" : name);

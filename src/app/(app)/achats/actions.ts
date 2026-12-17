@@ -18,6 +18,9 @@ export interface ActionResult {
   ok: boolean;
   error?: string;
   reference?: string;
+  invoiceId?: string;
+  /** La commande est enregistrée mais la facture n'a pas pu être générée. */
+  warning?: string;
   /** true = l'opération est soumise à un circuit de validation (PROMPT B). */
   pending?: boolean;
 }
@@ -34,6 +37,47 @@ function scope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, 
 
 function perm(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, action: "create" | "validate" | "edit") {
   return ctx.can("purchases", action);
+}
+
+/**
+ * Enchaîne les étapes restantes d'une commande (envoi, réception en stock) et
+ * génère la facture fournisseur en une seule fois, selon les droits.
+ */
+async function invoiceOrder(
+  ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>,
+  orderId: string,
+) {
+  const order = await prisma.purchaseOrder.findFirst({
+    where: { id: orderId, companyId: ctx.companyId! },
+    select: { agencyId: true, supplierId: true, status: true, total: true },
+  });
+  if (!order) throw new Error("Commande introuvable.");
+  const s = scope(ctx, order.agencyId);
+  if ("error" in s) throw new Error(s.error);
+  if (!perm(ctx, "create")) throw new Error("Permission « créer » refusée sur les achats.");
+  if (order.status === "DRAFT" || order.status === "ORDERED") {
+    if (!perm(ctx, "validate")) throw new Error("Permission « valider » refusée sur les achats.");
+    if (!ctx.withinApprovalLimit(Number(order.total))) throw new Error("Montant supérieur à votre plafond d'approbation.");
+    await assertNoPendingApproval(ctx.companyId!, "COMMANDE_ACHAT", orderId);
+    if (order.status === "DRAFT") await orderPurchaseOrder(s, orderId);
+    await receivePurchaseOrder(s, orderId);
+  }
+  return createSupplierInvoice(s, { supplierId: order.supplierId, orderId });
+}
+
+/** « Facturer » depuis le suivi des commandes, quel que soit leur avancement. */
+export async function invoiceOrderAction(orderId: string): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  try {
+    const inv = await invoiceOrder(ctx, orderId);
+    return { ok: true, reference: inv.reference, invoiceId: inv.id };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  } finally {
+    revalidatePath("/achats", "layout");
+    revalidatePath("/stocks");
+  }
 }
 
 export async function createPurchaseOrderAction(input: {
@@ -60,7 +104,17 @@ export async function createPurchaseOrderAction(input: {
     });
     revalidatePath("/achats", "layout");
     revalidatePath("/validation");
-    return { ok: true, reference: order.reference, pending: !!req };
+    // Sans circuit de validation en attente, la facture est générée tout de suite.
+    if (req || !perm(ctx, "validate") || !ctx.withinApprovalLimit(Number(order.total))) {
+      return { ok: true, reference: order.reference, pending: !!req };
+    }
+    try {
+      const inv = await invoiceOrder(ctx, order.id);
+      revalidatePath("/stocks");
+      return { ok: true, reference: inv.reference, invoiceId: inv.id };
+    } catch (e) {
+      return { ok: true, reference: order.reference, warning: `Commande ${order.reference} enregistrée, mais la facture n'a pas été générée : ${e instanceof Error ? e.message : "erreur"}` };
+    }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
@@ -128,7 +182,7 @@ export async function createSupplierInvoiceAction(input: {
   try {
     const inv = await createSupplierInvoice(s, input);
     revalidatePath("/achats", "layout");
-    return { ok: true, reference: inv.reference };
+    return { ok: true, reference: inv.reference, invoiceId: inv.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }

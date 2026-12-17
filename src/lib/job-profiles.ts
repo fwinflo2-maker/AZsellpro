@@ -6,8 +6,8 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import type { PermissionAction, PermModule, SpecialRightCode } from "@/lib/profiles";
-import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
+import { PERM_MODULES, PERMISSION_ACTIONS, SPECIAL_RIGHT_CODES, type PermissionAction, type PermModule, type SpecialRightCode } from "@/lib/profiles";
+import { PRINCIPAL_ROLE_NAME, SECONDARY_ADMIN_ROLE_NAME } from "@/lib/principal-admin";
 
 type Perms = Partial<Record<PermModule, PermissionAction[]>>;
 
@@ -28,8 +28,13 @@ const OPERATE: PermissionAction[] = ["view", "create", "edit", "print", "export"
 const MANAGE: PermissionAction[] = ["view", "create", "edit", "delete", "validate", "reject", "cancel", "print", "export"];
 const ALL_BUT_REOPEN: PermissionAction[] = [...MANAGE, "close"];
 
+const SECONDARY_ADMIN_PERMISSIONS = PERM_MODULES.reduce<Perms>((permissions, module) => {
+  if (module !== "administration") permissions[module] = [...PERMISSION_ACTIONS];
+  return permissions;
+}, {});
+
 /** Version du catalogue : l'incrémenter pour pousser de nouveaux profils. */
-export const JOB_PROFILES_VERSION = 4;
+export const JOB_PROFILES_VERSION = 6;
 
 export const JOB_PROFILES: JobProfile[] = [
   {
@@ -41,6 +46,12 @@ export const JOB_PROFILES: JobProfile[] = [
       tiers: MANAGE, immobilisations: MANAGE,
     },
     specialRights: [{ code: "VOIR_MARGES" }, { code: "VOIR_PRIX_ACHAT" }, { code: "APPROVER_JUSQU_A" }, { code: "CLOTURER_PERIODE" }],
+  },
+  {
+    key: "admin-secondaire", name: SECONDARY_ADMIN_ROLE_NAME, scope: "COMPANY", requiresTwoFactor: false, agencyStaff: false,
+    description: "Accès complet aux opérations de l'entreprise, sans accès à Configuration, Paramètres, Base de données ni à la gestion des agences. La double authentification est facultative et peut être activée dans Sécurité.",
+    permissions: SECONDARY_ADMIN_PERMISSIONS,
+    specialRights: SPECIAL_RIGHT_CODES.map((code) => ({ code })),
   },
   {
     key: "assistant", name: "Assistant de direction", scope: "COMPANY", requiresTwoFactor: true, agencyStaff: false,

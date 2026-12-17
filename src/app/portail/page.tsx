@@ -1,3 +1,4 @@
+import { logoDisplayUrl } from "@/lib/logo-cutout";
 import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
@@ -8,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { fcfa, dateFr } from "@/lib/format";
 import { DOC_LABEL, PAYMENT_LABELS, STATUS_LABELS } from "@/lib/document-helpers";
 import { PortalLogoutButton } from "./logout-button";
+import { WelcomeSound } from "@/components/welcome-sound";
 
 export const instant = false;
 
@@ -53,16 +55,18 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
   const docIcon = (t: DocType) => (t === DocType.QUOTE ? <FileText size={15} /> : t === DocType.DELIVERY ? <Truck size={15} /> : <Undo2 size={15} />);
   const docTone = (t: DocType) => (t === DocType.DELIVERY ? "green" : t === DocType.CREDIT_NOTE ? "amber" : "");
 
+  const logoSrc = await logoDisplayUrl(company.logoUrl);
   const pdf = (id: string) => `/api/portail/documents/${id}/pdf`;
 
   return (
     <div className="portal">
+      <WelcomeSound />
       <div className="portal-hero">
         <div className="portal-hero-in">
           <header className="portal-head">
             <div className="portal-brand">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              {company.logoUrl ? <img src={company.logoUrl} alt="" /> : <div className="portal-brand-mark">{company.name.slice(0, 1).toUpperCase()}</div>}
+              {logoSrc ? <img src={logoSrc} alt="" /> : <div className="portal-brand-mark">{company.name.slice(0, 1).toUpperCase()}</div>}
               <span>{company.name} · Espace client</span>
             </div>
             <div className="portal-head-actions">

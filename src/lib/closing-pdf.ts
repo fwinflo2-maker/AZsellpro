@@ -11,7 +11,7 @@ import type { SessionContext } from "@/lib/session";
 
 const STATUS = { pending: "à confirmer", verified: "réception confirmée", cancelled: "annulé" } as const;
 
-/** `null` : session introuvable, non clôturée ou hors du périmètre. */
+/** `null` : session introuvable ou hors du périmètre. Session ouverte : situation provisoire. */
 export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<Buffer | null> {
   const companyId = ctx.companyId;
   if (!companyId) return null;
@@ -23,10 +23,10 @@ export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<
   const agencyIds = ctx.agency ? [ctx.agency.id] : ctx.agencyIds;
   const sent = (await listCashTransfers(companyId, agencyIds)).filter((t) => t.sessionId === id).reverse();
   const destinations = sent.map((t) => {
-    const to = t.destination === "bank" ? `Banque ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Siège";
+    const to = t.destination === "bank" ? `Banque ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre";
     return `${to} (${STATUS[t.status]})`;
   });
-  await logAudit({ companyId: companyId, userId: ctx.dbUser?.id ?? null, action: "export", entity: "cash_session", entityId: id, detail: `PDF de clôture ${data.register} du ${data.closedAt}` });
+  await logAudit({ companyId: companyId, userId: ctx.dbUser?.id ?? null, action: "export", entity: "cash_session", entityId: id, detail: `PDF ${data.closed ? "de clôture" : "de situation"} ${data.register} du ${data.closedAt}` });
 
   const money = (v: number) => (v ? amount(v) : "");
   const body: string[][] = [
@@ -40,9 +40,9 @@ export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<
       name: company.name, legalForm: company.legalForm, taxId: company.taxId, rccm: company.rccm,
       address: company.address, phone: company.phone, email: company.email, logoUrl: company.logoUrl,
     },
-    title: "CLÔTURE DE CAISSE",
+    title: data.closed ? "CLÔTURE DE CAISSE" : "SITUATION DE CAISSE",
     subtitle: data.accountName,
-    badge: `CLÔTURÉE LE ${data.closedAt}`,
+    badge: data.closed ? `CLÔTURÉE LE ${data.closedAt}` : `PROVISOIRE AU ${data.closedAt}`,
     orientation: "landscape",
     editedBy: ctx.dbUser?.name ?? null,
     confidential: true,
@@ -50,15 +50,20 @@ export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<
       ["Caisse", data.register],
       ["Agence", data.agencyName],
       ["Ouverture", data.openedAt],
-      ["Clôture", data.closedAt],
-      ["Clôturée par", data.closedByName ?? "—"],
+      ["Clôture", data.closed ? data.closedAt : "Session en cours"],
+      ["Clôturée par", data.closed ? data.closedByName ?? "—" : "—"],
       ["Montant envoyé à", destinations.join(" · ") || "Aucun envoi"],
     ],
-    kpis: [
+    kpis: data.closed ? [
       { label: "Solde théorique", value: amount(data.theoretical) },
       { label: "Montant compté", value: amount(data.counted) },
       { label: "Écart", value: amount(data.variance) },
       { label: "Reste en caisse", value: amount(data.closing) },
+    ] : [
+      { label: "Fond d'ouverture", value: amount(data.opening) },
+      { label: "Entrées", value: amount(data.totalDebit) },
+      { label: "Sorties", value: amount(data.totalCredit) },
+      { label: "Solde en caisse", value: amount(data.closing) },
     ],
     blocks: [{
       type: "table",

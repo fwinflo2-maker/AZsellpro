@@ -20,7 +20,8 @@ export function reportAgencyIds(ctx: SessionContext): string[] {
 /** États visibles par l'utilisateur. */
 export function availableReports(ctx: SessionContext): ReportDef[] {
   const margins = seesMargins(ctx);
-  return REPORTS.filter((r) => !r.marginsOnly || margins);
+  const purchases = ctx.can("purchases", "view");
+  return REPORTS.filter((r) => (!r.marginsOnly || margins) && (!r.purchasesOnly || purchases));
 }
 
 export function readReportParams(ctx: SessionContext, get: (k: string) => string | null) {
@@ -44,6 +45,7 @@ export function readReportParams(ctx: SessionContext, get: (k: string) => string
     itemId: get("article") || null,
     categoryId: get("categorie") || null,
     customerId: get("client") || null,
+    supplierId: get("fournisseur") || null,
     clientKind: get("liste") === "confirmes" ? "confirmes" : get("liste") === "comptoir" ? "comptoir" : null,
     margins: seesMargins(ctx),
     today,

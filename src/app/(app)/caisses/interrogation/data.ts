@@ -3,6 +3,7 @@ import { PAYMENT_METHOD_LABEL } from "@/lib/cash";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
+import { todayIso } from "@/lib/account-statement";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
 export type CustomerFamily = RecipientType | "counter";
@@ -66,6 +67,44 @@ export interface SalesQueryResult {
   totalAmount: number;
   truncated: boolean;
 }
+
+function isDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+/**
+ * Période demandée (écran et PDF). La date saisie n'est jamais ignorée :
+ * « Au » seul ramène « Du » au début de son mois ; « Au » antérieur à « Du »
+ * fait de même si « Du » était resté au 1er du mois, sinon inverse les dates.
+ */
+export function resolvePeriod(rawFrom: string, rawTo: string) {
+  const today = todayIso();
+  const monthStart = (day: string) => `${day.slice(0, 8)}01`;
+  let from = isDate(rawFrom) ? rawFrom : "";
+  let to = isDate(rawTo) ? rawTo : "";
+  let adjusted = false;
+  if (from && to && to < from) {
+    adjusted = true;
+    if (from === monthStart(today)) from = monthStart(to);
+    else [from, to] = [to, from];
+  }
+  if (!from) from = monthStart(to || today);
+  if (!to) to = from > today ? from : today;
+  const end = new Date(`${to}T00:00:00.000Z`);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return { from, to, adjusted, range: { gte: new Date(`${from}T00:00:00.000Z`), lt: end } };
+}
+
+/** Les mouvements de caisse sont horodatés : la journée est celle de Brazzaville (UTC+1). */
+const localDays = (range: { gte: Date; lt: Date }) => ({
+  gte: new Date(range.gte.getTime() - 3_600_000),
+  lt: new Date(range.lt.getTime() - 3_600_000),
+});
+const movementTime = new Intl.DateTimeFormat("fr-FR", {
+  timeZone: "Africa/Brazzaville", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit",
+});
 
 const num = (v: unknown) => Number(v ?? 0);
 const round = (v: number) => Math.round(v * 100) / 100;
@@ -272,6 +311,8 @@ export interface CashMovementQueryRow {
   reference: string;
   operator: string;
   amount: number;
+  /** Solde de la caisse juste après ce mouvement. */
+  balanceAfter: number;
 }
 
 export interface CashMovementQueryResult {
@@ -280,6 +321,35 @@ export interface CashMovementQueryResult {
   totalIn: number;
   totalOut: number;
   truncated: boolean;
+}
+
+/**
+ * Argent présent en caisse à la fin de la période : fond d'ouverture plus
+ * mouvements des sessions encore ouvertes à cet instant (la clôture verse
+ * tout le montant compté, une session clôturée ne contient plus rien).
+ */
+export async function loadCashBalance(input: {
+  companyId: string;
+  agencyIds: string[];
+  range: { gte: Date; lt: Date };
+  registerId: string;
+}): Promise<number> {
+  if (!input.agencyIds.length) return 0;
+  const end = localDays(input.range).lt;
+  const sessions = await prisma.cashSession.findMany({
+    where: {
+      openedAt: { lt: end },
+      OR: [{ closedAt: null }, { closedAt: { gte: end } }],
+      register: {
+        agencyId: { in: input.agencyIds },
+        agency: { companyId: input.companyId },
+        ...(input.registerId ? { id: input.registerId } : {}),
+      },
+    },
+    select: { openingAmount: true, movements: { where: { createdAt: { lt: end } }, select: { direction: true, amount: true } } },
+  });
+  return round(sessions.reduce((total, s) =>
+    total + num(s.openingAmount) + s.movements.reduce((sum, m) => sum + (m.direction === "IN" ? 1 : -1) * num(m.amount), 0), 0));
 }
 
 export async function loadCashMovements(input: {
@@ -292,7 +362,7 @@ export async function loadCashMovements(input: {
   if (!input.agencyIds.length) return { rows: [], totalCount: 0, totalIn: 0, totalOut: 0, truncated: false };
 
   const where = {
-    createdAt: input.range,
+    createdAt: localDays(input.range),
     ...(input.direction ? { direction: input.direction } : {}),
     session: {
       register: {
@@ -307,6 +377,7 @@ export async function loadCashMovements(input: {
       where,
       select: {
         id: true,
+        sessionId: true,
         createdAt: true,
         direction: true,
         amount: true,
@@ -342,12 +413,25 @@ export async function loadCashMovements(input: {
     ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
     : [];
   const userNames = new Map(users.map((u) => [u.id, u.name]));
+  // Cumul par session depuis son fond d'ouverture, tous sens confondus.
+  const sessions = await prisma.cashSession.findMany({
+    where: { id: { in: [...new Set(movements.map((m) => m.sessionId))] } },
+    select: { openingAmount: true, movements: { select: { id: true, direction: true, amount: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
+  });
+  const after = new Map<string, number>();
+  for (const session of sessions) {
+    let running = num(session.openingAmount);
+    for (const m of session.movements) {
+      running = round(running + (m.direction === "IN" ? 1 : -1) * num(m.amount));
+      after.set(m.id, running);
+    }
+  }
   const rows = movements.map((movement) => {
     const amount = num(movement.amount);
     const direction: "IN" | "OUT" = movement.direction === "IN" ? "IN" : "OUT";
     return {
       id: movement.id,
-      date: movement.createdAt.toISOString().slice(0, 16).replace("T", " "),
+      date: movementTime.format(movement.createdAt),
       agency: `${movement.session.register.agency.code} — ${movement.session.register.agency.name}`,
       register: `${movement.session.register.code} — ${movement.session.register.name}`,
       session: movement.session.status === "OPEN" ? "Ouverte" : "Clôturée",
@@ -356,6 +440,7 @@ export async function loadCashMovements(input: {
       reference: movement.reference ?? "—",
       operator: movement.createdById ? userNames.get(movement.createdById) ?? "—" : "—",
       amount,
+      balanceAfter: after.get(movement.id) ?? 0,
     };
   });
 

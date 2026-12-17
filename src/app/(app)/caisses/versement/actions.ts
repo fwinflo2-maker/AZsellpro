@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/session";
 import { cancelCashTransfer, declareCashTransfer, verifyCashTransfer, type TransferScope } from "@/lib/cash-transfers";
 import { canVerifyTransfers } from "./rights";
+import { canUseCoffre } from "@/lib/coffre";
 
 export interface TransferResult { ok: boolean; error?: string; reference?: string }
 
@@ -16,7 +17,8 @@ async function run(
   if (!ctx.can("cash", "view") || !allowed(ctx)) return { ok: false, error: "Permission refusée." };
   try {
     const { reference } = await work({
-      companyId: ctx.companyId!, agencyIds: scopeAgencyIds(ctx),
+      companyId: ctx.companyId!, agencyIds: scopeAgencyIds(ctx), allAgencyIds: ctx.agencyIds,
+      coffre: canUseCoffre(ctx),
       userId: ctx.dbUser?.id ?? null, userName: ctx.dbUser?.name ?? "—",
     }, ctx);
     revalidatePath("/caisses", "layout");

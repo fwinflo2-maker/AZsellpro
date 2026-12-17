@@ -76,6 +76,8 @@ export async function wipeCompanyData(tx: Prisma.TransactionClient, companyId: s
   const raw = (sql: string) => tx.$executeRawUnsafe(sql, companyId);
   const agencyFilter = { agency: { companyId } };
 
+  await raw("DELETE FROM `advance_allocations` WHERE company_id = ?");
+  await raw("DELETE FROM `advance_buyers` WHERE company_id = ?");
   await raw("DELETE FROM `counter_buyer_documents` WHERE company_id = ?");
   await raw("DELETE FROM `counter_buyers` WHERE company_id = ?");
   await raw("DELETE FROM `sales_rep_documents` WHERE company_id = ?");

@@ -233,6 +233,8 @@ const RAW_TABLES: { name: string; where: string }[] = [
   { name: "sales_rep_product_targets", where: "company_id = ?" },
   { name: "counter_buyers", where: "company_id = ?" },
   { name: "counter_buyer_documents", where: "company_id = ?" },
+  { name: "advance_allocations", where: "company_id = ?" },
+  { name: "advance_buyers", where: "company_id = ?" },
 ];
 
 async function dumpRawTables(companyId: string): Promise<Record<string, unknown[]>> {

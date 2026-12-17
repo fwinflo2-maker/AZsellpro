@@ -3,6 +3,7 @@ import type {
   SpecialRight, SpecialRightOverride,
 } from "@prisma/client";
 import { resolvePermissions, resolveSpecialRights } from "@/lib/permissions";
+import { displayRoleName } from "@/lib/principal-admin";
 
 /** Profil sérialisé dans le cookie `azp_profile` (lu côté client par le shell). */
 export interface SessionProfile {
@@ -95,7 +96,7 @@ export function buildSessionProfile(user: SessionUser): SessionProfile {
     id: user.id,
     name: user.name,
     email: user.email,
-    roleLabel: user.role.name,
+    roleLabel: displayRoleName(user.role.name),
     scope,
     agencyId: scope === "agency" ? primary?.code : undefined,
     agencyName: scope === "agency" ? primary?.name : undefined,

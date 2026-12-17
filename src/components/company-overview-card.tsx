@@ -94,9 +94,6 @@ export function CompanyOverviewCard({ company, documentHeader, canEditCompany, a
           <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 12, color: "var(--muted)" }}>
             {company.taxId && <span>NIU / NCC : <b style={{ color: "var(--ink-2)" }}>{company.taxId}</b></span>}
             {company.rccm && <span>RCCM : <b style={{ color: "var(--ink-2)" }}>{company.rccm}</b></span>}
-            {company.shareCapital != null && (
-              <span>Capital : <b style={{ color: "var(--ink-2)" }}>{company.shareCapital.toLocaleString("fr-FR")} {company.currency}</b></span>
-            )}
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 14px", fontSize: 11.5, color: "var(--muted)", marginTop: 4 }}>
             {company.address && <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}><MapPin size={12} /> {company.address}</span>}

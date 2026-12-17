@@ -1,3 +1,4 @@
+import { logoDisplayUrl } from "@/lib/logo-cutout";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { DocStatus, DocType } from "@prisma/client";
@@ -93,6 +94,15 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
     (stock[s.agencyId] ??= {})[s.itemId] = Number(s.quantity);
   }
 
+  const advances: Record<string, number> = {};
+  const { listAdvances } = await import("@/lib/advances");
+  for (const a of await listAdvances(companyId)) {
+    // Les avances du comptoir sont nominatives : elles ne concernent pas ce total.
+    if (!a.buyerId && a.remaining > 0) advances[a.customerId] = (advances[a.customerId] ?? 0) + a.remaining;
+  }
+  const { getCentimesRate } = await import("@/lib/centimes");
+  const centimesRate = await getCentimesRate(companyId);
+
   const nextRef = await peekReference(companyId, "FAC");
   const { listSalesReps } = await import("@/lib/sales-reps");
   const salesReps = await listSalesReps(companyId, { activeOnly: true, agencyIds });
@@ -131,11 +141,13 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
       nextReference={nextRef}
       today={new Date().toISOString().slice(0, 10)}
       vatRate={vatRate}
+      centimesRate={centimesRate}
+      advances={advances}
       documentHeader={docSettingMap.get("document.header") || null}
       documentFooter={docSettingMap.get("document.footer") || null}
       company={
         company
-          ? { ...company, shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null }
+          ? { ...company, logoUrl: await logoDisplayUrl(company.logoUrl), shareCapital: company.shareCapital != null ? Number(company.shareCapital) : null }
           : {
               name: "Entreprise", legalForm: null, taxId: null, rccm: null, shareCapital: null,
               address: null, phone: null, email: null, logoUrl: null, currency: "XAF", country: "CG",

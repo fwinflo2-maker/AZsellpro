@@ -40,7 +40,7 @@ export function PrincipalAdminCard({ companyId, login }: { companyId: string; lo
         <p style={{ margin: "8px 0 0", fontSize: 13 }}>Identifiant : <b>{login}</b></p>
       ) : (
         <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
-          <label className="field"><span>Identifiant (e-mail ou nom)</span>
+          <label className="field"><span>Pseudo de connexion</span>
             <input value={value} onChange={(e) => setValue(e.target.value)} required />
           </label>
           <button type="submit" className="btn btn-primary btn-sm" disabled={pending}>

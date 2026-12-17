@@ -12,6 +12,27 @@ export interface PosResult {
   reference?: string;
   total?: number;
   change?: number;
+  /** Part du total réglée par une avance du client. */
+  advance?: number;
+}
+
+/** Avance non servie de l'acheteur saisi au point de vente. */
+export async function posAdvanceAction(input: { buyerName: string; buyerPhone?: string }): Promise<{ ok: boolean; advance: number }> {
+  const ctx = await getSessionContext();
+  if (!ctx || !ctx.can("pos", "create")) return { ok: false, advance: 0 };
+  try {
+    const { findCounterBuyer } = await import("@/lib/counter-buyers");
+    const buyer = await findCounterBuyer(ctx.companyId!, { name: input.buyerName, phone: input.buyerPhone });
+    if (!buyer) return { ok: true, advance: 0 };
+    const { ensureCounterCustomer } = await import("@/lib/sales");
+    const { availableAdvances } = await import("@/lib/advances");
+    const { prisma } = await import("@/lib/prisma");
+    const counter = await ensureCounterCustomer(ctx.companyId!);
+    const list = await availableAdvances(prisma, ctx.companyId!, counter.id, buyer.id);
+    return { ok: true, advance: Math.round(list.reduce((s, a) => s + a.remaining, 0) * 100) / 100 };
+  } catch {
+    return { ok: false, advance: 0 };
+  }
 }
 
 export async function posCheckoutAction(input: {
@@ -26,6 +47,8 @@ export async function posCheckoutAction(input: {
   /** Nom (et téléphone) de l'acheteur au comptoir. */
   buyerName?: string;
   buyerPhone?: string;
+  /** Avance annoncée à l'écran. */
+  expectedAdvance?: number;
 }): Promise<PosResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -41,18 +64,14 @@ export async function posCheckoutAction(input: {
       return { ok: false, error: "Choisissez la vendeuse qui a amené ce client." };
     }
     const res = await posCheckout(
-      { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null, remiseLimitPct: ctx.specialLimit("REMISE_MAX") },
-      { lines: input.lines, method: input.method, payments: input.payments, receivedAmount: input.receivedAmount, discount: input.discount },
+      { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null, remiseLimitPct: ctx.specialLimit("REMISE_MAX"), selfApproves: (total) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total) },
+      { lines: input.lines, method: input.method, payments: input.payments, receivedAmount: input.receivedAmount, discount: input.discount, buyer: { name: input.buyerName, phone: input.buyerPhone }, expectedAdvance: input.expectedAdvance },
     );
     if (input.salesRepId && res.documentId) await assignDocumentRep(ctx.companyId!, res.documentId, input.salesRepId);
-    if (res.documentId) {
-      const { attachCounterBuyer } = await import("@/lib/counter-buyers");
-      await attachCounterBuyer(ctx.companyId!, res.documentId, { name: input.buyerName, phone: input.buyerPhone, agencyId });
-    }
     revalidatePath("/pos");
     revalidatePath("/ventes");
     revalidatePath("/caisses");
-    return { ok: true, documentId: res.documentId, reference: res.reference, total: res.total, change: res.change };
+    return { ok: true, documentId: res.documentId, reference: res.reference, total: res.total, change: res.change, advance: res.advance };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };
   }

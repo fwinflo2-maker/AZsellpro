@@ -1,6 +1,7 @@
 import { Prisma, PurchaseStatus } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
@@ -40,7 +41,7 @@ async function defaultVat(tx: Prisma.TransactionClient, companyId: string) {
  * Taux de TVA par article (fiche article → Taxe). Un article exonéré ou à taux
  * réduit ne génère donc pas 18 % de TVA récupérable (compte 445) à l'achat.
  */
-async function vatRateResolver(tx: Prisma.TransactionClient, companyId: string) {
+export async function vatRateResolver(tx: Prisma.TransactionClient, companyId: string) {
   const [fallback, items, rates] = await Promise.all([
     defaultVat(tx, companyId),
     tx.item.findMany({ where: { companyId, taxRateId: { not: null } }, select: { id: true, taxRateId: true } }),
@@ -176,6 +177,7 @@ export async function receivePurchaseOrder(
   receivedLines?: { lineId: string; quantity: number }[],
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "purchase_orders", orderId);
     const order = await tx.purchaseOrder.findFirst({
       where: { id: orderId, companyId: ctx.companyId },
       include: { lines: true, supplier: true },
@@ -308,6 +310,7 @@ export async function createSupplierInvoice(
   input: { supplierId: string; orderId?: string; invoiceDate?: Date; dueDate?: Date },
 ) {
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "purchase_orders", input.orderId);
     const [supplier, rateOf] = await Promise.all([
       tx.supplier.findFirst({ where: { id: input.supplierId, companyId: ctx.companyId, isActive: true } }),
       vatRateResolver(tx, ctx.companyId),
@@ -332,7 +335,8 @@ export async function createSupplierInvoice(
       }
       // Facture sur les quantités reçues (ou commandées si pas de suivi)
       for (const l of order.lines) {
-        const qty = Math.min(Number(l.received) > 0 ? Number(l.received) : Number(l.quantity), Number(l.quantity));
+        const received = order.status === PurchaseStatus.PARTIALLY_RECEIVED || order.status === PurchaseStatus.RECEIVED;
+        const qty = Math.min(received ? Number(l.received) : Number(l.quantity), Number(l.quantity));
         const lineHt = qty * Number(l.unitPrice);
         ht += lineHt;
         tax += (lineHt * rateOf(l.itemId)) / 100;
@@ -343,7 +347,7 @@ export async function createSupplierInvoice(
     }
 
     tax = Math.round(tax * 100) / 100;
-    const total = ht + tax;
+    const total = Math.round((ht + tax) * 100) / 100;
     const reference = await nextReference(tx, ctx.companyId, "FF", null);
 
     const invoice = await tx.supplierInvoice.create({
@@ -359,6 +363,8 @@ export async function createSupplierInvoice(
     });
     if (order) {
       await tx.purchaseOrder.update({ where: { id: order.id }, data: { status: PurchaseStatus.INVOICED } });
+      // Commande d'origine : permet de détailler les articles sur l'aperçu et le PDF.
+      await tx.companySetting.create({ data: { companyId: ctx.companyId, key: `purchase.invoice.order.${invoice.id}`, value: order.id } });
     }
 
     // Écriture AC : 601 Achats (débit HT) / 445 TVA récupérable (débit) / 401 Fournisseurs (crédit TTC)
@@ -413,15 +419,19 @@ export async function paySupplierInvoice(
     method: "cash" | "bank" | "mobile_money" | "check";
     amount: number;
     reference?: string;
+    /** Session de caisse débitée (caisse coffre) : la sortie d'espèces y est enregistrée. */
+    cashSessionId?: string;
   },
 ) {
   if (!(input.amount > 0)) throw new Error("Montant de paiement invalide.");
+  if (input.cashSessionId && input.method !== "cash") throw new Error("Une sortie de caisse est un règlement en espèces.");
   // Chèque émis : il est tiré sur le compte bancaire (521), et non sur 511
   // « Effets à encaisser » qui est un compte de créance (SYSCOHADA révisé).
   // Mobile Money : 552 « Monnaie électronique — téléphone portable » (SYSCOHADA révisé, classe 55).
   const accountCode = { cash: "571", bank: "521", mobile_money: "552", check: "521" }[input.method];
 
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "supplier_invoices", input.invoiceId);
     const invoice = await tx.supplierInvoice.findFirst({
       where: { id: input.invoiceId, companyId: ctx.companyId },
       include: { supplier: true },
@@ -434,6 +444,20 @@ export async function paySupplierInvoice(
     const remaining = Number(invoice.total) - Number(invoice.paidAmount);
     if (input.amount > remaining + 0.005) {
       throw new Error(`Montant supérieur au reste à payer (${remaining} FCFA).`);
+    }
+
+    if (input.cashSessionId) {
+      await lockRow(tx, "cash_sessions", input.cashSessionId);
+      const session = await tx.cashSession.findFirst({
+        where: { id: input.cashSessionId, status: "OPEN", register: { agency: { companyId: ctx.companyId } } },
+        include: { movements: { select: { direction: true, amount: true } } },
+      });
+      if (!session) throw new Error("Caisse introuvable ou clôturée.");
+      const balance = session.movements.reduce((s, m) => s + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(session.openingAmount));
+      if (input.amount > balance + 0.005) throw new Error(`Solde de la caisse insuffisant (${Math.round(balance)} FCFA).`);
+      await tx.cashMovement.create({
+        data: { sessionId: session.id, direction: "OUT", amount: input.amount, reason: `Règlement fournisseur ${invoice.supplier.name}`.slice(0, 190), reference: invoice.reference, createdById: ctx.userId ?? null },
+      });
     }
 
     const payment = await tx.supplierPayment.create({
@@ -510,6 +534,7 @@ export async function returnPurchaseOrder(
   if (!cleanLines.length) throw new Error("Sélectionnez au moins une quantité à retourner.");
 
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "purchase_orders", orderId);
     const order = await tx.purchaseOrder.findFirst({
       where: { id: orderId, companyId: ctx.companyId },
       include: { lines: true, supplier: true },
@@ -550,10 +575,11 @@ export async function returnPurchaseOrder(
         throw new Error(`Stock insuffisant pour retourner ${item.name} (${available} < ${qty}).`);
       }
 
-      await tx.stockLevel.update({
-        where: { agencyId_itemId: { agencyId: order.agencyId, itemId: item.id } },
+      const taken = await tx.stockLevel.updateMany({
+        where: { agencyId: order.agencyId, itemId: item.id, quantity: { gte: qty - 0.0005 } },
         data: { quantity: { decrement: qty } },
       });
+      if (!taken.count) throw new Error(`Stock insuffisant pour retourner ${item.name}.`);
       await tx.stockMovement.create({
         data: {
           companyId: ctx.companyId,

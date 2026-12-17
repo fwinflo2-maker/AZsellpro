@@ -2,6 +2,7 @@
 
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { HandCoins } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
@@ -56,6 +57,9 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
   return (
     <Window domain="ventes" eyebrow="Ventes" title="Règlement client" subtitle="Encaissement d'une facture client — imputation et écriture comptable automatiques." icon={HandCoins}>
       <Flash notice={notice} error={error} />
+      <p style={{ margin: "0 0 12px", fontSize: 13 }}>
+        Argent reçu sans marchandise ? <Link href="/caisses/encaissement?type=avance" style={{ color: "var(--accent-strong)" }}>Enregistrer une avance client</Link>
+      </p>
       <div className={props.canPay ? "win-split" : undefined}>
         {props.canPay && (
           <form className="card win-form" onSubmit={submit}>

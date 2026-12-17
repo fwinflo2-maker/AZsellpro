@@ -6,7 +6,7 @@ import { amount, dateFr } from "@/lib/format";
 import { generateExecutiveReportPdf } from "@/lib/pdf/report-pdf";
 import { listCashTransfers } from "@/lib/cash-transfers";
 
-// Bordereau de versement de fin de journée (caisse → banque / siège / autre agence).
+// Bordereau de versement de fin de journée (caisse → banque / caisse coffre / autre agence).
 
 const STATUS = { pending: "À vérifier par la comptabilité", verified: "Réception confirmée", cancelled: "Annulé" } as const;
 
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const company = await prisma.company.findUnique({ where: { id: ctx.companyId } });
   if (!company) return NextResponse.json({ error: "Introuvable." }, { status: 404 });
 
-  const dest = t.destination === "bank" ? `Banque — ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence — ${t.targetAgencyName ?? ""}` : "Siège (caisse centrale)";
+  const dest = t.destination === "bank" ? `Banque — ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence — ${t.targetAgencyName ?? ""}` : "Caisse coffre";
   const buffer = await generateExecutiveReportPdf({
     company: {
       name: company.name, legalForm: company.legalForm, taxId: company.taxId, rccm: company.rccm,

@@ -1,6 +1,7 @@
 // Chargement serveur commun aux fenêtres Ventes.
 
 import { redirect } from "next/navigation";
+import { getCentimesRate } from "@/lib/centimes";
 import { connection } from "next/server";
 import { DocType, type Prisma } from "@prisma/client";
 import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/session";
@@ -95,6 +96,7 @@ export async function loadDocFormData(ctx: SessionContext) {
     counterBuyers: counterBuyers.map((b) => ({ id: b.id, name: b.name, phone: b.phone })),
     items: items.map((i) => ({ id: i.id, name: i.name, sku: i.sku, salePrice: Number(i.salePrice), taxRate: itemTax.get(i.id) ?? null })),
     vatRate,
+    centimesRate: await getCentimesRate(ctx.companyId!),
     agencies,
     defaultAgencyId: ctx.agency?.id ?? agencies[0]?.id ?? "",
     canChooseAgency: ctx.profile.scope === "all",

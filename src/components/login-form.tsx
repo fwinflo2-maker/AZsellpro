@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import { ArrowRight, Eye, EyeOff, Loader2, Lock, User } from "lucide-react";
 import { BrandLoader } from "@/components/brand-loader";
+import { playSound, queueWelcome, unlockSounds } from "@/lib/login-sounds";
 
 function LoginFormInner() {
   const router = useRouter();
@@ -19,6 +20,7 @@ function LoginFormInner() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    unlockSounds();
     setLoading(true);
     setError("");
     try {
@@ -30,6 +32,7 @@ function LoginFormInner() {
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Connexion impossible.");
+        playSound("echec").catch(() => {});
         setLoading(false);
         return;
       }
@@ -39,6 +42,7 @@ function LoginFormInner() {
         return;
       }
       setRedirecting(true);
+      queueWelcome();
       // Poste desktop : enregistre l'appareil pour la synchro hors ligne (échec silencieux).
       if (!data.superadmin && !data.portal) {
         const az = (window as unknown as { azElectron?: { deviceLogin: (i: { email: string; password: string; code?: string }) => Promise<unknown> } }).azElectron;
@@ -61,6 +65,7 @@ function LoginFormInner() {
       router.refresh();
     } catch {
       setError("Serveur injoignable. Réessayez.");
+      playSound("echec").catch(() => {});
       setLoading(false);
     }
   }
@@ -87,12 +92,12 @@ function LoginFormInner() {
       ) : (
         <>
           <div className="f-dark">
-            <label htmlFor="email">Login</label>
+            <label htmlFor="email">Pseudo ou identifiant</label>
             <div className="f-control">
               <User size={15} />
               <input
                 id="email" type="text" required autoComplete="username" autoCapitalize="none" spellCheck={false} autoFocus
-                placeholder="Votre login"
+                placeholder="Votre pseudo"
                 value={email} onChange={(e) => setEmail(e.target.value)}
               />
             </div>

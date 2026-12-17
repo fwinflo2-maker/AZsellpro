@@ -14,6 +14,7 @@ import { tiersLedger } from "@/lib/tiers-ledger";
 import { productTargetResults, repScoreboard } from "@/lib/sales-targets";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { syncStockVariation } from "@/lib/stock-accounting";
+import { buildPurchaseReport } from "@/lib/purchase-reports";
 
 export type CellKind = "text" | "num" | "money" | "pct" | "date";
 export interface ReportColumn { key: string; label: string; kind?: CellKind; wrap?: boolean; margin?: boolean }
@@ -27,16 +28,18 @@ export interface ReportResult {
   fit?: boolean;
 }
 
-export type ReportFilter = "agence" | "vendeuse" | "article" | "categorie" | "client" | "periode" | "liste";
+export type ReportFilter = "agence" | "vendeuse" | "article" | "categorie" | "client" | "periode" | "liste" | "fournisseur";
 
 export interface ReportDef {
   id: string;
   label: string;
-  group: "Ventes" | "Vendeuses" | "Stocks" | "Trésorerie" | "Clients" | "Exploitation";
+  group: "Ventes" | "Achats" | "Vendeuses" | "Stocks" | "Trésorerie" | "Clients" | "Exploitation";
   description: string;
   filters: ReportFilter[];
   /** État réservé aux profils qui voient marges / prix d'achat. */
   marginsOnly?: boolean;
+  /** État réservé aux profils qui consultent les achats. */
+  purchasesOnly?: boolean;
 }
 
 export const REPORTS: ReportDef[] = [
@@ -49,6 +52,13 @@ export const REPORTS: ReportDef[] = [
   { id: "ventes-categorie", group: "Ventes", label: "Ventes par catégorie", description: "CA HT et marge par catégorie d'articles.", filters: ["periode", "agence", "vendeuse"] },
   { id: "ventes-agence", group: "Ventes", label: "Ventes par agence (boutique)", description: "Factures, CA HT, coût et marge par agence.", filters: ["periode", "agence", "vendeuse", "article", "categorie"] },
   { id: "journal-ventes", group: "Ventes", label: "Journal des ventes", description: "Factures et avoirs validés : HT, TVA, TTC, réglé, reste.", filters: ["periode", "agence", "vendeuse", "client"] },
+  { id: "achats-statistiques", group: "Achats", label: "Statistiques d'achats par mois", description: "Commandes, factures, montants facturés, règlements et reste dû, mois par mois.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
+  { id: "achats-fournisseur", group: "Achats", label: "Achats par fournisseur", description: "Commandé, facturé, part de chaque fournisseur, réglé et reste dû.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
+  { id: "achats-article", group: "Achats", label: "Achats par article", description: "Quantités reçues et retournées, coût moyen et montant HT par article.", filters: ["periode", "agence", "fournisseur", "categorie", "article"], purchasesOnly: true },
+  { id: "achats-categorie", group: "Achats", label: "Achats par catégorie", description: "Quantités et montant HT reçus par catégorie, avec leur part.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
+  { id: "journal-achats", group: "Achats", label: "Journal des achats", description: "Factures fournisseurs : TTC, réglé, reste dû, échéance.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
+  { id: "commandes-fournisseurs", group: "Achats", label: "Commandes fournisseurs", description: "Bons de commande : statut, quantités commandées et reçues, montant HT.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
+  { id: "reglements-fournisseurs", group: "Achats", label: "Règlements fournisseurs", description: "Paiements effectués : facture, mode, montant.", filters: ["periode", "agence", "fournisseur"], purchasesOnly: true },
   { id: "etat-articles", group: "Stocks", label: "État des articles", description: "Stock, prix d'achat / vente, valeurs et ventes de la période.", filters: ["periode", "agence", "categorie", "article"] },
   { id: "mouvements-stock", group: "Stocks", label: "Mouvements des stocks", description: "Entrées / sorties (ventes, achats, transferts, ajustements, inventaires).", filters: ["periode", "agence", "article", "categorie"] },
   { id: "transferts", group: "Stocks", label: "État des transferts", description: "Transferts entre agences : origine, destination, statut, quantités, valeur.", filters: ["periode", "agence"] },
@@ -56,9 +66,20 @@ export const REPORTS: ReportDef[] = [
   { id: "sessions-caisse", group: "Trésorerie", label: "Caisse (sessions)", description: "Fond initial, entrées, sorties, théorique, compté, écart par session.", filters: ["periode", "agence"] },
   { id: "stats-clients", group: "Clients", label: "Statistiques clients", description: "Clients enregistrés et acheteurs au comptoir (avec leur vendeuse) : factures, CA HT, panier moyen, solde.", filters: ["periode", "agence"] },
   { id: "liste-clients", group: "Clients", label: "Liste des clients (relances)", description: "Clients confirmés et clients comptoir : contacts, solde dû, dernier achat.", filters: ["agence", "liste"] },
+  { id: "ventes-mois", group: "Ventes", label: "Chiffre d'affaires par mois", description: "Factures et avoirs par mois : nombre de pièces, HT, TVA, TTC.", filters: ["periode", "agence", "client"] },
   { id: "compte-exploitation", group: "Exploitation", label: "Compte d'exploitation", description: "Format SYSCOHADA : marge commerciale, valeur ajoutée, EBE et résultats, par agence, avec N-1.", filters: ["periode", "agence"], marginsOnly: true },
   { id: "exploitation-differentiel", group: "Exploitation", label: "Tableau d'exploitation différentiel", description: "CA, coût variable, marge sur coût variable, charges fixes, résultat, seuil de rentabilité.", filters: ["periode", "agence"], marginsOnly: true },
+  { id: "seuil-rentabilite", group: "Exploitation", label: "Seuil de rentabilité et point mort", description: "CA au seuil de rentabilité, jour de point mort et marge de sécurité, par agence.", filters: ["periode", "agence"], marginsOnly: true },
+  { id: "bilan", group: "Exploitation", label: "Bilan (situation au choix de la date)", description: "Actif et passif lus dans les écritures comptables (classes 1 à 5), cumulés à la date de fin.", filters: ["periode", "agence"], marginsOnly: true },
+  { id: "tva-a-reverser", group: "Exploitation", label: "TVA à reverser", description: "TVA collectée sur ventes, TVA déductible sur achats et solde net à reverser.", filters: ["periode", "agence"], marginsOnly: true },
+  { id: "reglements-clients", group: "Trésorerie", label: "Règlements clients", description: "Encaissements clients : date, client, pièce, mode de règlement, montant.", filters: ["periode", "agence", "client"] },
 ];
+
+REPORTS.push({
+  id: "comparatif-performances", group: "Exploitation", label: "Comparatif des performances",
+  description: "Par agence : CA HT, achats, coût des ventes, marge brute, taux de marge, dépenses, résultat et évolution par rapport à la période précédente.",
+  filters: ["periode", "agence"], marginsOnly: true,
+});
 
 export interface ReportParams {
   companyId: string;
@@ -70,6 +91,7 @@ export interface ReportParams {
   itemId?: string | null;
   categoryId?: string | null;
   customerId?: string | null;
+  supplierId?: string | null;
   /** Liste des clients : confirmés (compte client), comptoir, ou les deux. */
   clientKind?: "confirmes" | "comptoir" | null;
   margins: boolean;
@@ -135,7 +157,75 @@ export async function runReport(id: string, p: ReportParams): Promise<ReportResu
   return finalize(r, p.margins);
 }
 
+/** CA, achats, marge et dépenses de chaque agence, comparés à la période précédente de même durée. */
+async function performanceComparison(p: ReportParams): Promise<ReportResult> {
+  const range = rangeOf(p);
+  const before: DateRange = { gte: new Date(2 * range.gte.getTime() - range.lt.getTime()), lt: range.gte };
+  const n = await names(p.companyId);
+  const [lines, previous, invoices, expenses] = await Promise.all([
+    loadSaleLines(p.companyId, p.agencyIds, range),
+    loadSaleLines(p.companyId, p.agencyIds, before),
+    prisma.supplierInvoice.groupBy({
+      by: ["agencyId"],
+      where: { companyId: p.companyId, agencyId: { in: p.agencyIds }, invoiceDate: range },
+      _sum: { total: true },
+    }),
+    prisma.journalEntryLine.findMany({
+      // Dépenses : charges de classe 6 hors 60 achats de marchandises et 603 variation de stocks.
+      where: {
+        entry: { companyId: p.companyId, entryDate: range }, agencyId: { in: p.agencyIds },
+        account: { class: 6, NOT: [{ code: { startsWith: "601" } }, { code: { startsWith: "603" } }] },
+      },
+      select: { debit: true, credit: true, agencyId: true },
+    }),
+  ]);
+  const spent = new Map<string, number>();
+  for (const l of expenses) spent.set(l.agencyId!, (spent.get(l.agencyId!) ?? 0) + num(l.debit) - num(l.credit));
+  const bought = new Map(invoices.map((g) => [g.agencyId, num(g._sum.total)]));
+
+  const rows: ReportRow[] = n.agencies
+    .filter((a) => p.agencyIds.includes(a.id))
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((a) => {
+      const mine = lines.filter((l) => l.agencyId === a.id);
+      const ca = round(mine.reduce((s, l) => s + l.amount, 0));
+      const cost = round(mine.reduce((s, l) => s + l.cost, 0));
+      const margin = round(mine.reduce((s, l) => s + l.margin, 0));
+      const charges = round(spent.get(a.id) ?? 0);
+      const prev = round(previous.filter((l) => l.agencyId === a.id).reduce((s, l) => s + l.amount, 0));
+      return {
+        label: `${a.code} — ${a.name}`, ca, purchases: round(bought.get(a.id) ?? 0), cost, margin, rate: pctOf(margin, ca),
+        expenses: charges, result: round(margin - charges), previous: prev, change: prev ? pctOf(ca - prev, prev) : null,
+      };
+    })
+    .sort((a, b) => num(b.ca) - num(a.ca));
+
+  const totals = sumRows(rows, ["ca", "purchases", "cost", "margin", "expenses", "result", "previous"], "TOTAL", "label");
+  totals.rate = pctOf(num(totals.margin), num(totals.ca));
+  totals.change = num(totals.previous) ? pctOf(num(totals.ca) - num(totals.previous), num(totals.previous)) : null;
+  return {
+    fit: true,
+    columns: [
+      { key: "label", label: "Libellé", wrap: true },
+      { key: "ca", label: "CA HT", kind: "money" },
+      { key: "purchases", label: "Achats TTC", kind: "money", margin: true },
+      { key: "cost", label: "Coût des ventes", kind: "money", margin: true },
+      { key: "margin", label: "Marge brute", kind: "money", margin: true },
+      { key: "rate", label: "Taux de marge", kind: "pct", margin: true },
+      { key: "expenses", label: "Dépenses", kind: "money", margin: true },
+      { key: "result", label: "Résultat", kind: "money", margin: true },
+      { key: "previous", label: "CA période préc.", kind: "money" },
+      { key: "change", label: "Évolution CA", kind: "pct" },
+    ],
+    rows,
+    totals,
+    note: "Ventes nettes des avoirs. Achats = factures fournisseurs de la période. Marge brute = CA HT − coût d'achat des articles vendus. Dépenses = charges de classe 6 hors achats de marchandises et variation de stocks. Résultat = marge brute − dépenses. Période précédente = même nombre de jours juste avant.",
+  };
+}
+
 async function build(id: string, p: ReportParams): Promise<ReportResult> {
+  if (id === "comparatif-performances") return performanceComparison(p);
+  if (REPORTS.find((r) => r.id === id)?.group === "Achats") return buildPurchaseReport(id, p);
   switch (id) {
     case "ventes-vendeuse": {
       const n = await names(p.companyId);
@@ -167,7 +257,9 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       const n = await names(p.companyId);
       const lines = (await filteredSaleLines(p)).filter((l) => (p.repId ? true : Boolean(l.repId)));
       const rows: ReportRow[] = lines.map((l) => ({
-        date: l.date, piece: l.reference, rep: l.repId ? n.rep.get(l.repId) ?? "—" : "—", client: l.buyerName ?? l.customerName, sku: l.sku, label: l.label,
+        date: l.date, piece: l.reference, rep: l.repId ? n.rep.get(l.repId) ?? "—" : "—",
+        client: l.buyerName ? `${l.buyerName} (comptoir)` : l.customerCode === COUNTER_CUSTOMER_CODE ? "Client comptoir" : `${l.customerCode} — ${l.customerName}`,
+        sku: l.sku, label: l.label,
         qty: l.quantity, pu: round(l.unitPrice), amount: round(l.amount), pa: l.purchasePrice, margin: round(l.margin),
       }));
       return {
@@ -284,7 +376,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
             companyId: p.companyId, agencyId: { in: p.agencyIds }, type: { in: [DocType.INVOICE, DocType.CREDIT_NOTE] },
             status: { in: [...POSTED_SALES_STATUSES] }, issueDate: rangeOf(p), ...(p.customerId ? { customerId: p.customerId } : {}),
           },
-          select: { id: true, reference: true, type: true, issueDate: true, agencyId: true, subtotal: true, taxTotal: true, total: true, paidAmount: true, paymentMethod: true, parentId: true, customerId: true, customer: { select: { name: true } } },
+          select: { id: true, reference: true, type: true, issueDate: true, agencyId: true, subtotal: true, taxTotal: true, total: true, paidAmount: true, paymentMethod: true, parentId: true, customerId: true, customer: { select: { code: true, name: true } } },
           orderBy: [{ issueDate: "asc" }, { reference: "asc" }],
           take: 5000,
         }),
@@ -300,9 +392,9 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         const s = d.type === DocType.CREDIT_NOTE ? -1 : 1;
         rows.push({
           date: d.issueDate.toISOString().slice(0, 10), piece: d.reference, type: s < 0 ? "Avoir" : "Facture",
-          customer: (() => { const b = buyers.get(d.id) ?? (d.parentId ? buyers.get(d.parentId) : undefined); return b ? `${b.name} (comptoir)` : d.customer.name; })(),
+          customer: (() => { const b = buyers.get(d.id) ?? (d.parentId ? buyers.get(d.parentId) : undefined); return b ? `${b.name} (comptoir)` : `${d.customer.code} — ${d.customer.name}`; })(),
           rep: repId ? n.rep.get(repId) ?? "—" : "—", agency: n.agency.get(d.agencyId) ?? "—",
-          ht: s * num(d.subtotal), tva: s * num(d.taxTotal), ttc: s * num(d.total), paid: s * num(d.paidAmount), rest: s * (num(d.total) - num(d.paidAmount)),
+          ht: s * num(d.subtotal), tva: s * (num(d.total) - num(d.subtotal)), ttc: s * num(d.total), paid: s * num(d.paidAmount), rest: s * (num(d.total) - num(d.paidAmount)),
           method: d.paymentMethod ? METHOD[d.paymentMethod] ?? d.paymentMethod : "—",
         });
       }
@@ -531,7 +623,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
           const s = stats.get(c.id);
           if (!s || (!s.ca && !s.docs.size)) continue;
           rows.push({
-            name: c.name, rep: "—", docs: s.docs.size, ca: round(s.ca), avg: s.docs.size ? round(s.ca / s.docs.size) : 0,
+            code: c.code, name: c.name, rep: "—", docs: s.docs.size, ca: round(s.ca), avg: s.docs.size ? round(s.ca / s.docs.size) : 0,
             margin: round(s.margin), last: lastPurchase.get(c.id) ?? "", solde,
           });
         }
@@ -560,12 +652,12 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
           byBuyer.set(k, e);
         }
         for (const e of byBuyer.values()) {
-          rows.push({ name: e.name, rep: e.rep ? n.rep.get(e.rep) ?? "—" : "(sans vendeuse)", docs: e.docs.size, ca: round(e.ca), avg: e.docs.size ? round(e.ca / e.docs.size) : 0, margin: round(e.margin), last: e.last, solde: 0 });
+          rows.push({ code: "COMPTOIR", name: e.name, rep: e.rep ? n.rep.get(e.rep) ?? "—" : "(sans vendeuse)", docs: e.docs.size, ca: round(e.ca), avg: e.docs.size ? round(e.ca / e.docs.size) : 0, margin: round(e.margin), last: e.last, solde: 0 });
         }
         rows.sort((a, b) => num(b.ca) - num(a.ca));
         return {
           columns: [
-            { key: "name", label: "Client", wrap: true }, { key: "rep", label: "Vendeuse" }, { key: "docs", label: "Factures", kind: "num" }, { key: "ca", label: "CA HT", kind: "money" },
+            { key: "code", label: "N° client" }, { key: "name", label: "Client", wrap: true }, { key: "rep", label: "Vendeuse" }, { key: "docs", label: "Factures", kind: "num" }, { key: "ca", label: "CA HT", kind: "money" },
             { key: "avg", label: "Panier moyen", kind: "money" }, { key: "margin", label: "Marge", kind: "money", margin: true }, { key: "last", label: "Dernier achat", kind: "date" }, { key: "solde", label: "Solde dû", kind: "money" },
           ],
           rows,
@@ -574,12 +666,332 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       }
       return {
         columns: [
-          { key: "code", label: "Code" }, { key: "type", label: "Type" }, { key: "name", label: "Client", wrap: true }, { key: "address", label: "Adresse", wrap: true },
+          { key: "code", label: "N° client" }, { key: "type", label: "Type" }, { key: "name", label: "Client", wrap: true }, { key: "address", label: "Adresse", wrap: true },
           { key: "phone", label: "Téléphone" }, { key: "email", label: "Email" }, { key: "last", label: "Dernier achat", kind: "date" }, { key: "solde", label: "Solde dû", kind: "money" }, { key: "status", label: "Statut" },
         ],
         rows,
         totals: sumRows(rows, ["solde"], `${rows.length} client(s)`, "code"),
         note: p.clientKind === "confirmes" ? "Clients confirmés (avec compte client)." : p.clientKind === "comptoir" ? "Clients comptoir (nom saisi à la vente, sans compte client ni solde)." : "Clients confirmés (compte client) puis clients comptoir (nom saisi à la vente, sans compte client ni solde).",
+      };
+    }
+
+    case "ventes-mois": {
+      const docs = await prisma.salesDocument.findMany({
+        where: {
+          companyId: p.companyId, agencyId: { in: p.agencyIds },
+          type: { in: [DocType.INVOICE, DocType.CREDIT_NOTE] },
+          status: { in: [...POSTED_SALES_STATUSES] }, issueDate: rangeOf(p),
+          ...(p.customerId ? { customerId: p.customerId } : {}),
+        },
+        select: { issueDate: true, type: true, subtotal: true, taxTotal: true, total: true },
+      });
+      const byMonth = new Map<string, { factures: number; avoirs: number; ht: number; tva: number; ttc: number }>();
+      for (const d of docs) {
+        const m = d.issueDate.toISOString().slice(0, 7);
+        const s = d.type === DocType.CREDIT_NOTE ? -1 : 1;
+        const e = byMonth.get(m) ?? { factures: 0, avoirs: 0, ht: 0, tva: 0, ttc: 0 };
+        if (s > 0) e.factures++; else e.avoirs++;
+        e.ht += s * num(d.subtotal); e.tva += s * num(d.taxTotal); e.ttc += s * num(d.total);
+        byMonth.set(m, e);
+      }
+      const rows: ReportRow[] = [...byMonth.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([m, e]) => ({
+        mois: new Date(`${m}-15T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" }),
+        factures: e.factures, avoirs: e.avoirs, ht: round(e.ht), tva: round(e.tva), ttc: round(e.ttc),
+      }));
+      return {
+        columns: [
+          { key: "mois", label: "Mois" }, { key: "factures", label: "Factures", kind: "num" }, { key: "avoirs", label: "Avoirs", kind: "num" },
+          { key: "ht", label: "HT", kind: "money" }, { key: "tva", label: "TVA", kind: "money" }, { key: "ttc", label: "TTC", kind: "money" },
+        ],
+        rows,
+        totals: sumRows(rows, ["factures", "avoirs", "ht", "tva", "ttc"], "Total", "mois"),
+      };
+    }
+
+    case "reglements-clients": {
+      const n = await names(p.companyId);
+      const payments = await prisma.customerPayment.findMany({
+        where: {
+          companyId: p.companyId, paidAt: rangeOf(p), agencyId: { in: p.agencyIds },
+          ...(p.customerId ? { customerId: p.customerId } : {}),
+        },
+        select: {
+          paidAt: true, method: true, amount: true, reference: true, agencyId: true, documentId: true,
+          customer: { select: { code: true, name: true } },
+        },
+        orderBy: { paidAt: "asc" },
+        take: 5000,
+      });
+      const docIds = [...new Set(payments.map((pl) => pl.documentId).filter((x): x is string => Boolean(x)))];
+      const refs = new Map((await prisma.salesDocument.findMany({ where: { id: { in: docIds } }, select: { id: true, reference: true } })).map((d) => [d.id, d.reference]));
+      const METHOD: Record<string, string> = { cash: "Espèces", bank: "Banque", mobile_money: "Mobile money", check: "Chèque", avoir: "Avoir" };
+      const rows: ReportRow[] = payments.map((pl) => ({
+        date: pl.paidAt.toISOString().slice(0, 10),
+        client: pl.customer.code === COUNTER_CUSTOMER_CODE ? "Client comptoir" : `${pl.customer.code} — ${pl.customer.name}`,
+        piece: pl.documentId ? refs.get(pl.documentId) ?? "—" : "—",
+        method: METHOD[pl.method] ?? pl.method,
+        agency: n.agency.get(pl.agencyId) ?? "—",
+        amount: round(num(pl.amount)),
+        ref: pl.reference ?? "",
+      }));
+      return {
+        columns: [
+          { key: "date", label: "Date", kind: "date" }, { key: "client", label: "Client", wrap: true }, { key: "piece", label: "Pièce" },
+          { key: "method", label: "Mode" }, { key: "agency", label: "Agence" }, { key: "amount", label: "Montant", kind: "money" }, { key: "ref", label: "Référence", wrap: true },
+        ],
+        rows,
+        totals: sumRows(rows, ["amount"], "Total", "date"),
+        note: payments.length >= 5000 ? "Limité aux 5 000 premiers règlements : réduisez la période." : undefined,
+      };
+    }
+
+    case "seuil-rentabilite": {
+      const n = await names(p.companyId);
+      const agencyCols = n.agencies.filter((a) => p.agencyIds.includes(a.id)).sort((a, b) => a.code.localeCompare(b.code));
+      const [sales, lines] = await Promise.all([
+        loadSaleLines(p.companyId, p.agencyIds, rangeOf(p)),
+        prisma.journalEntryLine.findMany({
+          where: { entry: { companyId: p.companyId, entryDate: rangeOf(p) }, account: { class: 6 }, agencyId: { in: p.agencyIds } },
+          select: { debit: true, credit: true, agencyId: true, account: { select: { code: true } } },
+        }),
+      ]);
+      const keys = [...agencyCols.map((a) => a.id), ...(agencyCols.length > 1 ? ["total"] : [])];
+      const ca: ReportRow = { label: "Chiffre d'affaires HT" };
+      const cv: ReportRow = { label: "Coût variable (coût d'achat des ventes)" };
+      const cf: ReportRow = { label: "Charges fixes (classe 6 hors 60)" };
+      for (const k of keys) { ca[k] = 0; cv[k] = 0; cf[k] = 0; }
+      for (const l of sales) {
+        ca[l.agencyId] = num(ca[l.agencyId]) + l.amount;
+        cv[l.agencyId] = num(cv[l.agencyId]) + l.cost;
+      }
+      for (const l of lines) if (l.agencyId && !l.account.code.startsWith("60")) cf[l.agencyId] = num(cf[l.agencyId]) + num(l.debit) - num(l.credit);
+      if (agencyCols.length > 1) for (const k of ["ca", "cv", "cf"] as const) {
+        const src = k === "ca" ? ca : k === "cv" ? cv : cf;
+        src.total = round(agencyCols.reduce((s, a) => s + num(src[a.id]), 0));
+      }
+      const mcv: ReportRow = { label: "Marge sur coût variable" };
+      const rate: ReportRow = { label: "Taux de marge sur coût variable (%)" };
+      const res: ReportRow = { label: "Résultat d'exploitation" };
+      const sr: ReportRow = { label: "SEUIL DE RENTABILITÉ (CA)" };
+      const pm: ReportRow = { label: "POINT MORT (jours de la période)" };
+      const marginSafe: ReportRow = { label: "Marge de sécurité (CA)" };
+      const days = Math.max(1, Math.round((rangeOf(p).lt.getTime() - rangeOf(p).gte.getTime()) / 86400000));
+      for (const k of keys) {
+        const c = round(num(ca[k])), v = round(num(cv[k])), f = round(num(cf[k]));
+        ca[k] = c; cv[k] = v; cf[k] = f;
+        const m = c - v;
+        mcv[k] = round(m);
+        const t = c ? m / c : 0;
+        rate[k] = round(t * 100);
+        res[k] = round(m - f);
+        sr[k] = t > 0 ? round(f / t) : null;
+        pm[k] = t > 0 && c > 0 ? Math.round((num(sr[k]) / c) * days) : null;
+        marginSafe[k] = sr[k] == null ? null : round(c - num(sr[k]));
+      }
+      return {
+        columns: [{ key: "label", label: "Rubrique", wrap: true }, ...agencyCols.map((a) => ({ key: a.id, label: a.code, kind: "money" as const })), ...(agencyCols.length > 1 ? [{ key: "total", label: "Total", kind: "money" as const }] : [])],
+        rows: [ca, cv, mcv, rate, cf, res, sr, pm, marginSafe],
+        note: "Seuil de rentabilité = charges fixes ÷ taux de marge sur coût variable. Point mort = jour où le cumul du CA atteint le seuil (même rythme que la période). Marge de sécurité = CA − seuil.",
+      };
+    }
+
+    case "tva-a-reverser": {
+      const n = await names(p.companyId);
+      const wholeCompany = n.agencies.every((a) => p.agencyIds.includes(a.id));
+      const lines = await prisma.journalEntryLine.findMany({
+        where: {
+          entry: { companyId: p.companyId, entryDate: rangeOf(p) },
+          account: { code: { startsWith: "443" } },
+          ...(wholeCompany ? { OR: [{ agencyId: { in: p.agencyIds } }, { agencyId: null }] } : { agencyId: { in: p.agencyIds } }),
+        },
+        select: { debit: true, credit: true, agencyId: true, account: { select: { code: true, label: true } } },
+      });
+      // TVA facturée : 443x / 444x (crédit − débit) ; TVA récupérable : 445x (débit − crédit).
+      const dedLines = await prisma.journalEntryLine.findMany({
+        where: {
+          entry: { companyId: p.companyId, entryDate: rangeOf(p) },
+          account: { OR: [{ code: { startsWith: "444" } }, { code: { startsWith: "445" } }] },
+          ...(wholeCompany ? { OR: [{ agencyId: { in: p.agencyIds } }, { agencyId: null }] } : { agencyId: { in: p.agencyIds } }),
+        },
+        select: { debit: true, credit: true, agencyId: true, account: { select: { code: true, label: true } } },
+      });
+      const byAccount = new Map<string, { label: string; kind: "collectee" | "deductible"; amount: number }>();
+      const add = (l: (typeof lines)[number], kind: "collectee" | "deductible") => {
+        const sign = kind === "collectee" ? num(l.credit) - num(l.debit) : num(l.debit) - num(l.credit);
+        const e = byAccount.get(l.account.code) ?? { label: l.account.label, kind, amount: 0 };
+        e.amount += sign;
+        byAccount.set(l.account.code, e);
+      };
+      for (const l of lines) add(l, "collectee");
+      for (const l of dedLines) {
+        const code = l.account.code;
+        if (code.startsWith("445")) add(l, "deductible");
+        else {
+          // 444x : TVA due ou crédit — retenue avec la TVA collectée.
+          const sign = num(l.credit) - num(l.debit);
+          const e = byAccount.get(code) ?? { label: l.account.label, kind: "collectee" as const, amount: 0 };
+          e.amount += sign;
+          byAccount.set(code, e);
+        }
+      }
+      const accRows = [...byAccount.entries()].sort(([a], [b]) => a.localeCompare(b));
+      const collectRows = accRows.filter(([, v]) => v.kind === "collectee");
+      const dedRows = accRows.filter(([, v]) => v.kind === "deductible");
+      const rows: ReportRow[] = [];
+      const section = (label: string) => rows.push({ compte: "", libelle: label, montant: null, _strong: 1 });
+      const totalOf = (list: typeof accRows) => round(list.reduce((s, [, v]) => s + v.amount, 0));
+      section("TVA COLLECTÉE (ventes)");
+      for (const [code, v] of collectRows) rows.push({ compte: code, libelle: v.label, montant: round(v.amount) });
+      rows.push({ compte: "", libelle: "Total TVA collectée", montant: totalOf(collectRows), _strong: 1 });
+      section("TVA DÉDUCTIBLE (achats et charges)");
+      for (const [code, v] of dedRows) rows.push({ compte: code, libelle: v.label, montant: round(v.amount) });
+      rows.push({ compte: "", libelle: "Total TVA déductible", montant: totalOf(dedRows), _strong: 1 });
+      const net = round(totalOf(collectRows) - totalOf(dedRows));
+      rows.push({ compte: "", libelle: net >= 0 ? "TVA À REVERSE" : "CRÉDIT DE TVA À REPORTER", montant: Math.abs(net), _strong: 1 });
+      return {
+        columns: [{ key: "compte", label: "Compte" }, { key: "libelle", label: "Libellé", wrap: true }, { key: "montant", label: "Montant", kind: "money" }],
+        rows,
+        note: "Lu dans les écritures : TVA facturée (comptes 443/444) en crédit, TVA récupérable (445) en débit. Le cumul par agence est consolidé.",
+      };
+    }
+
+    case "bilan": {
+      const n = await names(p.companyId);
+      const agencyCols = n.agencies.filter((a) => p.agencyIds.includes(a.id)).sort((a, b) => a.code.localeCompare(b.code));
+      // Situation cumulée à la date de fin (le bilan ne dépend pas du début de période).
+      const end = new Date(`${p.au}T00:00:00Z`);
+      end.setUTCDate(end.getUTCDate() + 1);
+      const wholeCompany = n.agencies.every((a) => p.agencyIds.includes(a.id));
+      const agencyFilter = wholeCompany
+        ? { OR: [{ agencyId: { in: p.agencyIds } }, { agencyId: null }] }
+        : { agencyId: { in: p.agencyIds } };
+      const [bilanLines, resultatLines] = await Promise.all([
+        prisma.journalEntryLine.findMany({
+          where: { entry: { companyId: p.companyId, entryDate: { lt: end } }, account: { class: { in: [1, 2, 3, 4, 5] } }, ...agencyFilter },
+          select: { debit: true, credit: true, agencyId: true, account: { select: { code: true, label: true, class: true } } },
+        }),
+        prisma.journalEntryLine.findMany({
+          where: { entry: { companyId: p.companyId, entryDate: { lt: end } }, account: { class: { in: [6, 7, 8] } }, ...agencyFilter },
+          select: { debit: true, credit: true, agencyId: true },
+        }),
+      ]);
+      // Solde par compte et par agence (débit − crédit).
+      const accounts = new Map<string, { code: string; label: string; cls: number; by: Map<string, number> }>();
+      const bump = (agencyId: string | null, code: string, label: string, cls: number, bal: number) => {
+        const key = agencyId ?? "siege";
+        let e = accounts.get(code);
+        if (!e) { e = { code, label, cls, by: new Map() }; accounts.set(code, e); }
+        e.by.set(key, (e.by.get(key) ?? 0) + bal);
+      };
+      for (const l of bilanLines) {
+        bump(l.agencyId, l.account.code, l.account.label, l.account.class, num(l.debit) - num(l.credit));
+      }
+      // Résultat net (classes 6 à 8) : crédit − débit.
+      const resultBy = new Map<string, number>();
+      for (const l of resultatLines) {
+        const key = l.agencyId ?? "siege";
+        resultBy.set(key, (resultBy.get(key) ?? 0) + num(l.credit) - num(l.debit));
+      }
+      const hasSiege = [...accounts.values()].some((a) => a.by.has("siege")) || [...resultBy.keys()].includes("siege");
+      const colKeys = [...agencyCols.map((a) => a.id), ...(hasSiege ? ["siege"] : []), ...(agencyCols.length > 1 || hasSiege ? ["total"] : [])];
+      const ACTIF_SECTIONS: { title: string; match: (cls: number, bal: number) => boolean }[] = [
+        { title: "ACTIF — Immobilisations", match: (c) => c === 2 },
+        { title: "ACTIF — Stocks", match: (c) => c === 3 },
+        { title: "ACTIF — Créances et tiers débiteurs", match: (c, b) => c === 4 && b > 0 },
+        { title: "ACTIF — Trésorerie-actif", match: (c, b) => c === 5 && b > 0 },
+      ];
+      const PASSIF_SECTIONS: { title: string; match: (cls: number, bal: number) => boolean }[] = [
+        { title: "PASSIF — Capitaux propres", match: (c) => c === 1 },
+        { title: "PASSIF — Dettes et tiers créditeurs", match: (c, b) => c === 4 && b <= 0 },
+        { title: "PASSIF — Trésorerie-passif", match: (c, b) => c === 5 && b <= 0 },
+      ];
+      const realKeys = colKeys.filter((k) => k !== "total");
+      const rows: ReportRow[] = [];
+      const sectionRows = (sections: typeof ACTIF_SECTIONS, side: "actif" | "passif") => {
+        const grand: Record<string, number> = {};
+        for (const k of realKeys) grand[k] = 0;
+        for (const sec of sections) {
+          const accs = [...accounts.values()]
+            .filter((a) => sec.match(a.cls, [...a.by.values()].reduce((s, v) => s + v, 0)))
+            .sort((a, b) => a.code.localeCompare(b.code));
+          if (!accs.length) continue;
+          rows.push({ compte: "", libelle: sec.title, montant: null, _strong: 1 });
+          const sub: Record<string, number> = {};
+          for (const k of realKeys) sub[k] = 0;
+          for (const a of accs) {
+            const r: ReportRow = { compte: a.code, libelle: a.label };
+            let any = false, tot = 0;
+            for (const k of realKeys) {
+              const bal = a.by.get(k) ?? 0;
+              const v = side === "actif" ? bal : -bal;
+              r[k] = round(v);
+              sub[k] = (sub[k] ?? 0) + v;
+              grand[k] = (grand[k] ?? 0) + v;
+              tot += v;
+              if (Math.abs(v) > 0.005) any = true;
+            }
+            if (colKeys.includes("total")) r.total = round(tot);
+            if (any) rows.push(r);
+          }
+          const subRow: ReportRow = { compte: "", libelle: `Total — ${sec.title.replace(/^(ACTIF|PASSIF) — /, "")}`, _strong: 1 };
+          let subTot = 0;
+          for (const k of realKeys) { subRow[k] = round(sub[k]); subTot += sub[k]; }
+          if (colKeys.includes("total")) subRow.total = round(subTot);
+          rows.push(subRow);
+        }
+        return grand;
+      };
+      const actif = sectionRows(ACTIF_SECTIONS, "actif");
+      const passif = sectionRows(PASSIF_SECTIONS, "passif");
+      // Résultat net : bénéfice au passif, perte à l'actif (par colonne).
+      const benefit: ReportRow = { compte: "13", libelle: "Résultat net (bénéfice)" };
+      const loss: ReportRow = { compte: "129", libelle: "Perte nette" };
+      let hasBenefit = false, hasLoss = false;
+      for (const k of realKeys) {
+        const v = resultBy.get(k) ?? 0;
+        const b = Math.max(0, v), l = Math.max(0, -v);
+        benefit[k] = round(b); loss[k] = round(l);
+        if (b > 0.005) hasBenefit = true;
+        if (l > 0.005) hasLoss = true;
+        passif[k] = (passif[k] ?? 0) + b;
+        actif[k] = (actif[k] ?? 0) + l;
+      }
+      if (colKeys.includes("total")) {
+        benefit.total = round(realKeys.reduce((s, k) => s + num(benefit[k]), 0));
+        loss.total = round(realKeys.reduce((s, k) => s + num(loss[k]), 0));
+      }
+      if (hasLoss) {
+        const at = rows.findIndex((r) => String(r.libelle).startsWith("PASSIF"));
+        const block = [
+          { compte: "", libelle: "ACTIF — Résultat de l'exercice (perte)", _strong: 1 } as ReportRow,
+          loss,
+        ];
+        if (at >= 0) rows.splice(at, 0, ...block); else rows.push(...block);
+      }
+      if (hasBenefit) {
+        rows.push({ compte: "", libelle: "PASSIF — Résultat de l'exercice (bénéfice)", _strong: 1 } as ReportRow, benefit);
+      }
+      const totalActif: ReportRow = { compte: "", libelle: "TOTAL ACTIF", _strong: 1 };
+      const totalPassif: ReportRow = { compte: "", libelle: "TOTAL PASSIF", _strong: 1 };
+      const ecart: ReportRow = { compte: "", libelle: "ÉCART (ACTIF − PASSIF)", _strong: 1 };
+      for (const k of realKeys) {
+        totalActif[k] = round(actif[k] ?? 0);
+        totalPassif[k] = round(passif[k] ?? 0);
+      }
+      if (colKeys.includes("total")) {
+        totalActif.total = round(realKeys.reduce((s, k) => s + num(totalActif[k]), 0));
+        totalPassif.total = round(realKeys.reduce((s, k) => s + num(totalPassif[k]), 0));
+      }
+      for (const k of colKeys) ecart[k] = round(num(totalActif[k]) - num(totalPassif[k]));
+      rows.push(totalActif, totalPassif, ecart);
+      const colLabel = (k: string) => k === "siege" ? "Siège" : n.agency.get(k) ?? k;
+      return {
+        columns: [
+          { key: "compte", label: "Compte" }, { key: "libelle", label: "Libellé", wrap: true },
+          ...colKeys.map((k) => ({ key: k, label: colLabel(k), kind: "money" as const })),
+        ],
+        rows,
+        note: `Bilan simplifié SYSCOHADA au ${p.au} : cumul des écritures des classes 1 à 5 jusqu'à cette date (les comptes de gestion 6-8 donnent le résultat net reporté au passif ou à l'actif). Ventilation par agence incluse ; totaux consolidés.`,
       };
     }
 

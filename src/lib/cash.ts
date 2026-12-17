@@ -1,10 +1,12 @@
 import { Prisma, SessionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
 import { detectExpense, detectReceipt, expenseAccount, receiptAccount, type ExpenseAccount } from "@/lib/expense-accounts";
 import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
+import { COFFRE_CODE, ensureCoffre, notCoffre } from "@/lib/coffre";
 
 export interface CashContext {
   companyId: string;
@@ -30,7 +32,7 @@ async function findOpenSession(tx: Prisma.TransactionClient, registerId: string)
 /** Règle : aucune transaction de caisse sans session ouverte sur l'agence. */
 export async function assertOpenCashSession(db: Prisma.TransactionClient | typeof prisma, agencyId: string) {
   const session = await db.cashSession.findFirst({
-    where: { status: SessionStatus.OPEN, register: { agencyId, isActive: true } },
+    where: { status: SessionStatus.OPEN, register: { agencyId, isActive: true, ...notCoffre } },
     select: { id: true },
   });
   if (!session) throw new Error("Aucune caisse ouverte : ouvrez une session de caisse avant toute transaction (Caisses → Sessions).");
@@ -47,7 +49,7 @@ export async function openCashSession(
 
   return prisma.$transaction(async (tx) => {
     const register = await tx.cashRegister.findFirst({
-      where: { id: input.registerId, agencyId: ctx.agencyId, isActive: true },
+      where: { id: input.registerId, agencyId: ctx.agencyId, isActive: true, ...notCoffre },
       include: { agency: true },
     });
     if (!register) throw new Error("Caisse introuvable pour cette agence.");
@@ -127,6 +129,8 @@ export async function addCashMovement(
     reference?: string;
     /** Compte SYSCOHADA choisi à l'écran ; à défaut, déduit du motif. */
     accountCode?: string;
+    /** Opération saisie depuis la fenêtre de la caisse coffre (droit déjà contrôlé). */
+    coffre?: boolean;
   },
 ) {
   if (!(input.amount > 0)) throw new Error("Montant invalide.");
@@ -140,14 +144,21 @@ export async function addCashMovement(
   if (!account) throw new Error(detected.elsewhere ?? "Motif non reconnu : choisissez le compte SYSCOHADA.");
 
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "cash_sessions", input.sessionId);
     const session = await tx.cashSession.findFirst({
       where: { id: input.sessionId },
       include: { register: true },
     });
     if (!session) throw new Error("Session introuvable.");
     if (session.register.agencyId !== ctx.agencyId) throw new Error("Session hors de votre agence.");
+    if (session.register.code === COFFRE_CODE && !input.coffre) throw new Error("Les opérations du coffre se saisissent dans Trésorerie → Caisse coffre.");
     if (session.status !== SessionStatus.OPEN) throw new Error("Session déjà clôturée.");
 
+    if (out) {
+      const moves = await tx.cashMovement.findMany({ where: { sessionId: session.id }, select: { direction: true, amount: true } });
+      const balance = moves.reduce((s, m) => s + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(session.openingAmount));
+      if (input.amount > balance + 0.005) throw new Error(`Solde de caisse insuffisant (${Math.round(balance * 100) / 100} FCFA).`);
+    }
     if (!out && account.code === CAPITAL_ACCOUNT) await assertCapitalContribution(tx, ctx.companyId, input.amount);
 
     const movement = await tx.cashMovement.create({
@@ -191,7 +202,7 @@ export async function recordCashReceipt(
   // ayant une session ouverte (et non à la première caisse active, qui peut
   // n'avoir aucune session).
   const registers = await tx.cashRegister.findMany({
-    where: { agencyId: ctx.agencyId, isActive: true },
+    where: { agencyId: ctx.agencyId, isActive: true, ...notCoffre },
     orderBy: { code: "asc" },
   });
   for (const register of registers) {
@@ -220,13 +231,16 @@ export async function closeCashSession(
   if (!(input.countedAmount >= 0)) throw new Error("Montant compté invalide.");
   const { createTransfer } = await import("@/lib/cash-transfers");
   const user = ctx.userId ? await prisma.user.findUnique({ where: { id: ctx.userId }, select: { name: true } }) : null;
+  const coffre = input.countedAmount > 0.005 ? await ensureCoffre(ctx.companyId, ctx.userId) : undefined;
   return prisma.$transaction(async (tx) => {
+    await lockRow(tx, "cash_sessions", input.sessionId);
     const session = await tx.cashSession.findFirst({
       where: { id: input.sessionId },
       include: { register: { include: { agency: true } }, movements: true },
     });
     if (!session) throw new Error("Session introuvable.");
     if (session.register.agencyId !== ctx.agencyId) throw new Error("Session hors de votre agence.");
+    if (session.register.code === COFFRE_CODE) throw new Error("La caisse coffre ne se clôture pas.");
     if (session.status !== SessionStatus.OPEN) throw new Error("Session déjà clôturée.");
 
     let ins = 0;
@@ -283,13 +297,14 @@ export async function closeCashSession(
       );
     }
 
-    // Fin de journée : tout l'argent compté part au siège, dans une autre agence (ou en banque), la caisse finit à zéro.
+    // Fin de journée : tout l'argent compté part à la caisse coffre, la caisse finit à zéro.
+    // La banque et les autres agences sont ensuite alimentées depuis le coffre.
     if (input.countedAmount > 0.005) {
       await createTransfer(
         tx,
         { companyId: ctx.companyId, agencyIds: [session.register.agencyId], userId: ctx.userId ?? null, userName: user?.name ?? "—" },
         session,
-        { destination: input.destination ?? "head_office", bankAccountId: input.bankAccountId, targetAgencyId: input.targetAgencyId, amount: input.countedAmount },
+        { destination: "head_office", amount: input.countedAmount, coffre },
       );
     }
     return updated;
@@ -301,14 +316,14 @@ export async function closeCashSession(
 export async function listRegisters(companyId: string, agencyIds: string[]) {
   // Rattrapage : une agence (hors dépôt) créée sans caisse reçoit sa caisse CA-01.
   const bare = await prisma.agency.findMany({
-    where: { id: { in: agencyIds }, companyId, isActive: true, type: { not: "DEPOT" }, cashRegisters: { none: {} } },
+    where: { id: { in: agencyIds }, companyId, isActive: true, type: { not: "DEPOT" }, cashRegisters: { none: notCoffre } },
     select: { id: true, code: true },
   });
   for (const a of bare) {
     await prisma.cashRegister.create({ data: { agencyId: a.id, code: "CA-01", name: `Caisse ${a.code}` } });
   }
   return prisma.cashRegister.findMany({
-    where: { agencyId: { in: agencyIds }, isActive: true },
+    where: { agencyId: { in: agencyIds }, isActive: true, ...notCoffre },
     include: { agency: true },
     orderBy: { code: "asc" },
   });
@@ -316,7 +331,7 @@ export async function listRegisters(companyId: string, agencyIds: string[]) {
 
 export async function listSessions(agencyIds: string[], take = 50) {
   return prisma.cashSession.findMany({
-    where: { register: { agencyId: { in: agencyIds } } },
+    where: { register: { agencyId: { in: agencyIds }, ...notCoffre } },
     include: {
       register: { include: { agency: true } },
       movements: { orderBy: { createdAt: "asc" } },

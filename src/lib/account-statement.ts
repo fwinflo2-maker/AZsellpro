@@ -1,4 +1,5 @@
-// Relevé de compte unique : client, fournisseur, banque ou caisse, présenté
+// Relevé de compte unique : client, fournisseur, banque, caisse, caisse coffre,
+// transferts de fonds, ventes ou achats, présenté
 // comme un « Account Ledger » (ouverture, une ligne par pièce, débit, crédit,
 // solde progressif, totaux). Fenêtre /releves et export /api/releves.
 //
@@ -10,16 +11,31 @@ import { attributedLines } from "@/lib/tiers-ledger";
 import { canSeeTiersBalance } from "@/lib/tiers-balance";
 import { documentBuyerMap } from "@/lib/counter-buyers";
 import { amount } from "@/lib/format";
+import { COFFRE_CODE, canUseCoffre, notCoffre } from "@/lib/coffre";
+import { listCashTransfers } from "@/lib/cash-transfers";
+import { POSTED_SALES_STATUSES } from "@/lib/sales-metrics";
 import type { SessionContext } from "@/lib/session";
 
-export type StatementKind = "client" | "fournisseur" | "banque" | "caisse";
+export type StatementKind = "client" | "fournisseur" | "banque" | "caisse" | "coffre" | "transferts" | "ventes" | "achats";
 
 export const STATEMENT_KINDS: { kind: StatementKind; label: string }[] = [
   { kind: "client", label: "Client" },
   { kind: "fournisseur", label: "Fournisseur" },
   { kind: "banque", label: "Compte banque" },
   { kind: "caisse", label: "Compte caisse" },
+  { kind: "coffre", label: "Caisse coffre" },
+  { kind: "transferts", label: "Transferts de fonds" },
+  { kind: "ventes", label: "Ventes" },
+  { kind: "achats", label: "Achats" },
 ];
+
+/** Intitulés des trois colonnes de montants. */
+export function statementColumns(kind: StatementKind): [string, string, string] {
+  if (kind === "transferts") return ["Envoyé", "Reçu / annulé", "En route"];
+  if (kind === "ventes") return ["Facturé", "Encaissé / avoirs", "Reste à encaisser"];
+  if (kind === "achats") return ["Facturé", "Réglé", "Reste à payer"];
+  return ["Débit", "Crédit", "Solde"];
+}
 
 export interface StatementLine {
   date: string;
@@ -59,6 +75,9 @@ export const todayIso = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ })
 export function canSeeStatement(ctx: SessionContext, kind: StatementKind): boolean {
   if (kind === "client") return canSeeTiersBalance(ctx, "customer");
   if (kind === "fournisseur") return canSeeTiersBalance(ctx, "supplier");
+  if (kind === "coffre") return canUseCoffre(ctx);
+  if (kind === "ventes") return ctx.can("sales", "view");
+  if (kind === "achats") return ctx.can("purchases", "view");
   return ctx.can(kind === "banque" ? "bank" : "cash", "view");
 }
 
@@ -79,8 +98,16 @@ export async function statementAccounts(ctx: SessionContext, kind: StatementKind
     const rows = await prisma.bankAccount.findMany({ where: bankWhere(ctx), orderBy: { name: "asc" } });
     return rows.map((r) => ({ id: r.id, label: [r.name, r.bankName, r.accountNumber].filter(Boolean).join(" · ") }));
   }
+  if (kind === "transferts" || kind === "ventes" || kind === "achats") {
+    const agencies = await prisma.agency.findMany({ where: { companyId, id: { in: agencyScope(ctx) } }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+    return [{ id: ALL, label: "Toutes les agences" }, ...agencies.map((a) => ({ id: a.id, label: a.name }))];
+  }
+  if (kind === "coffre") {
+    const rows = await prisma.cashRegister.findMany({ where: { code: COFFRE_CODE, agencyId: { in: ctx.agencyIds }, agency: { companyId } }, select: { id: true, name: true } });
+    return rows.map((r) => ({ id: r.id, label: r.name }));
+  }
   const rows = await prisma.cashRegister.findMany({
-    where: { agencyId: { in: agencyScope(ctx) }, agency: { companyId } },
+    where: { ...notCoffre, agencyId: { in: agencyScope(ctx) }, agency: { companyId } },
     include: { agency: { select: { name: true } } },
     orderBy: [{ agencyId: "asc" }, { code: "asc" }],
   });
@@ -88,6 +115,9 @@ export async function statementAccounts(ctx: SessionContext, kind: StatementKind
 }
 
 type Entry = Omit<StatementLine, "balance">;
+
+/** Compte « toutes les agences » des relevés de transferts, ventes et achats. */
+const ALL = "toutes";
 
 /** Sépare le report (avant la période) et calcule le solde progressif. */
 function assemble(accountName: string, accountNo: string, opening: number, entries: Entry[], agency = ""): Statement {
@@ -235,10 +265,12 @@ function cashEntry(at: Date, reason: string | null, signed: number, number: stri
   return entry(at, known?.type ?? fallback, known?.label ?? reason ?? fallback, signed, number);
 }
 
-async function cashStatement(ctx: SessionContext, id: string, from: string, until: string): Promise<Statement | null> {
+async function cashStatement(ctx: SessionContext, id: string, from: string, until: string, coffre = false): Promise<Statement | null> {
   const companyId = ctx.companyId!;
   const register = await prisma.cashRegister.findFirst({
-    where: { id, agencyId: { in: agencyScope(ctx) }, agency: { companyId } },
+    where: coffre
+      ? { id, code: COFFRE_CODE, agencyId: { in: ctx.agencyIds }, agency: { companyId } }
+      : { id, ...notCoffre, agencyId: { in: agencyScope(ctx) }, agency: { companyId } },
     include: { agency: { select: { code: true, name: true } } },
   });
   if (!register) return null;
@@ -286,7 +318,100 @@ async function cashStatement(ctx: SessionContext, id: string, from: string, unti
   );
 }
 
+/** Périmètre d'un relevé par agence : une agence autorisée, ou toutes. */
+async function agencySelection(ctx: SessionContext, id: string) {
+  const scope = agencyScope(ctx);
+  if (id === ALL) return { ids: scope, name: "Toutes les agences" };
+  if (!scope.includes(id)) return null;
+  const agency = await prisma.agency.findFirst({ where: { id, companyId: ctx.companyId! }, select: { name: true } });
+  return agency ? { ids: [id], name: agency.name } : null;
+}
+
+async function transfersStatement(ctx: SessionContext, id: string, from: string, until: string): Promise<Statement | null> {
+  const selection = await agencySelection(ctx, id);
+  if (!selection) return null;
+  const start = new Date(`${from}T00:00:00+01:00`);
+  const end = new Date(`${until}T23:59:59.999+01:00`);
+  const transfers = await listCashTransfers(ctx.companyId!, selection.ids);
+  const events: (Entry & { at: Date })[] = [];
+  for (const t of transfers) {
+    const to = t.destination === "bank" ? `Banque ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre";
+    const route = `${t.register} → ${to}`;
+    const slip = t.slip ? [`Bordereau ${t.slip}`] : [];
+    const sent = new Date(t.createdAt);
+    events.push({ at: sent, date: dayFmt.format(sent), time: timeFmt.format(sent), type: "Envoi", number: t.reference, ref: "", label: route, detail: [`Par ${t.createdByName}`, ...slip], debit: t.amount, credit: 0 });
+    if (t.status !== "pending" && t.checkedAt) {
+      const done = new Date(t.checkedAt);
+      const cancelled = t.status === "cancelled";
+      events.push({ at: done, date: dayFmt.format(done), time: timeFmt.format(done), type: cancelled ? "Annulation" : "Réception", number: t.reference, ref: "", label: route, detail: t.checkedByName ? [`${cancelled ? "Annulé" : "Confirmé"} par ${t.checkedByName}`] : [], debit: 0, credit: t.amount });
+    }
+  }
+  events.sort((a, b) => a.at.getTime() - b.at.getTime());
+  const opening = events.filter((e) => e.at < start).reduce((s, e) => s + e.debit - e.credit, 0);
+  return assemble(`Transferts de fonds — ${selection.name}`, "585", opening, events.filter((e) => e.at >= start && e.at <= end).map(({ at: _at, ...e }) => e));
+}
+
+async function salesStatement(ctx: SessionContext, id: string, from: string, until: string): Promise<Statement | null> {
+  const selection = await agencySelection(ctx, id);
+  if (!selection) return null;
+  const companyId = ctx.companyId!;
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${until}T23:59:59.999Z`);
+  const docs = { companyId, agencyId: { in: selection.ids }, status: { in: [...POSTED_SALES_STATUSES] } };
+  const payments = { companyId, agencyId: { in: selection.ids } };
+  const [invoicedBefore, creditedBefore, paidBefore, documents, paid] = await Promise.all([
+    prisma.salesDocument.aggregate({ where: { ...docs, type: "INVOICE", issueDate: { lt: start } }, _sum: { total: true } }),
+    prisma.salesDocument.aggregate({ where: { ...docs, type: "CREDIT_NOTE", issueDate: { lt: start } }, _sum: { total: true } }),
+    prisma.customerPayment.aggregate({ where: { ...payments, paidAt: { lt: start } }, _sum: { amount: true } }),
+    prisma.salesDocument.findMany({
+      where: { ...docs, type: { in: ["INVOICE", "CREDIT_NOTE"] }, issueDate: { gte: start, lte: end } },
+      select: { id: true, reference: true, type: true, total: true, issueDate: true, createdAt: true, customer: { select: { name: true, code: true } } },
+    }),
+    prisma.customerPayment.findMany({ where: { ...payments, paidAt: { gte: start, lte: end } } }),
+  ]);
+  const [customers, buyers] = await Promise.all([
+    prisma.customer.findMany({ where: { companyId, id: { in: [...new Set(paid.map((p) => p.customerId))] } }, select: { id: true, name: true, code: true } }),
+    documentBuyerMap(documents.map((d) => d.id)),
+  ]);
+  const customerName = new Map(customers.map((c) => [c.id, `${c.name} (${c.code})`]));
+  const events: (Entry & { at: Date })[] = [
+    ...documents.map((d) => {
+      const credit = d.type === "CREDIT_NOTE";
+      return { at: d.issueDate, date: calendar(d.issueDate), time: timeFmt.format(d.createdAt), type: credit ? "Avoir" : "Facture", number: d.reference, ref: "", label: buyers.get(d.id)?.name ?? `${d.customer.name} (${d.customer.code})`, detail: [], debit: credit ? 0 : Number(d.total), credit: credit ? Number(d.total) : 0 };
+    }),
+    ...paid.map((p) => {
+      const value = Number(p.amount);
+      return { at: p.paidAt, date: dayFmt.format(p.paidAt), time: timeFmt.format(p.paidAt), type: value < 0 ? "Remboursement" : "Règlement", number: p.reference ?? "", ref: "", label: customerName.get(p.customerId) ?? "Client", detail: [], debit: value < 0 ? -value : 0, credit: value > 0 ? value : 0 };
+    }),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const opening = Number(invoicedBefore._sum.total ?? 0) - Number(creditedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0);
+  return assemble(`Ventes — ${selection.name}`, "411", opening, events.map(({ at: _at, ...e }) => e));
+}
+
+async function purchasesStatement(ctx: SessionContext, id: string, from: string, until: string): Promise<Statement | null> {
+  const selection = await agencySelection(ctx, id);
+  if (!selection) return null;
+  const companyId = ctx.companyId!;
+  const start = new Date(`${from}T00:00:00Z`);
+  const end = new Date(`${until}T23:59:59.999Z`);
+  const scope = { companyId, agencyId: { in: selection.ids } };
+  const [invoicedBefore, paidBefore, invoices, paid] = await Promise.all([
+    prisma.supplierInvoice.aggregate({ where: { ...scope, invoiceDate: { lt: start } }, _sum: { total: true } }),
+    prisma.supplierPayment.aggregate({ where: { ...scope, paidAt: { lt: start } }, _sum: { amount: true } }),
+    prisma.supplierInvoice.findMany({ where: { ...scope, invoiceDate: { gte: start, lte: end } }, include: { supplier: { select: { name: true } } } }),
+    prisma.supplierPayment.findMany({ where: { ...scope, paidAt: { gte: start, lte: end } }, include: { supplier: { select: { name: true } }, invoice: { select: { reference: true } } } }),
+  ]);
+  const events: (Entry & { at: Date })[] = [
+    ...invoices.map((i) => ({ at: i.invoiceDate, date: calendar(i.invoiceDate), time: timeFmt.format(i.createdAt), type: "Facture", number: i.reference, ref: "", label: i.supplier.name, detail: [], debit: Number(i.total), credit: 0 })),
+    ...paid.map((p) => ({ at: p.paidAt, date: dayFmt.format(p.paidAt), time: timeFmt.format(p.paidAt), type: "Règlement", number: p.invoice?.reference ?? p.reference ?? "", ref: "", label: p.supplier.name, detail: [], debit: 0, credit: Number(p.amount) })),
+  ].sort((a, b) => a.at.getTime() - b.at.getTime());
+  const opening = Number(invoicedBefore._sum.total ?? 0) - Number(paidBefore._sum.amount ?? 0);
+  return assemble(`Achats — ${selection.name}`, "401", opening, events.map(({ at: _at, ...e }) => e));
+}
+
 export interface SessionStatement extends Statement {
+  /** false : session encore ouverte, le document est une situation provisoire. */
+  closed: boolean;
   register: string;
   agencyName: string;
   openedAt: string;
@@ -297,18 +422,19 @@ export interface SessionStatement extends Statement {
   variance: number;
 }
 
-/** Mouvements d'une session de caisse clôturée, présentés comme le relevé de caisse. */
+/** Mouvements d'une session de caisse (clôturée ou en cours), présentés comme le relevé de caisse. */
 export async function buildSessionStatement(ctx: SessionContext, sessionId: string): Promise<SessionStatement | null> {
   if (!ctx.companyId || !canSeeStatement(ctx, "caisse")) return null;
   const session = await prisma.cashSession.findFirst({
-    where: { id: sessionId, status: "CLOSED", register: { agencyId: { in: agencyScope(ctx) }, agency: { companyId: ctx.companyId } } },
+    where: { id: sessionId, register: { ...(canUseCoffre(ctx) ? {} : notCoffre), agencyId: { in: agencyScope(ctx) }, agency: { companyId: ctx.companyId } } },
     include: {
       register: { include: { agency: { select: { code: true, name: true } } } },
       movements: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
     },
   });
-  if (!session?.closedAt) return null;
-  const closedAt = session.closedAt;
+  if (!session) return null;
+  const closed = session.status === "CLOSED" && !!session.closedAt;
+  const closedAt = session.closedAt ?? new Date();
   const entries: Entry[] = session.movements.map((m) => {
     const signed = (m.direction === "IN" ? 1 : -1) * Number(m.amount);
     return cashEntry(m.createdAt, m.reason, signed, m.reference ?? "");
@@ -332,6 +458,7 @@ export async function buildSessionStatement(ctx: SessionContext, sessionId: stri
   const moment = (d: Date) => `${dayFmt.format(d)} ${timeFmt.format(d)}`;
   return {
     ...statement,
+    closed,
     register: session.register.name,
     agencyName: session.register.agency.name,
     openedAt: moment(session.openedAt),
@@ -348,6 +475,10 @@ export async function buildStatement(ctx: SessionContext, kind: StatementKind, i
   if (kind === "client") return tiersStatement(ctx, "customer", id, from, until);
   if (kind === "fournisseur") return tiersStatement(ctx, "supplier", id, from, until);
   if (kind === "banque") return bankStatement(ctx, id, from, until);
+  if (kind === "coffre") return cashStatement(ctx, id, from, until, true);
+  if (kind === "transferts") return transfersStatement(ctx, id, from, until);
+  if (kind === "ventes") return salesStatement(ctx, id, from, until);
+  if (kind === "achats") return purchasesStatement(ctx, id, from, until);
   return cashStatement(ctx, id, from, until);
 }
 
@@ -355,7 +486,7 @@ export async function buildStatement(ctx: SessionContext, kind: StatementKind, i
 export function parseStatementParams(get: (key: string) => string | undefined) {
   const raw = get("type") ?? "";
   // Anciennes adresses du relevé tiers : ?type=clients|fournisseurs.
-  const kind: StatementKind = raw.startsWith("fournisseur") ? "fournisseur" : raw === "banque" ? "banque" : raw === "caisse" ? "caisse" : "client";
+  const kind: StatementKind = raw.startsWith("fournisseur") ? "fournisseur" : STATEMENT_KINDS.find((k) => k.kind === raw)?.kind ?? "client";
   const valid = (v: string | undefined) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const until = valid(get("au")) ?? todayIso();
   const from = valid(get("du")) ?? `${until.slice(0, 4)}-01-01`;

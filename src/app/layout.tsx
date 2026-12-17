@@ -8,6 +8,8 @@ import { PdfDownloads } from "@/components/pdf-downloads";
 export const metadata: Metadata = {
   title: "AZsellpro+ — ERP de gestion intégré",
   description: "Gestion commerciale, financière et comptable multi-agences, conforme au SYSCOHADA révisé.",
+  icons: { apple: "/icons/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "AZsellpro+" },
 };
 
 // Exécuté avant le premier affichage : si l'application a déjà démarré dans ce

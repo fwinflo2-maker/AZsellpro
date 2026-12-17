@@ -1,0 +1,36 @@
+// Chargement serveur commun aux fenêtres de la caisse coffre.
+
+import { redirect } from "next/navigation";
+import { connection } from "next/server";
+import { getSessionContext } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
+import { canUseCoffre, ensureCoffre } from "@/lib/coffre";
+import { listCashTransfers } from "@/lib/cash-transfers";
+
+export async function loadCoffre() {
+  await connection();
+  const ctx = await getSessionContext();
+  if (!ctx?.companyId) redirect("/connexion");
+  if (!canUseCoffre(ctx)) redirect("/espace");
+  const coffre = await ensureCoffre(ctx.companyId, ctx.dbUser?.id);
+  if (!ctx.agencyIds.includes(coffre.agencyId)) redirect("/espace");
+
+  const [session, sums, movements, allTransfers] = await Promise.all([
+    prisma.cashSession.findUniqueOrThrow({ where: { id: coffre.sessionId }, select: { openingAmount: true } }),
+    prisma.cashMovement.groupBy({ by: ["direction"], where: { sessionId: coffre.sessionId }, _sum: { amount: true } }),
+    prisma.cashMovement.findMany({ where: { sessionId: coffre.sessionId }, orderBy: { createdAt: "desc" }, take: 40 }),
+    listCashTransfers(ctx.companyId, ctx.agencyIds),
+  ]);
+  const total = (direction: string) => Number(sums.find((s) => s.direction === direction)?._sum.amount ?? 0);
+  const pending = allTransfers.filter((t) => t.status === "pending");
+  return {
+    ctx,
+    coffre,
+    balance: Math.round((Number(session.openingAmount) + total("IN") - total("OUT")) * 100) / 100,
+    movements: movements.map((m) => ({ id: m.id, at: m.createdAt.toISOString(), direction: m.direction, amount: Number(m.amount), reason: m.reason, reference: m.reference })),
+    /** Recettes des agences en route vers le coffre. */
+    incoming: pending.filter((t) => t.destination === "head_office"),
+    /** Sorties du coffre dont la réception (banque ou agence) n'est pas encore confirmée. */
+    outgoing: pending.filter((t) => t.sessionId === coffre.sessionId),
+  };
+}

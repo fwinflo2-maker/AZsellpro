@@ -95,11 +95,11 @@ export async function teamPerformance(companyId: string, agencyIds: string[], pe
   const [invoiceAgg, creditAgg, quotes, payments, actions, avatars, sessions, cashMoves, stockMoves, journals] = await Promise.all([
     prisma.salesDocument.groupBy({
       by: ["createdById"], where: { ...docWhere, type: DocType.INVOICE, status: { in: POSTED } },
-      _sum: { total: true, taxTotal: true }, _count: { _all: true },
+      _sum: { subtotal: true }, _count: { _all: true },
     }),
     prisma.salesDocument.groupBy({
       by: ["createdById"], where: { ...docWhere, type: DocType.CREDIT_NOTE, status: { in: POSTED } },
-      _sum: { total: true, taxTotal: true },
+      _sum: { subtotal: true },
     }),
     prisma.salesDocument.findMany({
       where: { ...docWhere, type: DocType.QUOTE },
@@ -185,7 +185,7 @@ export async function teamPerformance(companyId: string, agencyIds: string[], pe
   const members: TeamMemberPerf[] = users.map((u) => {
     const i = inv.get(u.id);
     const c = cn.get(u.id);
-    const revenue = (n(i?._sum.total) - n(i?._sum.taxTotal)) - (n(c?._sum.total) - n(c?._sum.taxTotal));
+    const revenue = n(i?._sum.subtotal) - n(c?._sum.subtotal);
     const invoices = i?._count._all ?? 0;
     const q = quoteCount.get(u.id) ?? { total: 0, done: 0 };
     return {
@@ -220,10 +220,21 @@ export async function teamPerformance(companyId: string, agencyIds: string[], pe
   members.sort((a, b) => b.revenue - a.revenue || b.collected - a.collected || b.actions - a.actions);
   members.forEach((m, k) => { m.rank = k + 1; });
 
-  const totals = members.reduce(
-    (t, m) => ({ revenue: t.revenue + m.revenue, invoices: t.invoices + m.invoices, collected: t.collected + m.collected, actions: t.actions + m.actions }),
-    { revenue: 0, invoices: 0, collected: 0, actions: 0 },
-  );
+  // Totaux de l'entreprise : toutes les pièces du périmètre, y compris celles de
+  // l'administrateur principal (masqué de la liste) — sinon ses ventes et ses
+  // encaissements disparaissaient des totaux.
+  const allWhere = { companyId, agencyId: { in: scopeIds }, issueDate: range };
+  const [allInv, allCn, allPay] = await Promise.all([
+    prisma.salesDocument.aggregate({ where: { ...allWhere, type: DocType.INVOICE, status: { in: POSTED } }, _sum: { subtotal: true }, _count: { _all: true } }),
+    prisma.salesDocument.aggregate({ where: { ...allWhere, type: DocType.CREDIT_NOTE, status: { in: POSTED } }, _sum: { subtotal: true } }),
+    prisma.customerPayment.aggregate({ where: { companyId, agencyId: { in: scopeIds }, paidAt: range }, _sum: { amount: true } }),
+  ]);
+  const totals = {
+    revenue: n(allInv._sum.subtotal) - n(allCn._sum.subtotal),
+    invoices: allInv._count._all,
+    collected: n(allPay._sum.amount),
+    actions: members.reduce((t, m) => t + m.actions, 0),
+  };
   const activeSellers = members.filter((m) => m.invoices > 0).length;
 
   const byCategory = PERF_CATEGORIES.map((c) => {

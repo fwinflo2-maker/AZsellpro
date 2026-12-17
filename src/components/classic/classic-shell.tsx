@@ -183,7 +183,6 @@ export function ClassicShell({ children, avatar = null, canValidate = false, pro
             )}
           </div>
         ))}
-        <button className="cl-menu-btn" onClick={logout} disabled={loggingOut}>Quitter</button>
       </div>
 
       {/* ── Bandeau bleu ───────────────────────────────────────────────── */}

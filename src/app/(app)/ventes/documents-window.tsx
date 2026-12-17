@@ -6,11 +6,12 @@ import { rowEdit } from "@/components/popup";
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Banknote, CheckCircle2, FileDown, Files, Printer, RotateCcw, Pencil } from "lucide-react";
+import { ArrowRight, Banknote, CheckCircle2, Files, Eye, Pencil, Printer, RotateCcw } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
+import { DocumentPreview } from "@/components/document-preview";
 import { amount } from "@/lib/format";
-import { convertSalesDocAction, validateSalesDocAction } from "./actions";
+import { convertSalesDocAction, invoiceSalesDocAction, validateSalesDocAction } from "./actions";
 import { STATUS_PILL, isCreditable, isPayable, type SalesDoc } from "./types";
 
 const TABS = [
@@ -31,6 +32,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<{ id: string; reference: string } | null>(null);
   const [, startTransition] = useTransition();
 
   const list = useMemo(() => {
@@ -57,6 +59,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
   return (
     <Window domain="ventes" eyebrow="Ventes" title="Documents de vente" subtitle="Suivi du cycle devis → commande → livraison → facture : validation et conversion." icon={Files}>
       <Flash notice={notice} error={error} />
+      <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
       {draftId && <DraftEditor kind="sales" id={draftId} onClose={() => setDraftId(null)} />}
       <section className="card">
         <header className="card-head">
@@ -86,11 +89,10 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                     <td className="num">{amount(d.paid)}</td>
                     <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
                     <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
-                      <a className="icon-btn" href={`/api/documents/${d.id}/pdf`} download title={`Télécharger ${d.reference}.pdf`} aria-label={`PDF ${d.reference}`}
-                        style={{ display: "inline-grid", marginRight: 4, verticalAlign: "middle", color: "var(--accent-strong)" }}><FileDown size={14} /></a>
-                      <Link className="icon-btn" href={`/documents/${d.id}`} title="Aperçu / impression" aria-label={`Aperçu ${d.reference}`}
-                        style={{ display: "inline-grid", marginRight: 6, verticalAlign: "middle" }}><Printer size={14} /></Link>
-                      {d.statusKey === "DRAFT" && props.canValidate && (
+                      <Link className="icon-btn" href={`/documents/${d.id}`} title={`Choisir l'impression A4 ou 80 mm pour ${d.reference}`} aria-label={`Impression ${d.reference}`}
+                        style={{ display: "inline-grid", marginRight: 4, verticalAlign: "middle", color: "var(--accent-strong)" }}><Printer size={14} /></Link>
+                      <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Aperçu ${d.reference}`} onClick={() => setPreview(d)}><Eye size={13} /> Aperçu</button>
+                      {d.statusKey === "DRAFT" && props.canValidate && d.type !== "ORDER" && d.type !== "DELIVERY" && (
                         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(d.id, validateSalesDocAction, `${d.reference} validé.`)}>
                           {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
                         </button>
@@ -100,19 +102,19 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       {props.isAdmin && d.statusKey !== "DRAFT" && d.statusKey !== "CANCELLED" && (
                         <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 4 }} onClick={() => setDraftId(d.id)}><Pencil size={13} /> Modifier</button>
                       )}
-                      {d.statusKey === "VALIDATED" && NEXT_LABEL[d.type] && props.canCreate && (
+                      {d.statusKey === "VALIDATED" && NEXT_LABEL[d.type] && d.type !== "DELIVERY" && props.canCreate && (
                         <button className="btn btn-secondary btn-sm" disabled={busy} title={`Convertir en ${NEXT_LABEL[d.type].toLowerCase()}`} onClick={() => run(d.id, convertSalesDocAction, "Document converti.")}>
                           {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} {NEXT_LABEL[d.type]}
                         </button>
                       )}
-                      {d.statusKey === "VALIDATED" && d.type === "QUOTE" && props.canCreate && (
-                        <button className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} disabled={busy} title="Créer la facture depuis ce devis — le stock sort à sa validation"
+                      {(d.type === "ORDER" || d.type === "DELIVERY" ? d.statusKey === "DRAFT" || d.statusKey === "VALIDATED" : d.type === "QUOTE" && d.statusKey === "VALIDATED") && props.canCreate && props.canValidate && (
+                        <button className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} disabled={busy} title="Générer la facture : le stock sort immédiatement"
                           onClick={() => run(d.id, async (id) => {
-                            const res = await convertSalesDocAction(id, "INVOICE");
+                            const res = await invoiceSalesDocAction(id);
                             if (res.ok) setTab("INVOICE");
                             return res.ok ? { ok: true } : res;
-                          }, `Facture créée depuis ${d.reference} : cliquez « Valider » pour sortir le stock.`)}>
-                          {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} Facture
+                          }, `Facture générée depuis ${d.reference}.`)}>
+                          {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} Facturer
                         </button>
                       )}
                       {props.canCreate && isPayable(d) && (

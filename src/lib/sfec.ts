@@ -16,6 +16,7 @@
 // certifier » et se relance depuis la fenêtre Facturation certifiée.
 
 import { prisma } from "@/lib/prisma";
+import { documentCentimes } from "@/lib/vat-congo";
 import { logAudit } from "@/lib/audit";
 
 export type SfecEnv = "sandbox" | "production";
@@ -155,7 +156,8 @@ export async function buildSfecPayload(companyId: string, documentId: string) {
   if (problems.length) throw new Error(problems.join(" "));
 
   const totalTax = r2(t + rTax);
-  const total = r2(sub + totalTax);
+  const centimes = documentCentimes(doc);
+  const total = r2(sub + totalTax + centimes);
   if (Math.abs(total - Number(doc.total)) > 1) {
     throw new Error(`Montants incohérents : total recalculé ${total} ≠ total du document ${Number(doc.total)}.`);
   }
@@ -180,7 +182,7 @@ export async function buildSfecPayload(companyId: string, documentId: string) {
     total_tax_amount: totalTax,
     discount_amount: 0,
     total_line_discount_amount: r2(lineDiscounts),
-    additional_cent_tax: 0,
+    additional_cent_tax: centimes,
     electronic_stamp_duty: 0,
     total_amount: total,
     amount_due: total,

@@ -110,10 +110,10 @@ export function AccountClient({ user, avatar, policyHint, canEditIdentity }: { u
 
       <div className="page-stack" style={{ gap: 16 }}>
         <section className="card">
-          <header className="card-head"><div><h2>Mes informations</h2><p>Le nom et l&apos;email de connexion ne peuvent être modifiés que par l&apos;administrateur.</p></div></header>
+          <header className="card-head"><div><h2>Mes informations</h2><p>Le nom et l&apos;identifiant de connexion ne peuvent être modifiés que par l&apos;administrateur.</p></div></header>
           <form className="card-body form-grid-2" onSubmit={saveInfo}>
             <label className="field"><span><Lock size={11} /> Nom affiché</span><input value={user.name} readOnly disabled /></label>
-            <label className="field"><span><Lock size={11} /> Email de connexion</span><input value={user.email} readOnly disabled /></label>
+            <label className="field"><span><Lock size={11} /> Identifiant de connexion</span><input value={user.email} readOnly disabled /></label>
             <label className="field"><span>Téléphone</span><input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+242 06 000 00 00" inputMode="tel" /></label>
             <div className="field" style={{ justifyContent: "flex-end" }}>
               <button className="btn btn-primary btn-sm" disabled={pending}>Enregistrer</button>

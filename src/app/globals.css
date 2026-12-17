@@ -1958,7 +1958,7 @@ h1, h2, h3, h4 { letter-spacing: -0.01em; }
 .portal-hero-in { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 30px; }
 .portal-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .portal-brand { display: flex; align-items: center; gap: 12px; }
-.portal-brand img { height: 40px; max-width: 130px; object-fit: contain; background: rgba(255,255,255,.95); padding: 5px 8px; border-radius: 10px; }
+.portal-brand img { height: 56px; max-width: 150px; object-fit: contain; }
 .portal-brand-mark { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); font-weight: 700; letter-spacing: .02em; backdrop-filter: blur(6px); }
 .portal-brand span { font-size: 13px; font-weight: 600; letter-spacing: .02em; opacity: .92; }
 .portal-head-actions { display: flex; gap: 8px; align-items: center; }
@@ -2683,3 +2683,94 @@ html[data-booted] .boot-content { visibility: visible !important; }
 .combo-list li[data-active="true"] { background: var(--accent-soft, #eef2ff); }
 .combo-list li[aria-selected="true"] { font-weight: 750; }
 .combo-list li.combo-note { color: var(--muted); cursor: default; }
+
+/* Totaux de soldes : en rouge (après les couleurs de tableau). */
+.solde-total, .solde-total * { color: var(--red) !important; }
+
+/* Factures et pièces : même habillage que les PDF d'états. */
+.print-sheet.pd-premium { padding-top: 0; -webkit-print-color-adjust: exact; print-color-adjust: exact; --pd-accent: #C2410C; }
+.pd-premium .pd-hero { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 14px; margin: 0 -14mm 14px; padding: 18px 14mm 16px; background: linear-gradient(90deg, #C2410C, #F97316); border-bottom: 3px solid #FFB020; color: #fff; }
+.pd-premium .pd-hero .pd-brand { flex: 1 1 240px; }
+.pd-premium .pd-hero .pd-company { color: #fff; }
+.pd-premium .pd-hero .pd-legal { color: #FFF7ED; }
+.pd-premium .pd-hero .pd-title { color: #fff; letter-spacing: 0; }
+.pd-premium .pd-hero .pd-title-block { margin-left: auto; }
+.pd-premium .pd-hero .pd-ref-pill { background: #FFB020; border: 0; color: #0B2E59; border-radius: 999px; padding: 3px 12px; font-weight: 800; }
+.pd-premium .pd-hero-strip { align-items: center; padding-top: 10px; padding-bottom: 10px; }
+.pd-premium .pd-hero-strip .pd-title { font-size: 15px; }
+.pd-logo-box { flex: 0 0 auto; width: 92px; height: 92px; display: grid; place-items: center; background: #fff; border-radius: 14px; color: #C2410C; font-weight: 800; font-size: 32px; }
+.pd-logo-box img { max-width: 76px; max-height: 76px; object-fit: contain; }
+.pd-logo-box.has-logo { width: 124px; height: 104px; background: transparent; border-radius: 0; }
+.pd-logo-box.has-logo img { max-width: 124px; max-height: 104px; }
+.pd-agency { font-size: 10px !important; font-weight: 700; letter-spacing: .01em; }
+.pd-cartouche { display: grid; grid-template-columns: 1.7fr 1fr 1fr; gap: 14px; padding: 10px 14px 12px; background: #F4F8FD; border: 1px solid #D9E4F2; border-radius: 8px; }
+.pd-cartouche > div { display: flex; flex-direction: column; min-width: 0; }
+.pd-cartouche span { font-size: 8.5px; font-weight: 800; letter-spacing: .02em; text-transform: uppercase; color: #64748B; }
+.pd-cartouche b { font-size: 11px; color: #0B2E59; margin-bottom: 7px; }
+.pd-cartouche .pd-party-name { font-size: 13px; margin-bottom: 3px; }
+.pd-cartouche small { font-size: 9.8px; color: #64748B; overflow-wrap: anywhere; }
+.pd-section-title { font-size: 14px; font-weight: 800; color: #0B2E59; margin: 14px 0 7px; }
+.pd-premium .pd-table { font-size: 10.5px; }
+.pd-premium .pd-table thead tr { background: linear-gradient(90deg, #C2410C, #F97316); }
+.pd-premium .pd-table thead th { background: transparent; color: #fff; border: 0; text-transform: none; letter-spacing: 0; font-size: 9.8px; font-weight: 800; padding: 7px 8px; text-align: left; }
+.pd-premium .pd-table thead th.num { text-align: right; }
+.pd-premium .pd-table td { padding: 5px 8px; border-bottom: 1px solid #D9E4F2; }
+.pd-premium .pd-table tbody tr:nth-child(even) { background: #F4F8FD; }
+.pd-premium .pd-table tbody tr.pd-sum { background: linear-gradient(90deg, #C2410C, #F97316); }
+.pd-premium .pd-table tr.pd-sum td { color: #fff; font-weight: 800; border: 0; padding-top: 7px; padding-bottom: 7px; }
+@media screen and (max-width: 640px) {
+  .pd-cartouche { grid-template-columns: 1fr; gap: 2px; }
+  .pd-premium .pd-table { display: block; overflow-x: auto; }
+}
+@media print {
+  .print-sheet.pd-premium { padding-top: 0; }
+  .pd-premium .pd-hero { margin-left: 0; margin-right: 0; padding-left: 14px; padding-right: 14px; }
+}
+.pd-premium .pd-grand-bar { background: linear-gradient(90deg, #C2410C, #F97316); color: #fff; }
+
+.print-sheet.pd-thermal {
+  box-sizing: border-box;
+  width: 80mm;
+  max-width: 100%;
+  padding: 4mm;
+  overflow: visible;
+  border-radius: 0;
+  box-shadow: none;
+  color: #111;
+  font-family: Arial, sans-serif;
+  font-size: 10px;
+  line-height: 1.35;
+}
+.pd-thermal, .pd-thermal * { box-sizing: border-box; }
+.pd-thermal-header { overflow-wrap: anywhere; text-align: center; border-bottom: 1px dashed #333; padding-bottom: 8px; margin-bottom: 8px; }
+.pd-thermal-banner { display: block; width: 100%; max-height: 32mm; object-fit: contain; margin: 0 auto 6px; }
+.pd-thermal-logo { display: block; max-width: 42mm; max-height: 22mm; object-fit: contain; margin: 0 auto 6px; }
+.pd-thermal-company { display: block; font-size: 14px; text-transform: uppercase; }
+.pd-thermal-agency { margin-top: 3px; }
+.pd-thermal-title { margin-top: 8px; font-size: 13px; font-weight: 800; text-transform: uppercase; }
+.pd-thermal-reference { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.pd-thermal-party { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; margin-top: 8px; padding-top: 7px; border-top: 1px dashed #333; }
+.pd-thermal-party > strong { font-size: 11px; }
+.pd-thermal-meta { display: flex; flex-direction: column; align-items: flex-start; text-align: left; margin-top: 6px; }
+.pd-thermal-note { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.pd-thermal-section-title { display: block; text-transform: uppercase; border-bottom: 1px dashed #333; padding-bottom: 4px; }
+.pd-thermal-line { padding: 6px 0; border-bottom: 1px dashed #999; overflow-wrap: anywhere; }
+.pd-thermal-line > b { display: block; }
+.pd-thermal-line > small { display: block; color: #444; }
+.pd-thermal-line-detail, .pd-thermal-totals > div, .pd-thermal-payments > div {
+  display: flex; justify-content: space-between; gap: 6px; align-items: flex-start;
+}
+.pd-thermal-line-detail { margin-top: 3px; }
+.pd-thermal-totals { display: flex; flex-direction: column; gap: 3px; padding-top: 7px; }
+.pd-thermal-grand { border-top: 1px solid #111; border-bottom: 1px solid #111; padding: 5px 0; font-size: 12px; }
+.pd-thermal-words { padding: 5px 0; font-style: italic; overflow-wrap: anywhere; }
+.pd-thermal-payments { display: flex; flex-direction: column; gap: 4px; padding-top: 7px; border-top: 1px dashed #333; margin-top: 7px; }
+.pd-thermal-payments > b { margin-bottom: 2px; }
+.pd-thermal-cert { display: flex; gap: 6px; align-items: center; margin-top: 8px; padding-top: 7px; border-top: 1px dashed #333; overflow-wrap: anywhere; }
+.pd-thermal-cert img { flex: 0 0 64px; object-fit: contain; }
+.pd-thermal-cert > div { display: flex; flex-direction: column; min-width: 0; font-size: 8px; }
+.pd-thermal-footer { margin: 8px 0 0; text-align: center; overflow-wrap: anywhere; }
+@media print {
+  @page thermal { size: 80mm auto; margin: 0; }
+  .print-sheet.pd-thermal { page: thermal; width: 80mm; max-width: 80mm; margin: 0; padding: 4mm; }
+}

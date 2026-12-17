@@ -11,6 +11,6 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   if (!ctx.can("cash", "view")) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
   const { id } = await params;
   const buffer = await buildClosingPdf(ctx, id);
-  if (!buffer) return NextResponse.json({ error: "Session clôturée introuvable." }, { status: 404 });
+  if (!buffer) return NextResponse.json({ error: "Session de caisse introuvable." }, { status: 404 });
   return pdfResponse(buffer, `inline; filename="cloture-${id.slice(-8)}.pdf"`);
 }
