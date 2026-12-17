@@ -351,6 +351,7 @@ const SIDE_DEFS: TileDef[] = [
   L("accounts", "Comptabilité", "accounts", first(need("accounting", "/comptabilite/journal"), need("cash", "/caisses"), need("bank", "/banque"))),
   L("admin", "Administration", "admin", need("administration", "/administration")),
   L("chat", "Messagerie", "chat", () => "/messagerie"),
+  L("purge", "Suppression", "danger", (ctx) => (ctx.isPrincipal || ctx.godMode ? "/suppression" : null)),
   L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
 ];
 

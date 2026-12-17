@@ -14,7 +14,11 @@ export interface PurgeListRow {
   date: string;
   total: string;
   status: string;
+  blocked: string | null;
+  linked: string | null;
 }
+
+const CATEGORIES = ["Devis", "Commandes clients", "Bons de livraison", "Factures en brouillon", "Avoirs en brouillon", "Commandes fournisseurs"];
 
 export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -26,7 +30,6 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
   const needle = query.trim().toLowerCase();
   const shown = rows.filter((r) => (!type || r.label === type) && (!needle || `${r.reference} ${r.tiers}`.toLowerCase().includes(needle)));
   const chosen = rows.filter((r) => selected.has(r.id));
-  const allShown = shown.length > 0 && shown.every((r) => selected.has(r.id));
 
   function toggle(id: string) {
     setSelected((current) => {
@@ -36,12 +39,12 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
     });
   }
 
-  function toggleAll() {
+  function toggleAll(list: PurgeListRow[], checked: boolean) {
     setSelected((current) => {
       const next = new Set(current);
-      for (const r of shown) {
-        if (allShown) next.delete(r.id);
-        else next.add(r.id);
+      for (const r of list) {
+        if (checked) next.add(r.id);
+        else next.delete(r.id);
       }
       return next;
     });
@@ -57,42 +60,60 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
   }
 
   return (
-    <section className="card">
+    <div style={{ display: "grid", gap: 14 }}>
       {result && <p className="rpt-note" role={result.ok ? "status" : "alert"}>{result.message}</p>}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: 16 }}>
+      <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: 16 }}>
         <label className="field" style={{ flex: "1 1 220px", marginBottom: 0 }}><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="N° de pièce, client ou fournisseur" aria-label="Rechercher une pièce" /></label>
-        <label className="field" style={{ flex: "0 1 230px", marginBottom: 0 }}><select value={type} onChange={(e) => setType(e.target.value)} aria-label="Type de pièce">
-          <option value="">Tous les types</option>
-          {[...new Set(rows.map((r) => r.label))].map((label) => <option key={label}>{label}</option>)}
+        <label className="field" style={{ flex: "0 1 230px", marginBottom: 0 }}><select value={type} onChange={(e) => setType(e.target.value)} aria-label="Catégorie">
+          <option value="">Toutes les catégories</option>
+          {CATEGORIES.map((label) => <option key={label}>{label}</option>)}
         </select></label>
         <button type="button" className="btn btn-primary" disabled={pending || chosen.length === 0} onClick={remove}>
           <Trash2 size={14} /> {pending ? "Suppression…" : `Supprimer ${chosen.length} pièce(s)`}
         </button>
-      </div>
-      <div className="table-wrap">
-        <table className="tbl tbl-compact">
-          <thead>
-            <tr>
-              <th><input type="checkbox" checked={allShown} onChange={toggleAll} aria-label="Tout sélectionner" /></th>
-              <th>Date</th><th>Pièce</th><th>Type</th><th>Client / fournisseur</th><th>État</th><th className="num">Montant</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r) => (
-              <tr key={r.id}>
-                <td><input type="checkbox" checked={selected.has(r.id)} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.reference}`} /></td>
-                <td className="cell-muted">{r.date}</td>
-                <td className="cell-strong">{r.reference}</td>
-                <td>{r.label}</td>
-                <td>{r.tiers}</td>
-                <td className="cell-muted">{r.status}</td>
-                <td className="num">{r.total}</td>
-              </tr>
-            ))}
-            {shown.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune pièce à supprimer.</td></tr>}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      </section>
+      {CATEGORIES.filter((c) => !type || c === type).map((category) => {
+        const list = shown.filter((r) => r.label === category);
+        const free = list.filter((r) => !r.blocked);
+        const all = free.length > 0 && free.every((r) => selected.has(r.id));
+        return (
+          <details key={category} className="card" open={list.length > 0}>
+            <summary style={{ padding: "12px 16px", cursor: "pointer", fontWeight: 650 }}>
+              {category} <span className="cell-muted" style={{ fontWeight: 400 }}>({list.length}{list.length ? `, dont ${free.length} supprimable(s)` : ""})</span>
+            </summary>
+            {list.length === 0 ? (
+              <p style={{ padding: "0 16px 16px", margin: 0, color: "var(--muted)" }}>Aucune pièce.</p>
+            ) : (
+              <div className="table-wrap">
+                <table className="tbl tbl-compact">
+                  <thead>
+                    <tr>
+                      <th><input type="checkbox" checked={all} disabled={free.length === 0} onChange={(e) => toggleAll(free, e.target.checked)} aria-label={`Tout sélectionner : ${category}`} /></th>
+                      <th>Date</th><th>Pièce</th><th>Client / fournisseur</th><th>État</th><th className="num">Montant</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((r) => (
+                      <tr key={r.id}>
+                        <td><input type="checkbox" checked={selected.has(r.id)} disabled={!!r.blocked} onChange={() => toggle(r.id)} aria-label={`Sélectionner ${r.reference}`} /></td>
+                        <td className="cell-muted">{r.date}</td>
+                        <td className="cell-strong">{r.reference}</td>
+                        <td>{r.tiers}</td>
+                        <td className="cell-muted">
+                          {r.status}
+                          {r.blocked && <small style={{ display: "block", color: "#b91c1c" }}>{r.blocked}</small>}
+                          {r.linked && <small style={{ display: "block", color: "#b45309" }}>À cocher avec {r.linked}</small>}
+                        </td>
+                        <td className="num">{r.total}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </details>
+        );
+      })}
+    </div>
   );
 }

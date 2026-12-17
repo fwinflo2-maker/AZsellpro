@@ -21,7 +21,7 @@ export default async function PurgePage() {
       domain="ventes"
       eyebrow="Administrateur principal"
       title="Suppression sans trace"
-      subtitle="Devis, commandes clients, bons de livraison, factures en brouillon et commandes fournisseurs non réceptionnées. La pièce et son historique disparaissent des listes et du journal d'audit de l'entreprise. Une pièce qui a touché le stock, la caisse ou la comptabilité n'apparaît pas ou sera refusée."
+      subtitle="Les pièces sont classées par catégorie, brouillons compris. Une pièce supprimée disparaît des listes et du journal d'audit de l'entreprise. Celles qui ont déjà touché le stock, la caisse ou la comptabilité sont verrouillées, avec la raison."
       icon={Trash2}
     >
       <PurgeList rows={rows.map((r) => ({ ...r, date: dateFr(r.date), total: amount(r.total) }))} />

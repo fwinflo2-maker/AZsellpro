@@ -29,48 +29,85 @@ export interface PurgeRow {
   date: Date;
   total: number;
   status: string;
+  /** Raison pour laquelle la pièce ne peut pas être supprimée. */
+  blocked: string | null;
+  /** Pièces qui en découlent et doivent être cochées en même temps. */
+  linked: string | null;
 }
 
 const FREE_TYPES: DocType[] = [DocType.QUOTE, DocType.ORDER, DocType.DELIVERY];
 const FREE_PURCHASE: PurchaseStatus[] = [PurchaseStatus.DRAFT, PurchaseStatus.ORDERED, PurchaseStatus.CANCELLED];
 
 const TYPE_LABEL: Record<DocType, string> = {
-  QUOTE: "Devis", ORDER: "Commande client", DELIVERY: "Bon de livraison", INVOICE: "Facture de vente", CREDIT_NOTE: "Avoir",
+  QUOTE: "Devis", ORDER: "Commandes clients", DELIVERY: "Bons de livraison", INVOICE: "Factures en brouillon", CREDIT_NOTE: "Avoirs en brouillon",
 };
 const STATUS_LABEL: Record<string, string> = {
-  DRAFT: "Brouillon", VALIDATED: "Validé", ORDERED: "Envoyée", CANCELLED: "Annulé",
+  DRAFT: "Brouillon", VALIDATED: "Validé", PARTIALLY_PAID: "Partiellement réglé", PAID: "Réglé", CANCELLED: "Annulé",
+  ORDERED: "Envoyée", PARTIALLY_RECEIVED: "Reçue en partie", RECEIVED: "Reçue", INVOICED: "Facturée",
 };
 
 export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
   const companyId = ctx.companyId!;
   const agencyId = { in: scopeAgencyIds(ctx) };
-  const [docs, orders] = await Promise.all([
-    prisma.salesDocument.findMany({
-      where: {
-        companyId, agencyId, payments: { none: {} },
-        OR: [{ type: { in: FREE_TYPES } }, { status: DocStatus.DRAFT }],
-      },
-      include: { customer: { select: { name: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 500,
-    }),
+  const include = { customer: { select: { name: true } }, _count: { select: { payments: true } } };
+  const byType = (where: Prisma.SalesDocumentWhereInput) =>
+    prisma.salesDocument.findMany({ where: { companyId, agencyId, ...where }, include, orderBy: { createdAt: "desc" }, take: 500 });
+  const [groups, orders] = await Promise.all([
+    Promise.all([
+      byType({ type: DocType.QUOTE }),
+      byType({ type: DocType.ORDER }),
+      byType({ type: DocType.DELIVERY }),
+      byType({ type: DocType.INVOICE, status: DocStatus.DRAFT }),
+      byType({ type: DocType.CREDIT_NOTE, status: DocStatus.DRAFT }),
+    ]),
     prisma.purchaseOrder.findMany({
-      where: { companyId, agencyId, status: { in: FREE_PURCHASE }, lines: { every: { received: 0 } } },
-      include: { supplier: { select: { name: true } } },
+      where: { companyId, agencyId },
+      include: { supplier: { select: { name: true } }, lines: { select: { received: true } } },
       orderBy: { createdAt: "desc" },
       take: 500,
     }),
   ]);
+  const docs = groups.flat();
+  const listed = new Map(docs.map((d) => [d.id, d]));
+  const children = docs.length
+    ? await prisma.salesDocument.findMany({
+        where: { companyId, parentId: { in: docs.map((d) => d.id) } },
+        select: { id: true, parentId: true, reference: true },
+      })
+    : [];
+  const childrenOf = new Map<string, typeof children>();
+  for (const c of children) childrenOf.set(c.parentId!, [...(childrenOf.get(c.parentId!) ?? []), c]);
+
+  const inspect = (id: string, seen: Set<string>): { blocked: string | null; linked: string[] } => {
+    seen.add(id);
+    if (listed.get(id)!._count.payments) return { blocked: "Un règlement y est rattaché", linked: [] };
+    const linked: string[] = [];
+    for (const c of childrenOf.get(id) ?? []) {
+      if (seen.has(c.id)) continue;
+      if (!listed.has(c.id)) return { blocked: `Déjà facturé ou validé : ${c.reference}`, linked: [] };
+      const sub = inspect(c.id, seen);
+      if (sub.blocked) return { blocked: `${c.reference} : ${sub.blocked}`, linked: [] };
+      linked.push(c.reference, ...sub.linked);
+    }
+    return { blocked: null, linked };
+  };
+
   return [
-    ...docs.map((d): PurgeRow => ({
-      kind: "sale", id: d.id, reference: d.reference, label: TYPE_LABEL[d.type], tiers: d.customer.name,
-      date: d.issueDate, total: Number(d.total), status: STATUS_LABEL[d.status] ?? d.status,
-    })),
+    ...docs.map((d): PurgeRow => {
+      const { blocked, linked } = inspect(d.id, new Set());
+      return {
+        kind: "sale", id: d.id, reference: d.reference, label: TYPE_LABEL[d.type], tiers: d.customer.name,
+        date: d.issueDate, total: Number(d.total), status: STATUS_LABEL[d.status] ?? d.status,
+        blocked, linked: linked.length ? linked.join(", ") : null,
+      };
+    }),
     ...orders.map((o): PurgeRow => ({
-      kind: "purchase", id: o.id, reference: o.reference, label: "Commande fournisseur", tiers: o.supplier.name,
+      kind: "purchase", id: o.id, reference: o.reference, label: "Commandes fournisseurs", tiers: o.supplier.name,
       date: o.orderDate, total: Number(o.total), status: STATUS_LABEL[o.status] ?? o.status,
+      blocked: !FREE_PURCHASE.includes(o.status) || o.lines.some((l) => Number(l.received) !== 0) ? "Déjà réceptionnée ou facturée" : null,
+      linked: null,
     })),
-  ].sort((a, b) => b.date.getTime() - a.date.getTime());
+  ];
 }
 
 type Tx = Prisma.TransactionClient;
