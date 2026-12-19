@@ -40,7 +40,8 @@ export interface WorkspaceData {
 const num = (v: unknown) => Number(v ?? 0);
 
 function detectRole(label: string): WorkspaceRole {
-  const l = label.toLowerCase().replace(/[’‘]/g, "'");
+  // Sans accents : « Caissière » doit être reconnue comme « caissier ».
+  const l = label.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’‘]/g, "'");
   if (l.includes("administrateur principal")) return "dg";
   if (l.includes("admin")) return "admin";
   if (l.includes("coordinateur")) return "dg";
@@ -48,7 +49,7 @@ function detectRole(label: string): WorkspaceRole {
   if (l.includes("directeur") || l.includes("dg")) return "dg";
   if (l.includes("responsable")) return "resp";
   if (l.includes("comptable") || l.includes("compta")) return "compta";
-  if (l.includes("caissier") || l.includes("caisse")) return "caisse";
+  if (l.includes("caissi") || l.includes("caisse")) return "caisse";
   if (l.includes("stock") || l.includes("gestionnaire")) return "stock";
   if (l.includes("acheteur")) return "acheteur";
   if (l.includes("commercial")) return "commercial";
