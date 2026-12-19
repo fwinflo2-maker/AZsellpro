@@ -67,6 +67,8 @@ export const REPORTS: ReportDef[] = [
   { id: "sessions-caisse", group: "Trésorerie", label: "Caisse (sessions)", description: "Fond initial, entrées, sorties, théorique, compté, écart par session.", filters: ["periode", "agence"] },
   { id: "stats-clients", group: "Clients", label: "Statistiques clients", description: "Clients enregistrés et acheteurs au comptoir (avec leur vendeuse) : factures, CA HT, panier moyen, solde.", filters: ["periode", "agence"] },
   { id: "liste-clients", group: "Clients", label: "Liste des clients (relances)", description: "Clients confirmés et clients comptoir : contacts, solde dû, dernier achat.", filters: ["agence", "liste"] },
+  { id: "marge-client", group: "Ventes", label: "Marge par client", description: "CA HT, coût d'achat, marge et taux de marge par client (clients comptoir par nom d'acheteur).", filters: ["periode", "agence", "vendeuse", "categorie"], marginsOnly: true },
+  { id: "marge-mois", group: "Ventes", label: "Marge par mois", description: "CA HT, coût d'achat, marge et taux de marge mois par mois (nets des avoirs).", filters: ["periode", "agence", "vendeuse", "categorie", "client"], marginsOnly: true },
   { id: "ventes-mois", group: "Ventes", label: "Chiffre d'affaires par mois", description: "Factures et avoirs par mois : nombre de pièces, HT, TVA, TTC.", filters: ["periode", "agence", "client"] },
   { id: "compte-exploitation", group: "Exploitation", label: "Compte d'exploitation", description: "Format SYSCOHADA : marge commerciale, valeur ajoutée, EBE et résultats, par agence, avec N-1.", filters: ["periode", "agence"], marginsOnly: true },
   { id: "exploitation-differentiel", group: "Exploitation", label: "Tableau d'exploitation différentiel", description: "CA, coût variable, marge sur coût variable, charges fixes, résultat, seuil de rentabilité.", filters: ["periode", "agence"], marginsOnly: true },
@@ -675,6 +677,41 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         rows,
         totals: sumRows(rows, ["solde"], `${rows.length} client(s)`, "code"),
         note: p.clientKind === "confirmes" ? "Clients confirmés (avec compte client)." : p.clientKind === "comptoir" ? "Clients comptoir (nom saisi à la vente, sans compte client ni solde)." : "Clients confirmés (compte client) puis clients comptoir (nom saisi à la vente, sans compte client ni solde).",
+      };
+    }
+
+    case "marge-client":
+    case "marge-mois": {
+      const lines = await filteredSaleLines(p);
+      const byKey = new Map<string, { label: string; docs: Set<string>; ca: number; cost: number; margin: number }>();
+      for (const l of lines) {
+        const monthly = id === "marge-mois";
+        const key = monthly ? l.date.slice(0, 7)
+          : l.customerCode === COUNTER_CUSTOMER_CODE ? `counter|${(l.buyerName ?? "").toLowerCase()}` : l.customerId;
+        const label = monthly
+          ? new Date(`${key}-15T00:00:00Z`).toLocaleDateString("fr-FR", { month: "long", year: "numeric", timeZone: "UTC" })
+          : l.customerCode === COUNTER_CUSTOMER_CODE ? (l.buyerName ? `${l.buyerName} (comptoir)` : "Clients comptoir (sans nom)") : `${l.customerCode} — ${l.customerName}`;
+        const e = byKey.get(key) ?? { label, docs: new Set<string>(), ca: 0, cost: 0, margin: 0 };
+        if (!l.isCreditNote) e.docs.add(l.documentId);
+        e.ca += l.amount; e.cost += l.cost; e.margin += l.margin;
+        byKey.set(key, e);
+      }
+      const entries = [...byKey.entries()];
+      if (id === "marge-mois") entries.sort(([x], [y]) => x.localeCompare(y)); else entries.sort(([, x], [, y]) => y.margin - x.margin);
+      const rows: ReportRow[] = entries.map(([, e]) => ({
+        label: e.label, docs: e.docs.size, ca: round(e.ca), cost: round(e.cost), margin: round(e.margin), rate: pctOf(e.margin, e.ca),
+      }));
+      const totals = sumRows(rows, ["docs", "ca", "cost", "margin"], "Total", "label");
+      totals.rate = pctOf(num(totals.margin), num(totals.ca));
+      return {
+        columns: [
+          { key: "label", label: id === "marge-mois" ? "Mois" : "Client", wrap: true }, { key: "docs", label: "Factures", kind: "num" },
+          { key: "ca", label: "CA HT", kind: "money" }, { key: "cost", label: "Coût d'achat", kind: "money", margin: true },
+          { key: "margin", label: "Marge", kind: "money", margin: true }, { key: "rate", label: "Taux de marge", kind: "pct", margin: true },
+        ],
+        rows,
+        totals,
+        note: "Ventes nettes des avoirs. Marge = CA HT − coût d'achat des articles vendus (prix d'achat enregistré).",
       };
     }
 

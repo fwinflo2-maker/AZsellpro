@@ -2,10 +2,9 @@
 // d'une adresse). Ne concerne QUE ce profil (voir `isCashier`, classic-home.ts).
 
 const ALLOWED = [
-  "/espace", "/recherche", "/pos", "/caisse", "/caisses", "/clients",
+  "/espace", "/recherche", "/pos", "/caisse", "/caisses",
   "/ventes/factures", "/ventes/reglements",
-  "/documents", "/releves", "/mon-compte", "/securite", "/notifications",
-  "/messagerie", "/documentation",
+  "/documents", "/mon-compte",
 ];
 
 /** Pages de /caisses qu'elle ne doit pas ouvrir (réservées à la comptabilité). */

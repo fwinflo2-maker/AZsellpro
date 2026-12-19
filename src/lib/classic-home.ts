@@ -85,13 +85,16 @@ export function isCashier(ctx: SessionContext): boolean {
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
   "sale-return", "transfer", "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
+  "customer", "cash-received",
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([
   "pos", "sales-duplicates", "cash-query", "rec-clients", "st-client", "relances", "sfec",
+  "sales-all", "t-st-client", "t-st-supplier", "st-bank", "t-pieces", "st-cash", "st-safe", "st-transfers",
+  "my-security", "notifications",
 ]);
 /** Seuls menus visibles pour la caissière. */
-const CASHIER_MENUS = new Set(["Ventes", "Trésorerie", "Paramètres", "Aide"]);
+const CASHIER_MENUS = new Set(["Ventes", "Trésorerie", "Paramètres"]);
 
 interface TileDef { id: string; label: string; icon: ClassicIcon; rule: Rule }
 
@@ -252,6 +255,7 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
       L("r-agence", "Ventes par agence (boutique)", "agencies", (ctx) => rptRule(ctx, "ventes-agence")),
       L("r-categorie", "Ventes par catégorie", "categories", (ctx) => rptRule(ctx, "ventes-categorie")),
       L("r-mois", "Chiffre d'affaires par mois", "stats", (ctx) => rptRule(ctx, "ventes-mois")),
+      L("r-marge-mois", "Marge par mois", "grossProfit", (ctx) => (seesMargins(ctx) ? rptRule(ctx, "marge-mois") : null)),
       L("r-journal", "Journal des ventes", "dayBook", (ctx) => rptRule(ctx, "journal-ventes")), "sep",
       L("r-achats-stats", "Statistiques d'achats par mois", "stats", (ctx) => (ctx.can("purchases", "view") ? rptRule(ctx, "achats-statistiques") : null)),
       L("r-achats-fournisseur", "Achats par fournisseur", "purchase", (ctx) => (ctx.can("purchases", "view") ? rptRule(ctx, "achats-fournisseur") : null)),
@@ -267,6 +271,7 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
       L("r-caisse", "Caisse (sessions)", "cashIn", (ctx) => rptRule(ctx, "sessions-caisse")),
       L("r-reglements-clients", "Règlements clients", "partyIn", (ctx) => rptRule(ctx, "reglements-clients")), "sep",
       L("r-stats-clients", "Statistiques clients", "customer", (ctx) => rptRule(ctx, "stats-clients")),
+      L("r-marge-client", "Marge par client", "grossProfit", (ctx) => (seesMargins(ctx) ? rptRule(ctx, "marge-client") : null)),
       L("r-liste-clients", "Liste des clients (relances)", "customer", (ctx) => rptRule(ctx, "liste-clients")), "sep",
       L("r-exploitation", "Compte d'exploitation", "profitLoss", (ctx) => (seesMargins(ctx) ? rptRule(ctx, "compte-exploitation") : null)),
       L("r-differentiel", "Tableau d'exploitation différentiel", "grossProfit", (ctx) => (seesMargins(ctx) ? rptRule(ctx, "exploitation-differentiel") : null)),
@@ -370,7 +375,7 @@ const SIDE_DEFS: TileDef[] = [
 ];
 
 /** Raccourcis latéraux conservés pour la caissière. */
-const CASHIER_SIDE = new Set(["home", "sale", "chat"]);
+const CASHIER_SIDE = new Set(["home", "sale"]);
 
 export function classicSidebar(ctx: SessionContext): ClassicLink[] {
   const links = resolve(SIDE_DEFS, ctx);
@@ -383,6 +388,8 @@ export type SearchMode = "stock" | "prix" | "historique";
 
 export function classicSearchModes(ctx: SessionContext): SearchMode[] {
   const modes: SearchMode[] = [];
+  // Caissière : seule la consultation d'un prix.
+  if (isCashier(ctx)) return ctx.can("stock", "view") || ctx.can("sales", "view") || ctx.can("pos", "view") ? ["prix"] : [];
   if (ctx.can("stock", "view")) modes.push("stock");
   if (ctx.can("stock", "view") || ctx.can("sales", "view") || ctx.can("pos", "view")) modes.push("prix");
   if (ctx.can("stock", "view")) modes.push("historique");
