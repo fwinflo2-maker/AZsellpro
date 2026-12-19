@@ -24,11 +24,13 @@ interface ShellProfile {
 
 const SEARCH_LABELS: Record<SearchMode, string> = { stock: "Stock", prix: "Prix", historique: "Historique" };
 
-export function ClassicShell({ children, avatar = null, canValidate = false, profile, agencies, company, menus, sidebar, searchModes }: {
+export function ClassicShell({ children, avatar = null, canValidate = false, minimal = false, profile, agencies, company, menus, sidebar, searchModes }: {
   children: React.ReactNode;
   avatar?: string | null;
   /** Le profil valide des documents (sinon l'icône n'apparaît que si une demande lui est assignée). */
   canValidate?: boolean;
+  /** Profil réduit (caissière) : ni validations, ni messagerie, ni notifications, ni assistant. */
+  minimal?: boolean;
   profile: ShellProfile | null;
   agencies: { id: string; code: string; name: string }[];
   company: { name: string; legalForm: string | null; logoUrl: string | null } | null;
@@ -228,20 +230,20 @@ export function ClassicShell({ children, avatar = null, canValidate = false, pro
           ) : (
             <span className="cl-agency"><Building2 size={14} /> {profile?.agencyName ?? "Agence"}</span>
           )}
-          {(canValidate || pendingApprovals > 0) && (
+          {!minimal && (canValidate || pendingApprovals > 0) && (
             <Link href="/validation" className="cl-badge-btn" aria-label="Validations en attente">
               <ClipboardCheck size={17} />
               {pendingApprovals > 0 && <i>{pendingApprovals > 99 ? "99+" : pendingApprovals}</i>}
             </Link>
           )}
-          <Link href="/messagerie" className="cl-badge-btn" aria-label="Messagerie" title="Messagerie">
+          {!minimal && <Link href="/messagerie" className="cl-badge-btn" aria-label="Messagerie" title="Messagerie">
             <MessagesSquare size={17} />
             {chat > 0 && <i className="red">{chat > 99 ? "99+" : chat}</i>}
-          </Link>
-          <Link href="/notifications" className="cl-badge-btn" aria-label="Notifications">
+          </Link>}
+          {!minimal && <Link href="/notifications" className="cl-badge-btn" aria-label="Notifications">
             <Bell size={17} />
             {unread > 0 && <i className="red">{unread > 99 ? "99+" : unread}</i>}
-          </Link>
+          </Link>}
         </div>
       </header>
 
@@ -286,7 +288,7 @@ export function ClassicShell({ children, avatar = null, canValidate = false, pro
         <span className={locks.num ? "on" : ""}>NUM</span>
         <span>{now}</span>
       </footer>
-      {profile && <AssistantRobot firstName={profile.name.split(/\s+/)[0]} />}
+      {profile && !minimal && <AssistantRobot firstName={profile.name.split(/\s+/)[0]} />}
     </div>
   );
 }

@@ -103,6 +103,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <ClassicShell
       avatar={avatar}
       canValidate={ctx ? (["sales", "purchases", "stock", "cash", "accounting"] as const).some((m) => ctx.can(m, "validate")) : false}
+      minimal={ctx ? isCashier(ctx) : false}
       profile={ctx?.profile ?? null}
       agencies={ctx?.agencies ?? []}
       company={company}
