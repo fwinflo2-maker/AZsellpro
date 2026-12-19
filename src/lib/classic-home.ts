@@ -84,6 +84,7 @@ export function isCashier(ctx: SessionContext): boolean {
 /** Tuiles retirées du profil caissière. */
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
+  "transfer", "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([
@@ -368,8 +369,12 @@ const SIDE_DEFS: TileDef[] = [
   L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
 ];
 
+/** Raccourcis latéraux conservés pour la caissière. */
+const CASHIER_SIDE = new Set(["home", "sale", "sale-return", "chat"]);
+
 export function classicSidebar(ctx: SessionContext): ClassicLink[] {
-  return resolve(SIDE_DEFS, ctx);
+  const links = resolve(SIDE_DEFS, ctx);
+  return isCashier(ctx) ? links.filter((l) => CASHIER_SIDE.has(l.id)) : links;
 }
 
 // ─── Recherche du bandeau (Stock / Prix / Historique) ────────────────────────
