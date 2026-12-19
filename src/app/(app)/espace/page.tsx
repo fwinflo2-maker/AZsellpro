@@ -37,6 +37,7 @@ export default async function EspacePage() {
     <>
     {showWelcome && <div style={{ padding: "8px 8px 0", maxWidth: "none", margin: 0 }}><WelcomeBanner ctx={ctx} /></div>}
     <div className="cl-home">
+      {kpis.length > 0 && (
       <aside className="cl-kpis" aria-label="Indicateurs du jour">
         {kpis.map((block, i) => (
           <div key={i} className={`cl-kpi-block ${block.tone}`}>
@@ -49,6 +50,7 @@ export default async function EspacePage() {
           </div>
         ))}
       </aside>
+      )}
 
       <HomeTiles columns={columns} hidden={layout.hidden} customized={layout.order.length > 0 || layout.hidden.length > 0} />
     </div>

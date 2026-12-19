@@ -76,6 +76,22 @@ export function canInterrogateCash(ctx: SessionContext): boolean {
     ctx.can("sales", "view");
 }
 
+/** Profil caissière : interface volontairement réduite (vente, encaissement, caisse). */
+export function isCashier(ctx: SessionContext): boolean {
+  return !ctx.godMode && getWorkspaceHome(ctx).role === "caisse";
+}
+
+/** Tuiles retirées du profil caissière. */
+const CASHIER_HIDDEN_TILES = new Set([
+  "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
+]);
+/** Entrées de menu retirées du profil caissière (dans les menus conservés). */
+const CASHIER_HIDDEN_ITEMS = new Set([
+  "pos", "sales-duplicates", "cash-query", "rec-clients", "st-client", "relances", "sfec",
+]);
+/** Seuls menus visibles pour la caissière. */
+const CASHIER_MENUS = new Set(["Ventes", "Retours ventes", "Trésorerie", "Paramètres", "Aide"]);
+
 interface TileDef { id: string; label: string; icon: ClassicIcon; rule: Rule }
 
 // ─── Grille de tuiles (même ordre que l'écran d'origine : 4 colonnes) ─────────
@@ -128,6 +144,7 @@ const FIN_TILES: TileDef[] = [
 function resolve(defs: TileDef[], ctx: SessionContext): ClassicLink[] {
   const out: ClassicLink[] = [];
   for (const d of defs) {
+    if (isCashier(ctx) && CASHIER_HIDDEN_TILES.has(d.id)) continue;
     const href = d.rule(ctx);
     if (href) out.push({ id: d.id, label: d.label, icon: d.icon, href });
   }
@@ -315,12 +332,14 @@ export function classicMenus(ctx: SessionContext): ClassicMenu[] {
   const menus: ClassicMenu[] = [];
   for (const m of MENU_DEFS) {
     if (m.secondaryAdminHidden && ctx.dbUser?.role.name === SECONDARY_ADMIN_ROLE_NAME && !ctx.godMode) continue;
+    if (isCashier(ctx) && !CASHIER_MENUS.has(m.label)) continue;
     const items: (ClassicLink | "sep")[] = [];
     for (const it of m.items) {
       if (it === "sep") {
         if (items.length && items[items.length - 1] !== "sep") items.push("sep");
         continue;
       }
+      if (isCashier(ctx) && (CASHIER_HIDDEN_ITEMS.has(it.id) || CASHIER_HIDDEN_TILES.has(it.id))) continue;
       const href = it.rule(ctx);
       if (href) items.push({ id: it.id, label: it.label, icon: it.icon, href });
     }
@@ -374,6 +393,7 @@ const n = (v: unknown) => Number(v ?? 0);
 const int = (v: number) => Math.round(v).toLocaleString("fr-FR");
 
 export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[]> {
+  if (isCashier(ctx)) return [];
   const companyId = ctx.companyId!;
   const agencyIds = scopeAgencyIds(ctx);
   const day = new Date();

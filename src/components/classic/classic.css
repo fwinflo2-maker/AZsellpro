@@ -167,6 +167,7 @@
 
 /* ── Accueil : colonne KPI + grille de tuiles ───────────────────────────── */
 .cl-home { display: grid; grid-template-columns: 118px minmax(0, 1fr); gap: 6px; padding: 4px 6px 10px; min-height: 100%; }
+.cl-home:not(:has(> .cl-kpis)) { grid-template-columns: minmax(0, 1fr); }
 .cl-kpis { display: flex; flex-direction: column; gap: 4px; }
 .cl-kpi-block { padding: 6px 4px; text-align: center; border: 1px solid #c7d2e0; }
 .cl-kpi-block.blue { background: linear-gradient(180deg, var(--cl-blue), var(--cl-blue-deep)); border-color: var(--cl-blue-deep); color: #fff; }
