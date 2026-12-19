@@ -1,4 +1,8 @@
 import { connection } from "next/server";
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { isCashier } from "@/lib/classic-home";
+import { cashierMayOpen } from "@/lib/cashier-access";
 import { ClassicShell } from "@/components/classic/classic-shell";
 import { classicMenus, classicSearchModes, classicSidebar } from "@/lib/classic-home";
 import { ChangePasswordForm } from "@/components/change-password-form";
@@ -17,6 +21,12 @@ export const instant = false;
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await connection();
   const ctx = await getSessionContext();
+
+  // Caissière : seules les pages de la vente et de la caisse s'ouvrent, même par adresse directe.
+  if (ctx && isCashier(ctx)) {
+    const path = (await headers()).get("x-pathname");
+    if (path && !cashierMayOpen(path)) redirect("/espace");
+  }
 
   // Mot de passe temporaire : l'application reste inaccessible tant que
   // l'utilisateur n'a pas choisi son propre mot de passe.
