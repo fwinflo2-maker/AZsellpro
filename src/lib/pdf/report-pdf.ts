@@ -4,6 +4,8 @@ import crypto from "node:crypto";
 import PDFDocument from "pdfkit";
 import { logoPngBuffer } from "@/lib/logo-cutout";
 import { authQrCode, FOOTER_H, drawBanner, drawFooters, drawRunningHeader, fitText as fitLine, PDF_STYLE, RUNNING_TOP } from "@/lib/pdf/pdf-chrome";
+import { companyPdfStyle } from "@/lib/pdf/company-style";
+import type { PdfStyle } from "@/lib/pdf/pdf-templates";
 
 // Moteur de rapports PDF « exécutifs » (A4) — rendu professionnel commun à
 // tous les états : rapports de direction, grand livre par compte, balance,
@@ -156,15 +158,19 @@ export async function generateExecutiveReportPdf(input: {
   editedBy?: string | null;
   /** Ajoute la mention « Confidentiel — usage interne ». */
   confidential?: boolean;
+  /** Modèle de documents ; par défaut celui de l'entreprise de la session. */
+  style?: PdfStyle;
 }): Promise<Buffer> {
-  const navy = "#0B2E59";
-  const accent = "#1565D8";
-  const accentSoft = "#EAF3FF";
-  const accentLine = "#BBD7FA";
-  const border = "#D9E4F2";
-  const surface = "#F4F8FD";
-  const brandFrom = "#0A3D91";
-  const brandTo = "#1E8FFF";
+  // Modèle de documents de l'entreprise (Identité visuelle / onboarding).
+  const st = input.style ?? (await companyPdfStyle());
+  const navy = st.navy;
+  const accent = st.accent;
+  const accentSoft = st.accentSoft;
+  const accentLine = st.accentLine;
+  const border = st.border;
+  const surface = st.surface;
+  const brandFrom = st.brandFrom;
+  const brandTo = st.brandTo;
   // Couleurs des cartes d'indicateurs (rotation).
   const KPI_COLORS = ["#1565D8", "#0E9384", "#7C3AED", "#D97706", "#059669", "#DB2777", "#0891B2", "#4F46E5"];
   const ink = "#1E293B";
@@ -217,7 +223,7 @@ export async function generateExecutiveReportPdf(input: {
   };
   const newPage = () => {
     pdf.addPage();
-    drawRunningHeader(pdf, fonts, input.company.name, `${input.title} · ${input.badge}`);
+    drawRunningHeader(pdf, fonts, input.company.name, `${input.title} · ${input.badge}`, st);
     return RUNNING_TOP;
   };
   const ensure = (y: number, h: number) => (y + h > BOTTOM_LIMIT ? newPage() : y);
@@ -232,6 +238,7 @@ export async function generateExecutiveReportPdf(input: {
     title: input.title,
     badge: input.badge,
     subtitle: input.subtitle,
+    style: st,
   }) + 15;
 
   // ─── Cartouche de métadonnées (lignes de 3) ───────────────────────────────
@@ -686,7 +693,7 @@ export async function generateExecutiveReportPdf(input: {
 
         pdf.save();
         if (style === "total") pdf.rect(ML, y, CONTENT_W, maxH).fill(gradient(ML, y, CONTENT_W));
-        else if (style === "subtotal") pdf.rect(ML, y, CONTENT_W, maxH).fill("#DCEBFF");
+        else if (style === "subtotal") pdf.rect(ML, y, CONTENT_W, maxH).fill(accentSoft);
         else if (style === "opening") pdf.rect(ML, y, CONTENT_W, maxH).fill(accentSoft);
         else if (style === "section") pdf.rect(ML, y, CONTENT_W, maxH).fill("#F1F5F9");
         else if (zebra++ % 2 === 1) pdf.rect(ML, y, CONTENT_W, maxH).fill(surface);
@@ -782,6 +789,7 @@ export async function generateExecutiveReportPdf(input: {
     editedBy: input.editedBy,
     confidential: input.confidential,
     reference: `Empreinte des données : ${fingerprint}`,
+    style: st,
   });
 
   pdf.end();
