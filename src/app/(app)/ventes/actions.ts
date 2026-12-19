@@ -140,6 +140,7 @@ export async function createSalesDocAction(input: {
 export async function createCreditNoteAction(input: SalesDocPayload): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
+  if (isCashier(ctx)) return { ok: false, error: "Ce profil ne crée pas d’avoir." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };

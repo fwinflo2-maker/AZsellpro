@@ -24,7 +24,7 @@ const TABS = [
 
 const NEXT_LABEL: Record<string, string> = { QUOTE: "Commande", ORDER: "Livraison", DELIVERY: "Facture" };
 
-export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean }) {
+export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean; hideCredit?: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState(TABS.some((t) => t.key === props.initialTab) ? props.initialTab : "ALL");
   const [search, setSearch] = useState("");
@@ -120,7 +120,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       {props.canCreate && isPayable(d) && (
                         <Link className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/reglements?facture=${d.id}`}><Banknote size={13} /> Encaisser</Link>
                       )}
-                      {props.canCreate && isCreditable(d) && (
+                      {props.canCreate && !props.hideCredit && isCreditable(d) && (
                         <Link className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/avoirs?facture=${d.id}`}><RotateCcw size={13} /> Avoir</Link>
                       )}
                     </td>

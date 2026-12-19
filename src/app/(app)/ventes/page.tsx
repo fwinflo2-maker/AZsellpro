@@ -19,6 +19,7 @@ export default async function VentesPage({ searchParams }: { searchParams: Promi
       canCreate={ctx.can("sales", "create")}
       canValidate={ctx.can("sales", "validate")}
       isAdmin={canEditValidated(ctx)}
+      hideCredit={isCashier(ctx)}
     />
   );
 }

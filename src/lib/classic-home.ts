@@ -84,14 +84,14 @@ export function isCashier(ctx: SessionContext): boolean {
 /** Tuiles retirées du profil caissière. */
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
-  "transfer", "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
+  "sale-return", "transfer", "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([
   "pos", "sales-duplicates", "cash-query", "rec-clients", "st-client", "relances", "sfec",
 ]);
 /** Seuls menus visibles pour la caissière. */
-const CASHIER_MENUS = new Set(["Ventes", "Retours ventes", "Trésorerie", "Paramètres", "Aide"]);
+const CASHIER_MENUS = new Set(["Ventes", "Trésorerie", "Paramètres", "Aide"]);
 
 interface TileDef { id: string; label: string; icon: ClassicIcon; rule: Rule }
 
@@ -370,7 +370,7 @@ const SIDE_DEFS: TileDef[] = [
 ];
 
 /** Raccourcis latéraux conservés pour la caissière. */
-const CASHIER_SIDE = new Set(["home", "sale", "sale-return", "chat"]);
+const CASHIER_SIDE = new Set(["home", "sale", "chat"]);
 
 export function classicSidebar(ctx: SessionContext): ClassicLink[] {
   const links = resolve(SIDE_DEFS, ctx);
