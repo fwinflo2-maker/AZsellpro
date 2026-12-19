@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { loadDocs, requireSales } from "./data";
 import { DocumentsWindow } from "./documents-window";
+import { isCashier } from "@/lib/classic-home";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 
 export const instant = false;
@@ -13,7 +14,7 @@ export default async function VentesPage({ searchParams }: { searchParams: Promi
   return (
     <DocumentsWindow
       key={tab}
-      docs={await loadDocs(ctx)}
+      docs={isCashier(ctx) ? (await loadDocs(ctx)).filter((d) => d.type === "INVOICE" || d.type === "CREDIT_NOTE") : await loadDocs(ctx)}
       initialTab={tab}
       canCreate={ctx.can("sales", "create")}
       canValidate={ctx.can("sales", "validate")}

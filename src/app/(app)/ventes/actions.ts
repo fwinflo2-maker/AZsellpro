@@ -11,6 +11,7 @@ import {
   registerCustomerPayment,
   type SalesLineInput,
 } from "@/lib/sales";
+import { isCashier } from "@/lib/classic-home";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
 
 export interface ActionResult {
@@ -106,6 +107,7 @@ export async function createSalesDocAction(input: {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
+  if (isCashier(ctx) && input.type !== "INVOICE") return { ok: false, error: "Ce profil ne crée ni devis, ni proforma, ni commande, ni livraison." };
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
@@ -290,6 +292,7 @@ export async function validateInvoiceAction(documentId: string): Promise<ActionR
 export async function convertSalesDocAction(documentId: string, target?: "INVOICE"): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
+  if (isCashier(ctx)) return { ok: false, error: "Ce profil ne convertit ni devis ni commande." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
 
   const existing = await prisma.salesDocument.findFirst({
