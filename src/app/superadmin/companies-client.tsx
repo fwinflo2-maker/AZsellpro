@@ -1,6 +1,7 @@
 "use client";
 
 import { GodModeButton } from "./god-mode-button";
+import { DeleteCompanyButton } from "./entreprises/[id]/delete-company-button";
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowRight } from "lucide-react";
@@ -71,7 +72,8 @@ export function SuperadminCompanies({ companies, initialFilter }: { companies: C
                 </td>
                 <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
                   <GodModeButton companyId={c.id} companyName={c.name} compact />
-                  <Link className="btn btn-secondary btn-sm" href={`/superadmin/entreprises/${c.id}`}>Gérer <ArrowRight size={13} /></Link>
+                  <Link className="btn btn-secondary btn-sm" href={`/superadmin/entreprises/${c.id}`}>Gérer <ArrowRight size={13} /></Link>{" "}
+                  <DeleteCompanyButton companyId={c.id} companyName={c.name} agencies={c.agencies} users={c.users} compact />
                 </td>
               </tr>
             ))}

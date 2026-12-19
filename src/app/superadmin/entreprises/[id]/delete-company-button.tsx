@@ -6,7 +6,8 @@ import { Trash2, X } from "lucide-react";
 import { deleteCompanyAction } from "../../actions";
 import { Spinner } from "@/components/spinner";
 
-export function DeleteCompanyButton({ companyId, companyName, agencies, users }: {
+export function DeleteCompanyButton({ companyId, companyName, agencies, users, compact }: {
+  compact?: boolean;
   companyId: string;
   companyName: string;
   agencies: number;
@@ -34,7 +35,7 @@ export function DeleteCompanyButton({ companyId, companyName, agencies, users }:
   return (
     <>
       <button type="button" className="btn btn-danger btn-sm" onClick={() => { setConfirmName(""); setError(null); setOpen(true); }}>
-        <Trash2 size={14} /> Supprimer l&apos;entreprise
+        <Trash2 size={14} /> {compact ? "Supprimer" : "Supprimer l'entreprise"}
       </button>
 
       {open && (

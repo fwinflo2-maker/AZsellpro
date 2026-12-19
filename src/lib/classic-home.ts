@@ -303,12 +303,6 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
     ],
   },
   {
-    label: "Suppression",
-    items: [
-      L("purge", "Supprimer commandes et achats sans trace", "danger", (ctx) => (ctx.isPrincipal || ctx.godMode ? "/suppression" : null)),
-    ],
-  },
-  {
     label: "Aide",
     items: [
       L("messaging", "Messagerie interne", "chat", () => "/messagerie"),
