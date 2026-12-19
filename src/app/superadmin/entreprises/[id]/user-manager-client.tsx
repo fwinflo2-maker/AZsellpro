@@ -3,6 +3,7 @@
 import { useState, useTransition, type CSSProperties } from "react";
 import { KeyRound, Pencil, Power, Trash2, X } from "lucide-react";
 import { Spinner } from "@/components/spinner";
+import { GodModeButton } from "../../god-mode-button";
 import {
   deleteCompanyUserAction,
   resetCompanyUserPasswordAction,
@@ -29,9 +30,10 @@ const inputStyle: CSSProperties = {
 };
 
 export function UserManager({
-  companyId, users, roles, agencies,
+  companyId, companyName, users, roles, agencies,
 }: {
   companyId: string;
+  companyName: string;
   users: UserRow[];
   roles: RoleRow[];
   agencies: AgencyOpt[];
@@ -130,6 +132,7 @@ export function UserManager({
                   <td className="cell-muted num">{u.lastLoginAt ? u.lastLoginAt.slice(0, 16).replace("T", " ") : "—"}</td>
                   <td><span className={`pill ${u.isActive ? "green" : "gray"}`}><i />{u.isActive ? "Actif" : "Inactif"}</span></td>
                   <td style={{ textAlign: "right", whiteSpace: "nowrap" }}>
+                    {u.isActive && <GodModeButton compact companyId={companyId} companyName={companyName} userId={u.id} userLabel={u.email} />}
                     <button className="icon-btn" onClick={() => resetPassword(u)} disabled={pending} title="Réinitialiser le mot de passe" aria-label="Réinitialiser le mot de passe">
                       <KeyRound size={14} />
                     </button>

@@ -16,13 +16,16 @@ import { getSuperAdminContext } from "@/lib/superadmin";
 
 const GOD_HOURS = 2;
 
-export async function enterGodModeAction(companyId: string): Promise<{ ok: boolean; error?: string }> {
+/** `userId` : entre avec la session d'un sous-compte précis de l'entreprise (sinon l'administrateur principal). */
+export async function enterGodModeAction(companyId: string, userId?: string): Promise<{ ok: boolean; error?: string }> {
   // Une entreprise suspendue reste accessible : seul le superadministrateur y entre.
   const ctx = await getSuperAdminContext();
   if (!ctx) return { ok: false, error: "Session superadministrateur expirée." };
 
   const user = await prisma.user.findFirst({
-    where: { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } },
+    where: userId
+      ? { id: userId, companyId, isActive: true }
+      : { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } },
     include: {
       role: { include: { permissions: true, specialRights: true } },
       agencies: { include: { agency: true, role: { include: { permissions: true, specialRights: true } } } },
@@ -30,7 +33,9 @@ export async function enterGodModeAction(companyId: string): Promise<{ ok: boole
       specialRightOverrides: true,
     },
   });
-  if (!user) return { ok: false, error: "Créez d'abord l'administrateur principal de cette entreprise." };
+  if (!user) {
+    return { ok: false, error: userId ? "Compte introuvable ou désactivé." : "Créez d'abord l'administrateur principal de cette entreprise." };
+  }
 
   const h = await headers();
   const session = await createUserSession(user.id, {
@@ -40,7 +45,7 @@ export async function enterGodModeAction(companyId: string): Promise<{ ok: boole
   });
   await logAudit({
     companyId, userId: user.id, action: "login", entity: PRINCIPAL_AUDIT_ENTITY, entityId: user.id,
-    detail: `Mode God ouvert par ${ctx.admin.email}`,
+    detail: `Mode God ouvert par ${ctx.admin.email}${userId ? ` (compte ${user.email})` : ""}`,
   });
 
   const store = await cookies();

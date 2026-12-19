@@ -209,6 +209,7 @@ export default async function SuperadminCompanyPage({ params, searchParams }: { 
 
       {tab === "utilisateurs" && <UserManager
         companyId={company.id}
+        companyName={company.name}
         users={users.map((u) => ({
           id: u.id,
           name: u.name,
