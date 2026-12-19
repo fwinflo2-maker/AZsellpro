@@ -5,6 +5,7 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { setSetting, deleteSetting } from "@/lib/settings";
+import { isHexColor, PDF_TEMPLATE_KEY, PDF_TEMPLATES } from "@/lib/pdf/pdf-templates";
 
 const MAX_IMAGE_CHARS = 1_400_000; // ≈ 1 Mo d'image une fois décodée
 
@@ -54,4 +55,19 @@ export async function saveBrandingAction(input: {
   });
   revalidatePath("/", "layout");
   return { ok: true, message: "Logo et en-tête enregistrés : ils apparaissent sur toutes les factures, devis, bons et PDF." };
+}
+
+/** Modèle des documents commerciaux (catalogue `lib/pdf/pdf-templates.ts`) et couleur de marque. */
+export async function savePdfTemplateAction(input: { id: string; color: string | null }): Promise<{ ok: boolean; error?: string; message?: string }> {
+  const ctx = await getSessionContext();
+  if (!ctx?.companyId) return { ok: false, error: "Session requise." };
+  if (ctx.profile.scope === "agency" || !ctx.can("administration", "edit")) {
+    return { ok: false, error: "Réservé à l'administrateur de l'entreprise." };
+  }
+  const tpl = PDF_TEMPLATES.find((t) => t.id === input.id);
+  if (!tpl) return { ok: false, error: "Modèle inconnu." };
+  const color = isHexColor(input.color) ? input.color : null;
+  await setSetting({ companyId: ctx.companyId, dbUser: ctx.dbUser }, PDF_TEMPLATE_KEY, { id: tpl.id, ...(color ? { color } : {}) });
+  revalidatePath("/", "layout");
+  return { ok: true, message: `Modèle « ${tpl.name} » appliqué à toutes les factures, devis, avoirs et bons.` };
 }

@@ -11,16 +11,26 @@ import { ResetAdminPasswordButton } from "./reset-admin-button";
 import { PRINCIPAL_ROLE_NAME } from "@/lib/principal-admin";
 import { PrincipalAdminCard } from "./principal-admin-card";
 import { GodModeButton } from "../../god-mode-button";
+import { CompanyActions } from "../../company-actions";
+import { companyOverviews } from "@/lib/superadmin-overview";
 
 export const instant = false;
 
 const TYPE_LABEL: Record<string, string> = { AGENCE: "Agence", DEPOT: "Dépôt", POINT_OF_SALE: "Point de vente" };
 
-export default async function SuperadminCompanyPage({ params }: { params: Promise<{ id: string }> }) {
+const TABS = [
+  { key: "apercu", label: "Aperçu" },
+  { key: "agences", label: "Agences" },
+  { key: "utilisateurs", label: "Utilisateurs" },
+] as const;
+
+export default async function SuperadminCompanyPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ onglet?: string }> }) {
   await connection();
   const ctx = await getSuperAdminContext();
   if (!ctx) redirect("/connexion");
   const { id } = await params;
+  const { onglet } = await searchParams;
+  const tab = TABS.find((t) => t.key === onglet)?.key ?? "apercu";
 
   const company = await prisma.company.findUnique({
     where: { id },
@@ -36,6 +46,7 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
     },
   });
   if (!company) notFound();
+  const overview = (await companyOverviews(new Date())).find((c) => c.id === company.id);
 
   const users = await prisma.user.findMany({
     where: { companyId: company.id },
@@ -96,7 +107,7 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
     <div className="page-stack" style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div className="page-head">
         <div>
-          <span className="eyebrow"><Link href="/superadmin" style={{ color: "var(--accent-strong)" }}>← Toutes les entreprises</Link></span>
+          <span className="eyebrow"><Link href="/superadmin/entreprises" style={{ color: "var(--accent-strong)" }}>← Toutes les entreprises</Link></span>
           <h1>{company.name}</h1>
           <p>
             {[company.legalForm, company.taxId, company.rccm].filter(Boolean).join(" · ") || "Entreprise enregistrée"}
@@ -104,16 +115,24 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
           </p>
         </div>
         <div className="head-actions">
-          <span className={`pill ${company.isActive ? "green" : "gray"}`}><i />{company.isActive ? "Active" : "Inactive"}</span>
+          <span className={`pill ${!company.isActive ? "gray" : overview?.setupPending ? "amber" : "green"}`}><i />{!company.isActive ? "Suspendue" : overview?.setupPending ? "À configurer" : "Active"}</span>
           <GodModeButton companyId={company.id} companyName={company.name} />
-          <DeleteCompanyButton
-            companyId={company.id}
-            companyName={company.name}
-            agencies={company._count.agencies}
-            users={company._count.users}
-          />
         </div>
       </div>
+
+      {overview && <CompanyActions company={overview} />}
+
+      <nav className="sa-tabs" aria-label="Sections de l'entreprise">
+        {TABS.map((t) => (
+          <Link key={t.key} href={`/superadmin/entreprises/${company.id}?onglet=${t.key}`} className={`sa-tab ${tab === t.key ? "is-active" : ""}`} aria-current={tab === t.key ? "page" : undefined}>
+            {t.label}
+            {t.key === "agences" && <b>{company._count.agencies}</b>}
+            {t.key === "utilisateurs" && <b>{company._count.users}</b>}
+          </Link>
+        ))}
+      </nav>
+
+      {tab === "apercu" && (<>
 
       <section className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
         <PrincipalAdminCard companyId={company.id} login={principal?.email ?? null} />
@@ -153,8 +172,6 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
         )}
       </section>
 
-      <AgencyManager companyId={company.id} agencies={agencyRows} />
-
       <section className="card">
         <header className="card-head">
           <div>
@@ -181,7 +198,16 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
         </div>
       </section>
 
-      <UserManager
+      <section className="card" style={{ borderColor: "var(--red)" }}>
+        <header className="card-head"><div><h2 style={{ color: "var(--red)" }}>Zone sensible</h2><p>La suppression efface définitivement l’entreprise, ses agences, utilisateurs et données.</p></div>
+          <DeleteCompanyButton companyId={company.id} companyName={company.name} agencies={company._count.agencies} users={company._count.users} />
+        </header>
+      </section>
+      </>)}
+
+      {tab === "agences" && <AgencyManager companyId={company.id} agencies={agencyRows} />}
+
+      {tab === "utilisateurs" && <UserManager
         companyId={company.id}
         users={users.map((u) => ({
           id: u.id,
@@ -195,7 +221,7 @@ export default async function SuperadminCompanyPage({ params }: { params: Promis
         }))}
         roles={roles}
         agencies={company.agencies.map((a) => ({ id: a.id, code: a.code, name: a.name }))}
-      />
+      />}
     </div>
   );
 }

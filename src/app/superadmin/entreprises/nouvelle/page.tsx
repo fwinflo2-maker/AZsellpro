@@ -14,7 +14,7 @@ export default async function NewCompanyPage() {
   return (
     <div className="page-stack" style={{ display: "grid", gap: 16 }}>
       <div>
-        <Link href="/superadmin" className="cell-muted">← Tableau de bord</Link>
+        <Link href="/superadmin/entreprises" className="cell-muted">← Entreprises</Link>
         <h1 style={{ margin: "6px 0 0", fontSize: 22 }}>Créer une entreprise</h1>
       </div>
       <CreateCompany />

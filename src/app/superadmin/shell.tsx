@@ -32,7 +32,7 @@ export function SuperadminShell({ admin, children }: {
 
   const NAV: { href: string; label: string; icon: ClassicIcon; exact: boolean }[] = [
     { href: "/superadmin", label: "Tableau de bord", icon: "dashboard", exact: true },
-    { href: "/superadmin/entreprises/nouvelle", label: "Créer une entreprise", icon: "company", exact: true },
+    { href: "/superadmin/entreprises", label: "Entreprises", icon: "company", exact: false },
     { href: "/superadmin/activite", label: "Activité", icon: "activity", exact: false },
     { href: "/superadmin/postes", label: "Postes desktop", icon: "desktop", exact: false },
     { href: "/superadmin/parametres", label: "Paramètres", icon: "settings", exact: false },

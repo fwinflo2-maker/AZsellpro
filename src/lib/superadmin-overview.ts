@@ -103,3 +103,41 @@ export async function platformActivity(now: Date, companies: CompanyOverview[]) 
 
   return { logins, created, failed7d };
 }
+
+export interface PlatformInsights {
+  /** Actions métier tracées sur 30 jours, par entreprise (hors connexions). */
+  usage: Map<string, number>;
+  /** Échecs de connexion sur 7 jours, par entreprise. */
+  failedByCompany: Map<string, number>;
+  /** Dernières entrées en mode God (30 jours). */
+  god: { companyId: string; detail: string; at: Date }[];
+  /** Connexions réussies des 30 jours précédents (pour la tendance). */
+  loginsPrev: number;
+  staleDevices: number;
+  superSessions: number;
+}
+
+export async function platformInsights(now: Date): Promise<PlatformInsights> {
+  const since30 = new Date(now.getTime() - 30 * DAY);
+  const since7 = new Date(now.getTime() - 7 * DAY);
+  const prev60 = new Date(now.getTime() - 60 * DAY);
+  const [usage, failed, god, loginsPrev, staleDevices, superSessions] = await Promise.all([
+    prisma.auditLog.groupBy({ by: ["companyId"], where: { createdAt: { gte: since30 }, action: { notIn: ["login", "login_failed"] } }, _count: { _all: true } }),
+    prisma.auditLog.groupBy({ by: ["companyId"], where: { action: "login_failed", createdAt: { gte: since7 } }, _count: { _all: true } }),
+    prisma.auditLog.findMany({
+      where: { detail: { startsWith: "Mode God ouvert" }, createdAt: { gte: since30 } },
+      orderBy: { createdAt: "desc" }, take: 5, select: { companyId: true, detail: true, createdAt: true },
+    }),
+    prisma.auditLog.count({ where: { action: "login", createdAt: { gte: prev60, lt: since30 } } }),
+    prisma.device.count({ where: { revokedAt: null, lastSeenAt: { lt: since7 } } }),
+    prisma.superAdminSession.count({ where: { revokedAt: null, expiresAt: { gt: now } } }),
+  ]);
+  return {
+    usage: new Map(usage.map((u) => [u.companyId, u._count._all])),
+    failedByCompany: new Map(failed.map((u) => [u.companyId, u._count._all])),
+    god: god.map((g) => ({ companyId: g.companyId, detail: g.detail ?? "", at: g.createdAt })),
+    loginsPrev,
+    staleDevices,
+    superSessions,
+  };
+}

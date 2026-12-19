@@ -5,6 +5,8 @@ import { prisma } from "@/lib/prisma";
 import { getSettings } from "@/lib/settings";
 import { AdminTabs } from "../admin-tabs";
 import { BrandingClient } from "./branding-client";
+import { TemplatePicker } from "./template-picker";
+import { PDF_TEMPLATE_KEY, parseTemplateChoice } from "@/lib/pdf/pdf-templates";
 
 export const instant = false;
 
@@ -28,6 +30,7 @@ export default async function IdentiteVisuellePage() {
     const v = docSettings.get(k)?.value;
     return typeof v === "string" ? v : "";
   };
+  const tplChoice = parseTemplateChoice(docSettings.get(PDF_TEMPLATE_KEY)?.value ?? null);
 
   return (
     <div className="page-stack">
@@ -52,6 +55,12 @@ export default async function IdentiteVisuellePage() {
           documentHeader: str("document.header"),
           documentFooter: str("document.footer"),
         }}
+      />
+      <TemplatePicker
+        canEdit={ctx.can("administration", "edit")}
+        companyName={company?.name ?? ""}
+        logoUrl={company?.logoUrl ?? ""}
+        initial={{ id: tplChoice.id, color: tplChoice.color ?? null }}
       />
     </div>
   );

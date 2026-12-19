@@ -13,6 +13,7 @@ import {
 import {
   authQrCode, BAND_H, FOOTER_H, brandGradient, drawBanner, drawFooters, drawRunningHeader, fitText, PDF_STYLE, RUNNING_TOP,
 } from "@/lib/pdf/pdf-chrome";
+import { resolvePdfStyle } from "@/lib/pdf/pdf-templates";
 
 // ─── Polices Unicode embarquées ──────────────────────────────────────────────
 
@@ -62,7 +63,9 @@ function isPdfImage(buf: Buffer | null): buf is Buffer {
 
 export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promise<Buffer> {
   const { doc: d, company, customer, agency, template, lines, payments } = data;
-  const theme = PDF_STYLE;
+  // Modèle choisi par l'entreprise (onboarding ou Identité visuelle).
+  const theme = company.pdfTemplate ? resolvePdfStyle(company.pdfTemplate) : PDF_STYLE;
+  const lined = theme.table === "lined";
   const showPrices = template?.showPrices ?? true;
   const showLogo = template?.showLogo ?? true;
   // Logo défini par l'administrateur, détouré. Aucun logo de la plateforme n'est substitué.
@@ -99,10 +102,10 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   const CONTENT_W = PAGE_W - ML - MR; // 515.28
   const BOTTOM_LIMIT = PAGE_H - FOOTER_H;
 
-  const grad = (x: number, yy: number, w: number) => brandGradient(pdf, x, yy, w);
+  const grad = (x: number, yy: number, w: number) => brandGradient(pdf, x, yy, w, theme);
   const nextPage = () => {
     pdf.addPage();
-    drawRunningHeader(pdf, fonts, company.name, `${d.typeLabel} ${d.reference}`);
+    drawRunningHeader(pdf, fonts, company.name, `${d.typeLabel} ${d.reference}`, theme);
     return RUNNING_TOP;
   };
 
@@ -141,6 +144,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
       badge: d.reference,
       subtitle: origin,
       agency: agency ? { name: agency.name, code: agency.code, address: agency.address, phone: agency.phone ?? null } : null,
+      style: theme,
     });
     y = BAND_H + 18;
   }
@@ -234,9 +238,13 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
 
   const drawTableHeader = (topY: number) => {
     pdf.save();
-    pdf.roundedRect(ML, topY, CONTENT_W, 22, 4).fill(grad(ML, topY, CONTENT_W));
+    if (lined) {
+      pdf.moveTo(ML, topY + 22).lineTo(ML + CONTENT_W, topY + 22).lineWidth(1.4).strokeColor(theme.accent).stroke();
+    } else {
+      pdf.roundedRect(ML, topY, CONTENT_W, 22, 4).fill(grad(ML, topY, CONTENT_W));
+    }
     pdf.restore();
-    pdf.font(fonts.bold).fontSize(7.2).fillColor("#FFFFFF");
+    pdf.font(fonts.bold).fontSize(7.2).fillColor(lined ? theme.accent : "#FFFFFF");
     for (const c of cols) cell(c, c.label, topY + 7);
     return topY + 22;
   };
@@ -271,7 +279,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
       }
       if (y + rowH > BOTTOM_LIMIT) continued();
 
-      if (i % 2 === 1) {
+      if (i % 2 === 1 && !lined) {
         pdf.save();
         pdf.rect(ML, y, CONTENT_W, rowH).fill(theme.surface);
         pdf.restore();
@@ -290,9 +298,14 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
     if (y + 20 > BOTTOM_LIMIT) continued();
     const quantity = Math.round(lines.reduce((a, l) => a + l.quantity, 0) * 1000) / 1000;
     pdf.save();
-    pdf.rect(ML, y, CONTENT_W, 20).fill(grad(ML, y, CONTENT_W));
+    if (lined) {
+      pdf.rect(ML, y, CONTENT_W, 20).fill(theme.accentSoft);
+      pdf.moveTo(ML, y + 20).lineTo(ML + CONTENT_W, y + 20).lineWidth(1.4).strokeColor(theme.accent).stroke();
+    } else {
+      pdf.rect(ML, y, CONTENT_W, 20).fill(grad(ML, y, CONTENT_W));
+    }
     pdf.restore();
-    pdf.font(fonts.bold).fontSize(7.8).fillColor("#FFFFFF");
+    pdf.font(fonts.bold).fontSize(7.8).fillColor(lined ? theme.navy : "#FFFFFF");
     cell(cols[0], "Total", y + 6);
     pdf.font(fonts.monoBold);
     cell(cols.find((c) => c.key === "qty")!, `${quantity}`, y + 6);
@@ -511,7 +524,7 @@ export async function generateDocumentPdfBuffer(data: PrintDocumentData): Promis
   }
 
   // ─── Pied de page paginé sur toutes les pages ────────────────────────────
-  drawFooters(pdf, fonts, { companyName: company.name, reference: `Réf. ${d.reference}`, qr: qrBuffer });
+  drawFooters(pdf, fonts, { companyName: company.name, reference: `Réf. ${d.reference}`, qr: qrBuffer, style: theme });
 
   pdf.end();
   return done;

@@ -98,6 +98,8 @@ export interface PrintDocumentData {
     logoUrl: string | null;
     /** Bannière d'en-tête (papier à en-tête) — remplace le bloc logo/raison sociale. */
     headerImageUrl?: string | null;
+    /** Modèle de document choisi (clé `document.pdf_template`). */
+    pdfTemplate?: { id: string; color?: string | null } | null;
     currency: string;
     country: string;
     bankName?: string | null;

@@ -1,4 +1,5 @@
 import { logoDisplayUrl } from "@/lib/logo-cutout";
+import { PDF_TEMPLATE_KEY, parseTemplateChoice } from "@/lib/pdf/pdf-templates";
 // Documents imprimables et PDF (factures, devis, BL, BC, avoirs, achats).
 // Charge les données complètes (société, agence, tiers, lignes, règlements,
 // coordonnées bancaires, modèle de document) pour <PrintDocument> et le moteur PDF.
@@ -35,15 +36,17 @@ const TEMPLATE_CODE: Record<DocType, string> = {
 
 async function loadCompanyDocDefaults(companyId: string) {
   const rows = await prisma.companySetting.findMany({
-    where: { companyId, key: { in: ["document.header", "document.footer", "document.quote_label", "document.header_image"] } },
+    where: { companyId, key: { in: ["document.header", "document.footer", "document.quote_label", "document.header_image", PDF_TEMPLATE_KEY] } },
     select: { key: true, value: true },
   });
   const map = new Map(rows.map((r) => [r.key, typeof r.value === "string" ? r.value.trim() : ""]));
+  const tplRow = rows.find((r) => r.key === PDF_TEMPLATE_KEY);
   return {
     headerText: map.get("document.header") || null,
     footerText: map.get("document.footer") || null,
     quoteLabel: map.get("document.quote_label") || null,
     headerImageUrl: map.get("document.header_image") || null,
+    pdfTemplate: tplRow ? parseTemplateChoice(tplRow.value) : null,
   };
 }
 
@@ -229,6 +232,7 @@ export async function getPrintDocument(documentId: string, companyId: string): P
       ...companyRow,
       logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
+      pdfTemplate: docDefaults.pdfTemplate,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
       bankName: primaryBank?.bankName ?? null,
       bankAccount: primaryBank?.accountNumber ?? null,
@@ -316,6 +320,7 @@ export async function getPurchaseOrderPrintDocument(orderId: string, companyId: 
       ...companyRow,
       logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
+      pdfTemplate: docDefaults.pdfTemplate,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
     template: mergeTemplateWithCompanyDefaults(template, docDefaults),
@@ -461,6 +466,7 @@ export async function getSupplierInvoicePrintDocument(invoiceId: string, company
       ...companyRow,
       logoUrl: await logoDisplayUrl(companyRow.logoUrl),
       headerImageUrl: docDefaults.headerImageUrl,
+      pdfTemplate: docDefaults.pdfTemplate,
       shareCapital: companyRow.shareCapital != null ? Number(companyRow.shareCapital) : null,
     },
     template: mergeTemplateWithCompanyDefaults(null, docDefaults),

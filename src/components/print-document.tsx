@@ -11,6 +11,8 @@ import {
 } from "@/lib/document-helpers";
 import { amount, dateFr } from "@/lib/format";
 import { QrCode } from "@/components/qr-code";
+import { pdfStyleCssVars, resolvePdfStyle } from "@/lib/pdf/pdf-templates";
+import type { CSSProperties } from "react";
 
 const MUTED = "#64748b";
 
@@ -178,6 +180,7 @@ export function PrintDocument({ data, showQr = true, format = "a4" }: { data: Pr
   const { doc, company, customer, agency, template, lines, payments } = data;
   const showPrices = template?.showPrices ?? true;
   const showLogo = template?.showLogo ?? true;
+  const tplStyle = resolvePdfStyle(company.pdfTemplate);
   const statusLabel = doc.statusLabel || STATUS_LABELS[doc.status] || doc.status;
   const legalBits = [
     company.legalForm,
@@ -207,7 +210,7 @@ export function PrintDocument({ data, showQr = true, format = "a4" }: { data: Pr
   const totalQty = Math.round(lines.reduce((a, l) => a + l.quantity, 0) * 1000) / 1000;
 
   return (
-    <div className="print-sheet pd-premium">
+    <div className={`print-sheet pd-premium pd-h-${tplStyle.header} pd-t-${tplStyle.table}`} style={pdfStyleCssVars(tplStyle) as CSSProperties}>
       {/* ─── Bandeau, identique à celui des états ────────────────────────── */}
       {company.headerImageUrl ? (
         <>

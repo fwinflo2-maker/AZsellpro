@@ -60,16 +60,16 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Compte ouvert avec le seul nom de l'administrateur : l'entreprise est à
   // renseigner avant d'entrer dans l'application.
-  if (ctx?.companyId && ctx.can("administration", "edit") && (await isSetupPending(ctx.companyId))) {
+  if (ctx?.companyId && !ctx.godMode && ctx.can("administration", "edit") && (await isSetupPending(ctx.companyId))) {
     return (
       <div className="login-scene">
-        <main className="login-glass" style={{ maxWidth: 560 }}>
+        <main className="login-glass" style={{ maxWidth: 940, width: "min(940px, 96vw)" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 18 }}>
             <span style={{ fontSize: 10, fontWeight: 750, letterSpacing: "1.4px", textTransform: "uppercase", color: "var(--accent-strong)" }}>
               AZsellpro+ · Première connexion
             </span>
             <h1 style={{ margin: 0, fontSize: 22, color: "var(--ink)" }}>Votre entreprise</h1>
-            <p style={{ margin: 0, color: "var(--muted)", fontSize: 12.5 }}>Bienvenue {ctx.dbUser?.name}. Renseignez votre société pour ouvrir votre espace.</p>
+            <p style={{ margin: 0, color: "var(--muted)", fontSize: 12.5 }}>Bienvenue {ctx.dbUser?.name}. En cinq étapes, configurez votre société, votre activité, votre identité visuelle et le modèle de vos factures.</p>
           </div>
           <CompanySetup needsAgency={ctx.agencies.length === 0} />
         </main>

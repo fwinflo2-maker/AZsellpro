@@ -23,7 +23,7 @@ export function DeleteCompanyButton({ companyId, companyName, agencies, users }:
     startTransition(async () => {
       const res = await deleteCompanyAction(companyId);
       if (res.ok) {
-        router.push("/superadmin");
+        router.push("/superadmin/entreprises");
         router.refresh();
       } else {
         setError(res.error ?? "Erreur.");
