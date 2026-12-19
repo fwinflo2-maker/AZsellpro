@@ -1,0 +1,40 @@
+appId: com.azsellpro.erp
+productName: AZsellpro+
+copyright: Copyright © 2026 AZsellpro+
+directories:
+  output: dist-desktop
+  buildResources: build-resources
+files:
+  - electron/dist/**/*
+  - electron/*.html
+  - package.json
+  # Le processus principal n'utilise que des modules natifs Node
+  # (node:sqlite, node:crypto…) : aucune dépendance npm n'est requise
+  # à l'exécution — on exclut node_modules pour ne pas embarquer le
+  # code serveur (Next/Prisma) dans le client Windows.
+  - "!node_modules/**"
+  - "!**/*.map"
+asar: true
+icon: build-resources/icon.png
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: msi
+      arch:
+        - x64
+  artifactName: "AZsellpro+-Setup-${version}-${arch}.${ext}"
+nsis:
+  oneClick: false
+  perMachine: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: AZsellpro+
+  installerLanguages:
+    - fr_FR
+    - en_US
+msi:
+  artifactName: "AZsellpro+-${version}-${arch}.${ext}"
+publish: null

@@ -2,7 +2,8 @@
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, PackageCheck, Plus, Printer, Send, Trash2, Truck, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, PackageCheck, Plus, Send, Trash2, Truck, XCircle } from "lucide-react";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -191,9 +192,7 @@ export function TransfertsWindow(props: {
                     {t.lines.map((l) => `${l.item} ×${amount(l.quantity)}`).join(", ")}
                   </small>
                   <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                    <a className="btn btn-secondary btn-sm" href={`/api/transferts/${t.id}/pdf`} target="_blank" rel="noopener">
-                      <Printer size={13} /> Reçu
-                    </a>
+                    <PdfPreviewButton url={`/api/transferts/${t.id}/pdf`} title={`Reçu de transfert ${t.reference}`} label="Aperçu / Imprimer" className="btn btn-secondary btn-sm" />
                     {t.status === "REQUESTED" && props.canValidate && inScope(t) && (
                       <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(t.id, validateTransferAction, `Transfert ${t.reference} validé.`)}>
                         {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
@@ -239,7 +238,7 @@ export function TransfertsWindow(props: {
                   <td>{t.target}</td>
                   <td className="cell-muted" style={{ fontSize: 12 }}>{t.lines.map((l) => `${l.item} ×${amount(l.received || l.quantity)}`).join(", ")}</td>
                   <td><span className={`pill ${PILL[t.status] ?? "gray"}`}><i />{t.statusLabel}</span></td>
-                  <td><a className="btn btn-secondary btn-sm" href={`/api/transferts/${t.id}/pdf`} target="_blank" rel="noopener" aria-label={`Reçu du transfert ${t.reference}`}><Printer size={13} /> Reçu</a></td>
+                  <td><PdfPreviewButton url={`/api/transferts/${t.id}/pdf`} title={`Reçu de transfert ${t.reference}`} label="Aperçu / Imprimer" className="btn btn-secondary btn-sm" /></td>
                 </tr>
               ))}
               {history.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun transfert terminé.</td></tr>}

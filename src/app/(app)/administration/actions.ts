@@ -14,6 +14,7 @@ import {
   notifySecurity, revokeAllUserSessions,
 } from "@/lib/security";
 import { hiddenRole, hiddenUser, isReservedRoleName } from "@/lib/principal-admin";
+import { normalizeLogin } from "@/lib/login-id";
 
 export interface AdminResult {
   ok: boolean;
@@ -279,7 +280,7 @@ export async function saveUserAction(input: {
   );
   if (draftErrors.length) return { ok: false, error: draftErrors[0].message };
   const name = input.name.trim();
-  const email = input.email.trim().toLowerCase();
+  const email = normalizeLogin(input.email);
 
   try {
     const role = await prisma.role.findFirst({ where: { id: input.roleId, OR: [{ companyId }, { companyId: null }], ...hiddenRole } });

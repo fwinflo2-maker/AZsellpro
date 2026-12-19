@@ -8,6 +8,7 @@ import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
 import { registerAdvanceAction } from "../ventes/actions";
 import { EncaissementTabs } from "./encaissement-tabs";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import type { Advance } from "@/lib/advances";
 
 type Method = "cash" | "bank" | "mobile_money" | "check";
@@ -133,7 +134,7 @@ export function AdvanceWindow(props: {
           </header>
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Date</th><th>Client</th><th>Mode</th><th className="num">Versé</th><th className="num">Servi</th><th className="num">Reste</th></tr></thead>
+              <thead><tr><th>Date</th><th>Client</th><th>Mode</th><th className="num">Versé</th><th className="num">Servi</th><th className="num">Reste</th><th>Reçu</th></tr></thead>
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
@@ -143,9 +144,10 @@ export function AdvanceWindow(props: {
                     <td className="num">{amount(a.amount)}</td>
                     <td className="num cell-muted">{amount(a.used)}</td>
                     <td className="num cell-strong" style={{ color: a.remaining > 0.005 ? "var(--green)" : undefined }}>{a.remaining > 0.005 ? "+ " : ""}{amount(a.remaining)}</td>
+                    <td><PdfPreviewButton url={`/api/reglements/${a.id}/pdf?kind=client`} title={`Reçu d'avance — ${a.customer}`} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                   </tr>
                 ))}
-                {rows.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune avance.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune avance.</td></tr>}
               </tbody>
             </table>
           </div>

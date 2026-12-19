@@ -17,9 +17,8 @@ import {
   type SalesGroupBy,
 } from "@/app/(app)/caisses/interrogation/data";
 
-import { loadCashSummary } from "@/app/(app)/caisses/interrogation/summary";
+import { loadCashSummary, loadSaleCollections } from "@/app/(app)/caisses/interrogation/summary";
 
-const STOCK_ORANGE = "#EA580C";
 const SALES_GROUPS_BY_VALUE = new Set<string>(SALES_GROUPS.map((group) => group.value));
 const FAMILY_VALUES = new Set<string>(Object.keys(CUSTOMER_FAMILY_LABELS));
 
@@ -56,7 +55,7 @@ export async function GET(request: Request) {
     ["Période", `Du ${dateFr(from)} au ${dateFr(to)}`],
     ["Périmètre", agencyLabel],
   ];
-  let title = "Interrogation des ventes";
+  let title = "Journal de ventes";
   let auditDetail = "";
 
   const balance = await loadCashBalance({
@@ -111,7 +110,7 @@ export async function GET(request: Request) {
       },
     });
     const groupLabel = SALES_GROUPS.find((group) => group.value === groupBy)?.label ?? "Article";
-    title = "Interrogation des ventes";
+    title = "Journal de ventes";
     meta.push(["Ventilation", groupLabel], ["Pièces", `${result.totalDocuments} document(s)`]);
     kpis.push(
       { label: "Ventes HT nettes", value: `${amount(result.totalAmount)} FCFA`, sub: "Factures moins avoirs" },
@@ -119,25 +118,22 @@ export async function GET(request: Request) {
       { label: "Quantité nette", value: result.totalQuantity.toLocaleString("fr-FR", { maximumFractionDigits: 3 }) },
       { label: "Lignes", value: result.totalLines.toLocaleString("fr-FR") },
     );
-    const showGroupStock = groupBy === "article" || groupBy === "category";
-    const stockText = (v: number | null) => v == null ? "—" : v.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
     blocks.push(
       {
         type: "table",
         title: `Ventes regroupées par ${groupLabel.toLowerCase()}`,
-        headers: ["Référence", groupLabel, "Pièces", "Avoirs", "Quantité nette", "Montant HT net", ...(showGroupStock ? ["Stock restant"] : [])],
+        headers: ["Référence", groupLabel, "Pièces", "Avoirs", "Quantité nette", "Montant HT net"],
         rows: result.groups.length
-          ? result.groups.map((row) => [row.reference || "—", row.label, row.documents, row.creditNotes, row.quantity, amount(row.amount), ...(showGroupStock ? [stockText(row.stock)] : [])])
-          : [["Aucune donnée pour ces critères.", "", "", "", "", "", ...(showGroupStock ? [""] : [])]],
-        numericCols: [2, 3, 4, 5, ...(showGroupStock ? [6] : [])],
-        colColors: showGroupStock ? { 6: STOCK_ORANGE } : undefined,
-        widths: [0.8, 2.4, 0.7, 0.7, 1, 1.2, ...(showGroupStock ? [0.9] : [])],
+          ? result.groups.map((row) => [row.reference || "—", row.label, row.documents, row.creditNotes, row.quantity, amount(row.amount)])
+          : [["Aucune donnée pour ces critères.", "", "", "", "", ""]],
+        numericCols: [2, 3, 4, 5],
+        widths: [0.8, 2.4, 0.7, 0.7, 1, 1.2],
       },
       {
         type: "table",
         title: "Détail des ventes",
         subtitle: `${result.details.length} ligne(s) affichée(s) sur ${result.totalLines}.`,
-        headers: ["Date", "Pièce", "Type", "Agence", "Client / acheteur", "Famille", "Vendeuse", "Article", "Qté", "Montant HT", "Stock restant"],
+        headers: ["Date", "Pièce", "Type", "Agence", "Client / acheteur", "Famille", "Vendeuse", "Article", "Qté", "Montant HT"],
         rows: result.details.length
           ? result.details.map((line) => [
               dateFr(line.date),
@@ -150,15 +146,17 @@ export async function GET(request: Request) {
               `${line.sku !== "—" ? `${line.sku} — ` : ""}${line.label}`,
               line.quantity,
               amount(line.amount),
-              stockText(line.stock),
             ])
-          : [["Aucune donnée pour ces critères.", "", "", "", "", "", "", "", "", "", ""]],
-        numericCols: [8, 9, 10],
-        colColors: { 10: STOCK_ORANGE },
-        widths: [0.8, 1, 0.7, 1.1, 1.3, 0.8, 1, 2, 0.55, 1.1, 0.75],
+          : [["Aucune donnée pour ces critères.", "", "", "", "", "", "", "", "", ""]],
+        numericCols: [8, 9],
+        widths: [0.8, 1, 0.7, 1.1, 1.3, 0.8, 1, 2, 0.55, 1.1],
         footnote: result.truncated ? "Détail limité aux 500 premières lignes. Les totaux et regroupements portent sur toutes les lignes." : undefined,
       },
     );
+    for (const s of await loadSaleCollections({ companyId: ctx.companyId, agencyIds, range })) {
+      const rows = s.rows.length ? s.rows : [s.headers.map((_, i) => (i === 0 ? "Aucune donnée sur la période." : ""))];
+      blocks.push({ type: "table", title: s.title, subtitle: s.subtitle, headers: s.headers, numericCols: s.numericCols, widths: s.widths, rows: s.total && s.rows.length ? [...rows, s.total] : rows, rowStyles: s.total && s.rows.length ? [...rows.map(() => "normal" as const), "total" as const] : undefined });
+    }
     auditDetail = `PDF ventes (${from} → ${to}, ventilation ${groupLabel})`;
   } else {
     const rawDirection = params.get("sens") ?? "";
@@ -216,7 +214,7 @@ export async function GET(request: Request) {
       logoUrl: company.logoUrl,
     },
     title: title.toUpperCase(),
-    subtitle: "Interrogation de caisse — AZsellpro+",
+    subtitle: "Journal de ventes — AZsellpro+",
     badge: `${dateFr(from)} → ${dateFr(to)}`,
     meta,
     orientation: "landscape",

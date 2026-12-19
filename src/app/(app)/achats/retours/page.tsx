@@ -1,6 +1,7 @@
 import { loadOrders, requirePurchases } from "../data";
 import { isReturnable } from "../types";
 import { RetoursAchatsWindow } from "./retours-window";
+import { PurchaseReturnHistory } from "@/components/purchase-return-history";
 
 export const instant = false;
 
@@ -14,6 +15,7 @@ export default async function RetoursAchatsPage({ searchParams }: { searchParams
       key={id ?? "none"}
       orders={orders}
       initialId={id}
+      history={<PurchaseReturnHistory ctx={ctx} />}
       canReturn={ctx.can("purchases", "edit") || ctx.can("purchases", "validate")}
     />
   );

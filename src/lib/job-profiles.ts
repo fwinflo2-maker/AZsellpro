@@ -49,7 +49,8 @@ export const JOB_PROFILES: JobProfile[] = [
   },
   {
     key: "admin-secondaire", name: SECONDARY_ADMIN_ROLE_NAME, scope: "COMPANY", requiresTwoFactor: false, agencyStaff: false,
-    description: "Accès complet aux opérations de l'entreprise, sans accès à Configuration, Paramètres, Base de données ni à la gestion des agences. La double authentification est facultative et peut être activée dans Sécurité.",
+    // ≤ 190 caractères : roles.description est un VARCHAR(191).
+    description: "Accès complet aux opérations de l'entreprise, sans Configuration, Paramètres, Base de données ni gestion des agences. Double authentification facultative (Sécurité).",
     permissions: SECONDARY_ADMIN_PERMISSIONS,
     specialRights: SPECIAL_RIGHT_CODES.map((code) => ({ code })),
   },

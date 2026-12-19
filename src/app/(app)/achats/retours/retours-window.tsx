@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
@@ -9,7 +9,7 @@ import { amount } from "@/lib/format";
 import { returnPurchaseOrderAction } from "../actions";
 import { ORDER_LABEL, ORDER_PILL, type Order } from "../types";
 
-export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string | null; canReturn: boolean }) {
+export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string | null; canReturn: boolean; history?: ReactNode }) {
   const router = useRouter();
   const [orderId, setOrderId] = useState(props.orders.some((o) => o.id === props.initialId) ? props.initialId! : "");
   const [qty, setQty] = useState<Record<string, string>>({});
@@ -110,6 +110,7 @@ export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string 
           </div>
         </section>
       </div>
+      {props.history}
     </Window>
   );
 }

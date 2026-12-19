@@ -15,7 +15,7 @@ export default async function ReglementsFournisseursPage({ searchParams }: { sea
       key={id ?? "none"}
       invoices={invoices.filter((i) => i.status !== "PAID")}
       initialId={id}
-      history={canEditValidated(ctx) ? <PaymentHistory ctx={ctx} kind="supplierPayment" /> : null} canPay={ctx.can("cash", "create") || ctx.can("bank", "create")}
+      history={<PaymentHistory ctx={ctx} kind="supplierPayment" editable={canEditValidated(ctx)} />} canPay={ctx.can("cash", "create") || ctx.can("bank", "create")}
     />
   );
 }

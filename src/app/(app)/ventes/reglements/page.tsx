@@ -11,5 +11,5 @@ export default async function ReglementsClientsPage({ searchParams }: { searchPa
   const ctx = await requireSales();
   const docs = await loadDocs(ctx);
   const id = typeof sp.facture === "string" ? sp.facture : null;
-  return <ReglementClientWindow key={id ?? "none"} invoices={docs.filter(isPayable)} initialId={id} history={canEditValidated(ctx) ? <PaymentHistory ctx={ctx} kind="customerPayment" /> : null} canPay={ctx.can("sales", "create")} />;
+  return <ReglementClientWindow key={id ?? "none"} invoices={docs.filter(isPayable)} initialId={id} history={<PaymentHistory ctx={ctx} kind="customerPayment" editable={canEditValidated(ctx)} />} canPay={ctx.can("sales", "create")} />;
 }

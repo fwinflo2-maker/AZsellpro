@@ -7,6 +7,7 @@
 
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
 import { DocType } from "@prisma/client";
+import { documentRef, partiesByReference } from "@/lib/movement-party";
 import { prisma } from "@/lib/prisma";
 import { POSTED_SALES_STATUSES, type DateRange } from "@/lib/sales-metrics";
 import { dayTargets, listSalesReps, loadSaleLines, summarizeReps, documentRepMap } from "@/lib/sales-reps";
@@ -455,6 +456,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         orderBy: { createdAt: "asc" },
         take: 5000,
       });
+      const parties = await partiesByReference(p.companyId, moves.map((m) => m.reference));
       const REASON: Record<string, string> = { sale: "Vente", purchase: "Achat", purchase_return: "Retour fournisseur", transfer: "Transfert", inventory: "Inventaire", adjustment: "Ajustement", credit_note: "Avoir (retour client)", initial: "Stock initial", pos_sync: "Vente caisse (synchro)", sync_adjustment: "Ajustement (synchro)" };
       const rows: ReportRow[] = moves.map((m) => {
         const q = num(m.quantity);
@@ -462,14 +464,14 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         return {
           date: m.createdAt.toISOString().slice(0, 10), agency: n.agency.get(m.agencyId) ?? "—", sku: m.item.sku, label: m.item.name,
           inQ: m.direction === "IN" ? q : 0, outQ: m.direction === "OUT" ? q : 0, cost, value: round((m.direction === "IN" ? 1 : -1) * q * cost),
-          reason: m.reason ? REASON[m.reason] ?? m.reason : "—", ref: m.reference ?? "—",
+          reason: m.reason ? REASON[m.reason] ?? m.reason : "—", ref: m.reference ?? "—", party: parties.get(documentRef(m.reference)) ?? "—",
         };
       });
       return {
         columns: [
           { key: "date", label: "Date", kind: "date" }, { key: "agency", label: "Agence" }, { key: "sku", label: "Référence" }, { key: "label", label: "Libellé", wrap: true },
           { key: "inQ", label: "Entrée", kind: "num" }, { key: "outQ", label: "Sortie", kind: "num" }, { key: "cost", label: "Coût unit.", kind: "money", margin: true },
-          { key: "value", label: "Valeur", kind: "money", margin: true }, { key: "reason", label: "Motif" }, { key: "ref", label: "Pièce", wrap: true },
+          { key: "value", label: "Valeur", kind: "money", margin: true }, { key: "reason", label: "Motif" }, { key: "ref", label: "Pièce", wrap: true }, { key: "party", label: "Client / fournisseur", wrap: true },
         ],
         rows,
         totals: sumRows(rows, ["inQ", "outQ", "value"], "Total", "date"),
@@ -531,7 +533,8 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         const reason = m.reason === "sale" ? "Vente" : m.reason === "credit_note" ? "Avoir" : m.reason ?? "—";
         return {
           date: m.createdAt.toISOString().slice(0, 16).replace("T", " "), register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
-          agency: n.agency.get(m.session.register.agencyId) ?? "—", label: items ? reason.replace(` (${saleRef(m.reference)})`, "") : reason,
+          agency: n.agency.get(m.session.register.agencyId) ?? "—",
+          label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return ref && !base.includes(ref) ? `${base} — ${ref}` : base; })(),
           item: items ?? "",
           inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
         };

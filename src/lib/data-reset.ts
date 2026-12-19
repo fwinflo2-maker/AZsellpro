@@ -47,6 +47,12 @@ export function canResetData(ctx: SessionContext): boolean {
 
 export async function checkPassword(ctx: SessionContext, password: string): Promise<boolean> {
   if (!ctx.dbUser) return false;
+  // Mode God : c'est le superadministrateur qui confirme, avec son propre mot de passe.
+  if (ctx.godMode) {
+    const { getSuperAdminContext } = await import("@/lib/superadmin");
+    const sa = await getSuperAdminContext();
+    return !!sa && (await bcrypt.compare(password ?? "", sa.admin.passwordHash));
+  }
   const user = await prisma.user.findUnique({ where: { id: ctx.dbUser.id }, select: { passwordHash: true } });
   return !!user && (await bcrypt.compare(password ?? "", user.passwordHash));
 }

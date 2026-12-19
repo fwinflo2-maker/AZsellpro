@@ -77,7 +77,8 @@ export async function getSessionContext(): Promise<SessionContext | null> {
   }
 
   const company = await prisma.company.findFirst({
-    where: { id: dbUser.companyId, isActive: true },
+    // Le superadministrateur en mode God entre aussi dans une entreprise suspendue.
+    where: { id: dbUser.companyId, ...(payload.god === true ? {} : { isActive: true }) },
     select: { id: true },
   });
   if (!company) return null;

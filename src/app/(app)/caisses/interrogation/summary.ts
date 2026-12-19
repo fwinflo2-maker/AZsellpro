@@ -1,4 +1,7 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { listAdvances } from "@/lib/advances";
+import { ensureSalesRepTables } from "@/lib/sales-reps";
 import { PAYMENT_METHOD_LABEL } from "@/lib/cash";
 import { listCashTransfers } from "@/lib/cash-transfers";
 import { POSTED_SALES_STATUSES } from "@/lib/sales-metrics";
@@ -72,6 +75,81 @@ function tallySection(title: string, first: string, entries: [string, { n: numbe
   };
 }
 
+/**
+ * Encaissements des ventes : pour chaque facture, montant du produit (TTC),
+ * acompte (avance client imputée), cash payé et autres modes ; puis les
+ * avances clients reçues sur la période.
+ */
+export async function loadSaleCollections(input: {
+  companyId: string;
+  agencyIds: string[];
+  range: { gte: Date; lt: Date };
+}): Promise<SummarySection[]> {
+  const { companyId, agencyIds, range } = input;
+  if (!agencyIds.length) return [];
+  await ensureSalesRepTables();
+  const invoices = await prisma.salesDocument.findMany({
+    where: { companyId, agencyId: { in: agencyIds }, issueDate: range, status: { in: [...POSTED_SALES_STATUSES] }, type: "INVOICE" },
+    select: { id: true, reference: true, issueDate: true, total: true, paidAmount: true, customer: { select: { name: true } } },
+    orderBy: [{ issueDate: "asc" }, { reference: "asc" }],
+    take: 2000,
+  });
+  const ids = invoices.map((d) => d.id);
+  const [payments, allocations, buyers, advances] = await Promise.all([
+    ids.length ? prisma.customerPayment.findMany({ where: { companyId, documentId: { in: ids } }, select: { documentId: true, method: true, amount: true } }) : [],
+    ids.length ? prisma.$queryRaw<{ document_id: string; total: unknown }[]>`
+      SELECT document_id, SUM(amount) AS total FROM advance_allocations
+      WHERE company_id = ${companyId} AND document_id IN (${Prisma.join(ids)}) GROUP BY document_id` : [],
+    ids.length ? prisma.$queryRaw<{ document_id: string; name: string }[]>`
+      SELECT d.document_id, b.name FROM counter_buyer_documents d JOIN counter_buyers b ON b.id = d.buyer_id
+      WHERE d.company_id = ${companyId} AND d.document_id IN (${Prisma.join(ids)})` : [],
+    listAdvances(companyId, { agencyIds }),
+  ]);
+  const advanceOf = new Map(allocations.map((a) => [a.document_id, num(a.total)]));
+  const buyerOf = new Map(buyers.map((b) => [b.document_id, b.name]));
+  const cashOf = new Map<string, number>();
+  const otherOf = new Map<string, number>();
+  for (const p of payments) {
+    const target = p.method === "cash" ? cashOf : otherOf;
+    target.set(p.documentId!, round((target.get(p.documentId!) ?? 0) + num(p.amount)));
+  }
+  const lines = invoices.map((d) => {
+    const total = num(d.total);
+    const acompte = advanceOf.get(d.id) ?? 0;
+    const cash = cashOf.get(d.id) ?? 0;
+    const other = otherOf.get(d.id) ?? 0;
+    return { d, total, acompte, cash, other, rest: Math.max(0, round(total - acompte - cash - other)) };
+  });
+  const fromIso = range.gte.toISOString().slice(0, 10);
+  const toIso = new Date(range.lt.getTime() - 86_400_000).toISOString().slice(0, 10);
+  const received = advances.filter((a) => a.date >= fromIso && a.date <= toIso);
+  const waiting = advances.filter((a) => a.remaining > 0.005);
+  return [
+    {
+      title: "Encaissements des ventes",
+      subtitle: "Par facture : montant du produit (TTC), acompte / avance client imputée, cash payé et autres modes",
+      headers: ["Facture", "Date", "Client", "Montant TTC", "Acompte / avance", "Cash payé", "Autres modes", "Reste dû"],
+      numericCols: [3, 4, 5, 6, 7],
+      widths: [1.3, 1, 2.4, 1.2, 1.2, 1.1, 1.1, 1.1],
+      rows: lines.map((l) => [
+        l.d.reference, dateFr(l.d.issueDate), buyerOf.get(l.d.id) ? `${buyerOf.get(l.d.id)} (comptoir)` : l.d.customer.name,
+        amount(l.total), amount(l.acompte), amount(l.cash), amount(l.other), amount(l.rest),
+      ]),
+      total: ["Total", "", `${count(lines.length)} facture(s)`, amount(sum(lines, (l) => l.total)), amount(sum(lines, (l) => l.acompte)),
+        amount(sum(lines, (l) => l.cash)), amount(sum(lines, (l) => l.other)), amount(sum(lines, (l) => l.rest))],
+    },
+    {
+      title: "Avances clients",
+      subtitle: `Avances reçues sur la période · reste à servir toutes périodes : ${amount(sum(waiting, (a) => a.remaining))} FCFA`,
+      headers: ["Date", "Client", "Mode", "Avance reçue", "Déjà servi", "Reste à servir"],
+      numericCols: [3, 4, 5],
+      widths: [1, 2.6, 1.2, 1.3, 1.2, 1.3],
+      rows: received.map((a) => [dateFr(`${a.date}T00:00:00.000Z`), a.customer, PAYMENT_METHOD_LABEL[a.method] ?? a.method, amount(a.amount), amount(a.used), amount(a.remaining)]),
+      total: ["Total", "", "", amount(sum(received, (a) => a.amount)), amount(sum(received, (a) => a.used)), amount(sum(received, (a) => a.remaining))],
+    },
+  ];
+}
+
 export async function loadCashSummary(input: {
   companyId: string;
   agencyIds: string[];
@@ -85,7 +163,7 @@ export async function loadCashSummary(input: {
   const registerWhere = { agencyId: { in: agencyIds }, agency: { companyId }, ...(registerId ? { id: registerId } : {}) };
   const salesDocWhere = { companyId, agencyId: { in: agencyIds }, issueDate: range, status: { in: [...POSTED_SALES_STATUSES] } };
 
-  const [opening, closing, sessions, movements, payments, supplierPayments, documents, byArticle, byRep, transfers] = await Promise.all([
+  const [opening, closing, sessions, movements, payments, supplierPayments, documents, byArticle, byRep, transfers, collections] = await Promise.all([
     loadCashBalance({ companyId, agencyIds, range: { gte: range.gte, lt: range.gte }, registerId }),
     loadCashBalance({ companyId, agencyIds, range, registerId }),
     prisma.cashSession.findMany({
@@ -107,6 +185,7 @@ export async function loadCashSummary(input: {
     loadSalesQuery({ companyId, agencyIds, range, groupBy: "article", filters: input.filters }),
     loadSalesQuery({ companyId, agencyIds, range, groupBy: "rep", filters: input.filters }),
     listCashTransfers(companyId, agencyIds),
+    loadSaleCollections({ companyId, agencyIds, range }),
   ]);
 
   const userIds = [...new Set([
@@ -238,6 +317,7 @@ export async function loadCashSummary(input: {
       ],
       total: ["Reste à encaisser (ventes à crédit)", amount(Math.max(0, round(invoiced - collectedOnInvoices)))],
     },
+    ...collections,
     {
       title: "Ventes par heure",
       headers: ["Heure", "Factures", "Total TTC"],
@@ -255,10 +335,10 @@ export async function loadCashSummary(input: {
     },
     {
       title: "Dix articles les plus vendus",
-      headers: ["Référence", "Article", "Quantité", "Montant HT net", "Stock restant"],
-      numericCols: [2, 3, 4],
-      widths: [1.2, 3, 1, 1.4, 1],
-      rows: byArticle.groups.slice(0, 10).map((g) => [g.reference || "—", g.label, count(g.quantity), amount(g.amount), g.stock == null ? "—" : count(g.stock)]),
+      headers: ["Référence", "Article", "Quantité", "Montant HT net"],
+      numericCols: [2, 3],
+      widths: [1.2, 3, 1, 1.4],
+      rows: byArticle.groups.slice(0, 10).map((g) => [g.reference || "—", g.label, count(g.quantity), amount(g.amount)]),
     },
   ];
 

@@ -9,6 +9,7 @@ import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
 import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt } from "@/lib/expense-accounts";
 import { bankOpAction } from "./actions";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { TX_LABEL, TX_SIGN, type AccountRow } from "./types";
 
 const META = {
@@ -145,16 +146,17 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
             <header className="card-head"><div><h2>Dernières opérations</h2><p>{account?.name ?? ""}</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Date</th><th>Opération</th><th className="num">Montant</th></tr></thead>
+                <thead><tr><th>Date</th><th>Opération</th><th className="num">Montant</th><th>Avis</th></tr></thead>
                 <tbody>
                   {history.map((t) => (
                     <tr key={t.id}>
                       <td className="cell-muted">{dateFr(t.date)}</td>
                       <td>{TX_LABEL[t.type] ?? t.type}{t.label ? <div className="cell-muted" style={{ fontSize: 11 }}>{t.label}</div> : null}</td>
                       <td className="num cell-strong" style={{ color: (TX_SIGN[t.type] ?? 1) > 0 ? "var(--green)" : undefined }}>{(TX_SIGN[t.type] ?? 1) > 0 ? "+" : "−"}{amount(t.amount)}</td>
+                      <td><PdfPreviewButton url={`/api/banque/operations/${t.id}/pdf`} title="Avis d'opération bancaire" label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {history.length === 0 && <tr><td colSpan={3} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération de ce type.</td></tr>}
+                  {history.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération de ce type.</td></tr>}
                 </tbody>
               </table>
             </div>

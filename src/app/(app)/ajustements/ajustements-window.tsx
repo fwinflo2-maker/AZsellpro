@@ -9,6 +9,7 @@ import { amount, dateFr } from "@/lib/format";
 import { adjustStockAction } from "../stocks/actions";
 import type { AgencyCol, ItemOption } from "../stocks/types";
 import { ComboSelect } from "@/components/combo-select";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 
 interface Row { id: string; date: string; item: string; sku: string; agencyCode: string; direction: string; quantity: number; reference: string | null }
 
@@ -126,7 +127,7 @@ export function AjustementsWindow(props: {
           <header className="card-head"><div><h2>Derniers ajustements</h2><p>{props.history.length} opération(s) récente(s).</p></div></header>
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Date</th><th>Article</th><th>Agence</th><th className="num">Quantité</th></tr></thead>
+              <thead><tr><th>Date</th><th>Article</th><th>Agence</th><th className="num">Quantité</th><th>Bon</th></tr></thead>
               <tbody>
                 {props.history.map((m) => (
                   <tr key={m.id}>
@@ -134,9 +135,10 @@ export function AjustementsWindow(props: {
                     <td className="cell-strong">{m.item} <span className="cell-muted num">{m.sku}</span></td>
                     <td className="cell-muted">{m.agencyCode}</td>
                     <td className="num cell-strong" style={{ color: m.direction === "IN" ? "var(--green)" : "var(--red)" }}>{m.direction === "IN" ? "+" : "−"}{amount(m.quantity)}</td>
+                    <td><PdfPreviewButton url={`/api/stock/mouvements/${m.id}/pdf`} title={`Bon d'ajustement — ${m.item}`} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                   </tr>
                 ))}
-                {props.history.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun ajustement.</td></tr>}
+                {props.history.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun ajustement.</td></tr>}
               </tbody>
             </table>
           </div>

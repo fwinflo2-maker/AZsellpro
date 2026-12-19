@@ -17,6 +17,7 @@ import { getSuperAdminContext } from "@/lib/superadmin";
 const GOD_HOURS = 2;
 
 export async function enterGodModeAction(companyId: string): Promise<{ ok: boolean; error?: string }> {
+  // Une entreprise suspendue reste accessible : seul le superadministrateur y entre.
   const ctx = await getSuperAdminContext();
   if (!ctx) return { ok: false, error: "Session superadministrateur expirée." };
 
@@ -30,8 +31,6 @@ export async function enterGodModeAction(companyId: string): Promise<{ ok: boole
     },
   });
   if (!user) return { ok: false, error: "Créez d'abord l'administrateur principal de cette entreprise." };
-  const company = await prisma.company.findUnique({ where: { id: companyId }, select: { isActive: true } });
-  if (!company?.isActive) return { ok: false, error: "Entreprise suspendue : réactivez-la avant d'y entrer." };
 
   const h = await headers();
   const session = await createUserSession(user.id, {

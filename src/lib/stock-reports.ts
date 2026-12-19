@@ -8,6 +8,7 @@
 // postérieurs, pour rester cohérents avec la fenêtre Stock.
 
 import { prisma } from "@/lib/prisma";
+import { documentRef, partiesByReference } from "@/lib/movement-party";
 
 export const STOCK_REPORTS = [
   { slug: "sorties", label: "Rapport des sorties de stock", short: "Sorties", help: "Toutes les sorties de marchandises (ventes, transferts, retours fournisseurs, ajustements) sur la période." },
@@ -102,6 +103,7 @@ export async function itemLedger(scope: ReportScope, itemId: string, from: Date,
   const current = n(level._sum.quantity);
   const closing = current - after.reduce((s, m) => s + signed(m.direction, m.quantity), 0);
   const opening = closing - movements.reduce((s, m) => s + signed(m.direction, m.quantity), 0);
+  const parties = await partiesByReference(scope.companyId, movements.map((m) => m.reference));
   let balance = opening;
   let totalIn = 0;
   let totalOut = 0;
@@ -110,7 +112,7 @@ export async function itemLedger(scope: ReportScope, itemId: string, from: Date,
     if (m.direction === "IN") totalIn += q;
     else totalOut += q;
     balance += signed(m.direction, q);
-    return { id: m.id, date: m.createdAt, agencyId: m.agencyId, reference: m.reference, reason: m.reason ?? "", in: m.direction === "IN" ? q : 0, out: m.direction === "OUT" ? q : 0, unitCost: m.unitCost != null ? n(m.unitCost) : null, balance };
+    return { id: m.id, date: m.createdAt, agencyId: m.agencyId, reference: m.reference, party: parties.get(documentRef(m.reference)) ?? null, reason: m.reason ?? "", in: m.direction === "IN" ? q : 0, out: m.direction === "OUT" ? q : 0, unitCost: m.unitCost != null ? n(m.unitCost) : null, balance };
   });
   return {
     item: { label: itemLabel(item), unit: item.unit?.code ?? "", category: item.category?.name ?? "", purchasePrice: n(item.purchasePrice), salePrice: n(item.salePrice), minStock: n(item.minStock) },

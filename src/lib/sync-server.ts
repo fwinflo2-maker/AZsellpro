@@ -3,7 +3,6 @@ import { auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken, REFRESH_TTL_SECONDS } from "@/lib/jwt";
 import { logAudit } from "@/lib/audit";
-import { notifySecurity } from "@/lib/security";
 import { notify } from "@/lib/notifications";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
@@ -20,6 +19,12 @@ import { principalIds } from "@/lib/principal-admin";
 
 // ─── Enregistrement & rotation de jetons d'appareils ─────────────────────────
 
+/** Jeton le plus récent d'abord ; on garde les deux derniers (colonne de 191 caractères). */
+function pushRefreshHash(current: string | null | undefined, next: string): string {
+  const others = (current ?? "").split(",").filter((h) => h && h !== next);
+  return [next, ...others].slice(0, 2).join(",");
+}
+
 export async function registerOrLoginDevice(params: {
   companyId: string;
   userId: string;
@@ -28,13 +33,26 @@ export async function registerOrLoginDevice(params: {
   platform?: string;
   fingerprint: string;
 }) {
-  const fpHash = hashFingerprint(params.fingerprint);
-  const existing = await prisma.device.findUnique({
-    where: { companyId_fingerprintHash: { companyId: params.companyId, fingerprintHash: fpHash } },
+  // Plusieurs utilisateurs peuvent se connecter sur la même machine : si le poste
+  // appartient déjà à un autre utilisateur, ce compte reçoit sa propre fiche
+  // (sinon chaque connexion écrasait le jeton de l'autre session).
+  const baseHash = hashFingerprint(params.fingerprint);
+  let fpHash = baseHash;
+  let existing = await prisma.device.findUnique({
+    where: { companyId_fingerprintHash: { companyId: params.companyId, fingerprintHash: baseHash } },
   });
+  if (existing && existing.userId !== params.userId) {
+    fpHash = hashFingerprint(`${params.fingerprint}|${params.userId}`);
+    existing = await prisma.device.findUnique({
+      where: { companyId_fingerprintHash: { companyId: params.companyId, fingerprintHash: fpHash } },
+    });
+  }
 
   if (existing?.revokedAt) {
-    throw new Error("Cet appareil a été révoqué par un administrateur. Demandez sa réactivation.");
+    // Révoqué par un administrateur : on reste bloqué. Révocation automatique
+    // (jeton rejoué, sans administrateur) : la reconnexion avec mot de passe la lève.
+    if (existing.revokedById) throw new Error("Cet appareil a été révoqué par un administrateur. Demandez sa réactivation.");
+    existing = await prisma.device.update({ where: { id: existing.id }, data: { revokedAt: null } });
   }
 
   const device = existing
@@ -75,7 +93,8 @@ export async function registerOrLoginDevice(params: {
   await prisma.device.update({
     where: { id: device.id },
     data: {
-      refreshTokenHash: hashToken(refreshToken),
+      // Deux sessions du même compte sur la même machine restent valides.
+      refreshTokenHash: pushRefreshHash(device.refreshTokenHash, hashToken(refreshToken)),
       refreshExpiresAt: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
     },
   });
@@ -115,19 +134,11 @@ export async function rotateDeviceRefreshToken(refreshToken: string) {
   }
 
   const presentedHash = hashToken(refreshToken);
-  if (!device.refreshTokenHash || device.refreshTokenHash !== presentedHash) {
-    // Rejeu ou vol de refresh token détecté : révocation immédiate de l'appareil.
-    await prisma.device.update({
-      where: { id: device.id },
-      data: { revokedAt: new Date(), refreshTokenHash: null },
-    });
-    await notifySecurity(
-      device.companyId,
-      "other",
-      "Appareil révoqué (rejeu de jeton)",
-      `L'appareil « ${device.name} » a présenté un jeton de rafraîchissement déjà utilisé et a été révoqué par sécurité.`,
-    );
-    return { ok: false as const, status: 403, code: "TOKEN_REUSE_REVOKED", error: "Jeton réutilisé — appareil révoqué." };
+  const known = (device.refreshTokenHash ?? "").split(",").filter(Boolean);
+  if (!known.includes(presentedHash)) {
+    // Jeton remplacé par une connexion plus récente : on demande de se reconnecter,
+    // sans bloquer l'appareil (la reconnexion avec mot de passe reste possible).
+    return { ok: false as const, status: 401, code: "INVALID_REFRESH", error: "Session expirée, reconnectez-vous." };
   }
 
   const user = await prisma.user.findFirst({
@@ -153,7 +164,7 @@ export async function rotateDeviceRefreshToken(refreshToken: string) {
   await prisma.device.update({
     where: { id: device.id },
     data: {
-      refreshTokenHash: hashToken(nextRefresh),
+      refreshTokenHash: pushRefreshHash(known.filter((h) => h !== presentedHash).join(","), hashToken(nextRefresh)),
       refreshExpiresAt: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
       lastSeenAt: new Date(),
     },

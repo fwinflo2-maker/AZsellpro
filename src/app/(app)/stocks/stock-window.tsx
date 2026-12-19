@@ -212,7 +212,7 @@ export function StockWindow(props: {
         <header className="card-head"><div><h2>Derniers mouvements</h2><p>Entrées, sorties, ajustements et transferts.</p></div></header>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Date</th><th>Article</th><th>Agence</th><th>Type</th><th className="num">Quantité</th><th>Référence</th></tr></thead>
+            <thead><tr><th>Date</th><th>Article</th><th>Agence</th><th>Type</th><th className="num">Quantité</th><th>Référence</th><th>Client / fournisseur</th></tr></thead>
             <tbody>
               {props.movements.map((m) => (
                 <tr key={m.id}>
@@ -222,9 +222,10 @@ export function StockWindow(props: {
                   <td><span className={`pill ${m.direction === "IN" ? "green" : m.reason === "adjustment" ? "amber" : "blue"}`}><i />{m.direction === "IN" ? "Entrée" : "Sortie"} · {m.reasonLabel}</span></td>
                   <td className="num cell-strong">{amount(m.quantity)}</td>
                   <td className="cell-muted">{m.reference ?? "—"}</td>
+                  <td>{m.party ?? "—"}</td>
                 </tr>
               ))}
-              {props.movements.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement enregistré.</td></tr>}
+              {props.movements.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement enregistré.</td></tr>}
             </tbody>
           </table>
         </div>

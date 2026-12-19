@@ -237,18 +237,18 @@ export default async function StockReportPage({ params, searchParams }: { params
               <Stat label="Stock de clôture" value={qty(led.closing)} tone="accent" />
             </StatRow>
             <table className="tbl" style={{ minWidth: 0, marginTop: 14 }}>
-              <thead><tr><th>Date</th><th>Pièce</th><th>Agence</th><th>Motif</th><th className="num">Entrée</th><th className="num">Sortie</th>{cost && <th className="num">Coût unit.</th>}<th className="num">Solde</th></tr></thead>
+              <thead><tr><th>Date</th><th>Pièce</th><th>Client / fournisseur</th><th>Agence</th><th>Motif</th><th className="num">Entrée</th><th className="num">Sortie</th>{cost && <th className="num">Coût unit.</th>}<th className="num">Solde</th></tr></thead>
               <tbody>
-                <tr style={{ fontWeight: 600 }}><td>{dateFr(from)}</td><td colSpan={cost ? 6 : 5}>Stock d&apos;ouverture</td><td className="num">{qty(led.opening)}</td></tr>
+                <tr style={{ fontWeight: 600 }}><td>{dateFr(from)}</td><td colSpan={cost ? 7 : 6}>Stock d&apos;ouverture</td><td className="num">{qty(led.opening)}</td></tr>
                 {led.lines.map((l) => (
                   <tr key={l.id}>
-                    <td>{dateFr(l.date)}</td><td className="cell-muted">{l.reference ?? "—"}</td><td>{agencyCode.get(l.agencyId) ?? "—"}</td><td>{reasonLabel(l.reason)}</td>
+                    <td>{dateFr(l.date)}</td><td className="cell-muted">{l.reference ?? "—"}</td><td>{l.party ?? "—"}</td><td>{agencyCode.get(l.agencyId) ?? "—"}</td><td>{reasonLabel(l.reason)}</td>
                     <td className="num">{l.in ? qty(l.in) : ""}</td><td className="num">{l.out ? qty(l.out) : ""}</td>
                     {cost && <td className="num">{l.unitCost != null ? amount(l.unitCost) : ""}</td>}
                     <td className="num" style={{ fontWeight: 600 }}>{qty(l.balance)}</td>
                   </tr>
                 ))}
-                <tr style={{ fontWeight: 700 }}><td>{dateFr(to)}</td><td colSpan={3}>Stock de clôture</td><td className="num">{qty(led.totalIn)}</td><td className="num">{qty(led.totalOut)}</td>{cost && <td />}<td className="num">{qty(led.closing)}</td></tr>
+                <tr style={{ fontWeight: 700 }}><td>{dateFr(to)}</td><td colSpan={4}>Stock de clôture</td><td className="num">{qty(led.totalIn)}</td><td className="num">{qty(led.totalOut)}</td>{cost && <td />}<td className="num">{qty(led.closing)}</td></tr>
               </tbody>
             </table>
           </>

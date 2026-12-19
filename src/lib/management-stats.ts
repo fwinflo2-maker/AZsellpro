@@ -261,7 +261,8 @@ export async function managementStats(companyId: string, agencyIds: string[], pe
     const bal = running.get(sid)! + (m.direction === "IN" ? amt : -amt);
     running.set(sid, bal);
     return {
-      id: m.id, at: m.createdAt, register: m.session.register.code, label: m.reason ?? "Mouvement de caisse",
+      id: m.id, at: m.createdAt, register: m.session.register.code,
+      label: (() => { const reason = m.reason ?? "Mouvement de caisse"; const ref = (m.reference ?? "").replace(/^(POS|Comptant|Remboursement) /, ""); return ref && !reason.includes(ref) ? `${reason} — ${ref}` : reason; })(),
       reference: m.reference, in: m.direction === "IN" ? amt : 0, out: m.direction === "OUT" ? amt : 0,
       balance: round(bal), by: m.createdById ? userName.get(m.createdById) ?? "" : "",
     };

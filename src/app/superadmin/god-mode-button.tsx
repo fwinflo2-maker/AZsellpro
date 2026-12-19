@@ -5,7 +5,7 @@ import { Zap } from "lucide-react";
 import { Spinner } from "@/components/spinner";
 import { enterGodModeAction } from "./god-mode";
 
-export function GodModeButton({ companyId, companyName, compact }: { companyId: string; companyName: string; compact?: boolean }) {
+export function GodModeButton({ companyId, companyName, compact, to = "/espace", label = "Mode God" }: { companyId: string; companyName: string; compact?: boolean; to?: string; label?: string }) {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -14,7 +14,7 @@ export function GodModeButton({ companyId, companyName, compact }: { companyId: 
     setError(null);
     startTransition(async () => {
       const res = await enterGodModeAction(companyId);
-      if (res.ok) window.location.assign("/espace");
+      if (res.ok) window.location.assign(to);
       else if (compact) window.alert(res.error ?? "Erreur.");
       else setError(res.error ?? "Erreur.");
     });
@@ -22,9 +22,9 @@ export function GodModeButton({ companyId, companyName, compact }: { companyId: 
 
   return (
     <>
-      <button type="button" className={compact ? "icon-btn" : "btn btn-primary btn-sm"} onClick={enter} disabled={pending}
+      <button type="button" className={compact ? "icon-btn" : to === "/espace" ? "btn btn-primary btn-sm" : "btn btn-secondary btn-sm"} onClick={enter} disabled={pending}
         title="Mode God : entrer avec tous les droits" aria-label={`Mode God pour ${companyName}`}>
-        {pending ? <Spinner size={13} /> : <Zap size={14} />}{compact ? null : " Mode God"}
+        {pending ? <Spinner size={13} /> : <Zap size={14} />}{compact ? null : ` ${label}`}
       </button>
       {error && <p className="form-error">{error}</p>}
     </>

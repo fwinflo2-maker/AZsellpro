@@ -4,10 +4,10 @@ import type { CashSummary } from "./summary";
 export function SummaryView({ summary, meta }: { summary: CashSummary; meta: string }) {
   return (
     <div className="rpt-main">
-      <p className="print-only rpt-print-meta">{meta}</p>
-      <StatRow>
+      {meta && <p className="print-only rpt-print-meta">{meta}</p>}
+      {summary.kpis.length > 0 && <StatRow>
         {summary.kpis.map((k) => <Stat key={k.label} label={k.label} value={k.value} hint={k.sub} />)}
-      </StatRow>
+      </StatRow>}
       {summary.sections.map((section) => (
         <section key={section.title} className="card rpt-sheet">
           <header className="card-head"><div><h2>{section.title}</h2>{section.subtitle && <p>{section.subtitle}</p>}</div></header>

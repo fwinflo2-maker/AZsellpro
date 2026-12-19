@@ -21,7 +21,7 @@ import {
   type SalesGroupBy,
 } from "./data";
 import { ComboSelect } from "@/components/combo-select";
-import { loadCashSummary } from "./summary";
+import { loadCashSummary, loadSaleCollections } from "./summary";
 import { SummaryView } from "./summary-view";
 
 import { EditName } from "@/components/record-editor";
@@ -131,10 +131,8 @@ export default async function CashInterrogationPage({
       })
     : null;
 
+  const collections = view === "ventes" ? await loadSaleCollections({ companyId: ctx.companyId, agencyIds, range }) : [];
   const selectedGroup = SALES_GROUPS.find((g) => g.value === groupBy)?.label ?? "Article";
-  const showGroupStock = groupBy === "article" || groupBy === "category";
-  const stockText = (v: number | null) => v == null ? "—" : v.toLocaleString("fr-FR", { maximumFractionDigits: 3 });
-  const stockStyle = { color: "var(--stock-left)", fontWeight: 700 } as const;
   const selectedAgency = agencies.find((a) => a.id === agencyId);
   const agencyLabel = selectedAgency
     ? `${selectedAgency.code} — ${selectedAgency.name}`
@@ -175,7 +173,7 @@ export default async function CashInterrogationPage({
     <Window
       domain="caisses"
       eyebrow="Ventes & trésorerie"
-      title="Interrogation de caisse"
+      title="Journal de ventes"
       subtitle="Analysez les ventes validées et les mouvements de caisse par période, agence, article, famille de clients et autres critères."
       icon={Search}
       actions={<><a className="btn btn-primary btn-sm no-print" href={pdfHref}><FileDown size={14} /> PDF / Imprimer</a><Link className="btn btn-secondary btn-sm" href="/caisses"><Wallet size={14} /> Sessions de caisse</Link></>}
@@ -284,7 +282,7 @@ export default async function CashInterrogationPage({
             <header className="card-head"><div><h2>Répartition par {selectedGroup.toLowerCase()}</h2><p>{query.groups.length} regroupement(s) · montants HT nets des avoirs.</p></div></header>
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Référence</th><th>{selectedGroup}</th><th className="num">Pièces</th><th className="num">Avoirs</th><th className="num">Quantité nette</th><th className="num">Montant HT net</th>{showGroupStock && <th className="num" style={stockStyle}>Stock restant</th>}</tr></thead>
+                <thead><tr><th>Référence</th><th>{selectedGroup}</th><th className="num">Pièces</th><th className="num">Avoirs</th><th className="num">Quantité nette</th><th className="num">Montant HT net</th></tr></thead>
                 <tbody>
                   {query.groups.map((row) => (
                     <tr key={row.key}>
@@ -294,20 +292,19 @@ export default async function CashInterrogationPage({
                       <td className="num">{row.creditNotes.toLocaleString("fr-FR")}</td>
                       <td className="num">{row.quantity.toLocaleString("fr-FR", { maximumFractionDigits: 3 })}</td>
                       <td className="num cell-strong">{amount(row.amount)}</td>
-                      {showGroupStock && <td className="num" style={stockStyle}>{stockText(row.stock)}</td>}
                     </tr>
                   ))}
-                  {query.groups.length === 0 && <tr><td colSpan={showGroupStock ? 7 : 6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune vente validée pour ces critères.</td></tr>}
+                  {query.groups.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune vente validée pour ces critères.</td></tr>}
                 </tbody>
               </table>
             </div>
           </section>
           <section className="card rpt-sheet">
-            <header className="card-head"><div><h2>Détail des ventes</h2><p>{query.details.length.toLocaleString("fr-FR")} ligne(s) affichée(s) sur {query.totalLines.toLocaleString("fr-FR")} · stock restant au {dateFr(to)}, dans l&apos;agence de la vente.</p></div></header>
+            <header className="card-head"><div><h2>Détail des ventes</h2><p>{query.details.length.toLocaleString("fr-FR")} ligne(s) affichée(s) sur {query.totalLines.toLocaleString("fr-FR")}.</p></div></header>
             {query.truncated && <p className="rpt-note">Affichage limité aux 500 premières lignes : resserrez la période ou les critères pour consulter le détail complet.</p>}
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Date</th><th>Pièce</th><th>Type</th><th>Agence</th><th>Client / acheteur</th><th>Famille</th><th>Vendeuse</th><th>Article</th><th className="num">Qté</th><th className="num">Montant HT</th><th className="num" style={stockStyle}>Stock restant</th></tr></thead>
+                <thead><tr><th>Date</th><th>Pièce</th><th>Type</th><th>Agence</th><th>Client / acheteur</th><th>Famille</th><th>Vendeuse</th><th>Article</th><th className="num">Qté</th><th className="num">Montant HT</th></tr></thead>
                 <tbody>
                   {query.details.map((line, index) => (
                     <tr key={`${line.documentId}-${line.itemId ?? line.label}-${index}`}>
@@ -321,14 +318,14 @@ export default async function CashInterrogationPage({
                       <td>{line.sku !== "—" ? `${line.sku} — ` : ""}{line.label}</td>
                       <td className="num">{line.quantity.toLocaleString("fr-FR", { maximumFractionDigits: 3 })}</td>
                       <td className="num">{amount(line.amount)}</td>
-                      <td className="num" style={stockStyle}>{stockText(line.stock)}</td>
                     </tr>
                   ))}
-                  {query.details.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune ligne de vente pour ces critères.</td></tr>}
+                  {query.details.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune ligne de vente pour ces critères.</td></tr>}
                 </tbody>
               </table>
             </div>
           </section>
+          {collections.length > 0 && <SummaryView summary={{ kpis: [], sections: collections, closing: 0 }} meta="" />}
         </div>
       )}
 

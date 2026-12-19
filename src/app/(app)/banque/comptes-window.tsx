@@ -10,6 +10,7 @@ import { amount, dateFr } from "@/lib/format";
 import { reconcileAction, removeAccountAction, setStatementAction } from "./actions";
 import { TX_LABEL, TX_SIGN, type AccountRow } from "./types";
 import { EditName } from "@/components/record-editor";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 
 function StatementForm({ account, onDone }: { account: AccountRow; onDone: (msg: string | null, err?: string) => void }) {
   const [balance, setBalance] = useState(String(account.statementBalance));
@@ -99,7 +100,7 @@ export function ComptesWindow(props: { accounts: AccountRow[]; canCreate: boolea
             </header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Date</th><th>Opération</th><th className="num">Montant</th><th>Relevé</th>{props.canEdit && <th />}</tr></thead>
+                <thead><tr><th>Date</th><th>Opération</th><th className="num">Montant</th><th>Relevé</th><th>Avis</th>{props.canEdit && <th />}</tr></thead>
                 <tbody>
                   {a.transactions.map((t) => {
                     const sign = TX_SIGN[t.type] ?? 1;
@@ -109,11 +110,12 @@ export function ComptesWindow(props: { accounts: AccountRow[]; canCreate: boolea
                         <td><span className="cell-strong" style={{ fontSize: 12 }}>{TX_LABEL[t.type] ?? t.type}</span>{t.label && <div className="cell-muted" style={{ fontSize: 11 }}>{t.label}</div>}</td>
                         <td className="num cell-strong" style={{ color: sign > 0 ? "var(--green)" : undefined }}>{sign > 0 ? "+" : "−"}{amount(t.amount)}</td>
                         <td><span className={`pill ${t.reconciled ? "green" : "amber"}`}><i />{t.reconciled ? "Pointé" : "À pointer"}</span></td>
+                        <td><PdfPreviewButton url={`/api/banque/operations/${t.id}/pdf`} title={`Avis d'opération — ${a.name}`} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                         {props.canEdit && <td style={{ textAlign: "right" }}><button className="icon-btn" title={t.reconciled ? "Dépointer" : "Pointer"} aria-label={t.reconciled ? "Dépointer" : "Pointer"} onClick={() => toggleTx(t.id, !t.reconciled)}><Check size={14} /></button></td>}
                       </tr>
                     );
                   })}
-                  {a.transactions.length === 0 && <tr><td colSpan={props.canEdit ? 5 : 4} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune opération.</td></tr>}
+                  {a.transactions.length === 0 && <tr><td colSpan={props.canEdit ? 6 : 5} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucune opération.</td></tr>}
                 </tbody>
               </table>
             </div>

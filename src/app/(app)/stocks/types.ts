@@ -35,6 +35,8 @@ export interface Movement {
   reason: string;
   reasonLabel: string;
   reference: string | null;
+  /** Client (vente, avoir) ou fournisseur (achat, retour) du document. */
+  party?: string | null;
 }
 
 export const MOVEMENT_REASON_LABEL: Record<string, string> = {

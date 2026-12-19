@@ -4,6 +4,7 @@ import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { canSeeCost, loadAgencies, loadItems } from "./data";
 import { MOVEMENT_REASON_LABEL } from "./types";
+import { documentRef, partiesByReference } from "@/lib/movement-party";
 import { StockWindow } from "./stock-window";
 
 export const instant = false;
@@ -35,6 +36,7 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
     }),
   ]);
   const codeById = new Map(agencies.all.map((a) => [a.id, a.code]));
+  const parties = await partiesByReference(ctx.companyId!, movements.map((m) => m.reference));
 
   return (
     <StockWindow
@@ -56,6 +58,7 @@ export default async function StocksPage({ searchParams }: { searchParams: Promi
         reason: m.reason ?? "",
         reasonLabel: MOVEMENT_REASON_LABEL[m.reason ?? ""] ?? (m.reason ?? "—"),
         reference: m.reference,
+        party: parties.get(documentRef(m.reference)) ?? null,
       }))}
     />
   );
