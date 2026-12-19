@@ -11,6 +11,8 @@ export interface ActionResult {
   error?: string;
   /** true = soumis à un circuit de validation (PROMPT B). */
   pending?: boolean;
+  /** Identifiant de la pièce créée (mouvement) : ouvre le bon en PDF. */
+  reference?: string;
 }
 
 function ctxScope(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>) {
@@ -48,9 +50,9 @@ export async function addMovementAction(input: {
   const s = ctxScope(ctx);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    await addCashMovement(s, input);
+    const movement = await addCashMovement(s, input);
     revalidatePath("/caisses", "layout");
-    return { ok: true };
+    return { ok: true, reference: movement.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { amount, dateFr } from "@/lib/format";
 import type { CashTransfer } from "@/lib/cash-transfers";
 import type { CashSession } from "../data";
@@ -148,7 +149,7 @@ export function VersementPanel(props: {
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>
                       <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
-                      <a className="btn btn-secondary btn-sm" style={{ marginLeft: 8 }} href={`/api/caisses/versement/${t.id}/pdf`} target="_blank" rel="noreferrer" title="Imprimer le bordereau">Imprimer</a>
+                      <span style={{ marginLeft: 8 }}><PdfPreviewButton url={`/api/caisses/versement/${t.id}/pdf`} title={`Bordereau ${t.reference}`} label="Aperçu / Imprimer" className="btn btn-secondary btn-sm" /></span>
                       {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
                       {t.status === "pending" && canReceive(t) && (
                         <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>

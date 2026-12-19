@@ -7,6 +7,7 @@ import { HandCoins } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { registerPaymentAction } from "../actions";
 import { STATUS_PILL, type SalesDoc } from "../types";
 
@@ -22,6 +23,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
   const [reference, setReference] = useState("");
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const selected = props.invoices.find((i) => i.id === docId) ?? null;
@@ -47,6 +49,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
       const res = await registerPaymentAction({ customerId: selected.customerId, documentId: selected.id, method, amount: a, reference: reference.trim() || undefined });
       if (!res.ok) return setError(res.error ?? "Erreur lors de l'encaissement.");
       setNotice(res.pending ? "Règlement soumis au circuit d'approbation." : `Encaissement de ${amount(a)} FCFA enregistré sur ${selected.reference}.`);
+      if (res.reference && !res.pending) setReceipt(`/api/reglements/${res.reference}/pdf?kind=client`);
       setDocId("");
       setAmountV("");
       setReference("");
@@ -57,6 +60,11 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
   return (
     <Window domain="ventes" eyebrow="Ventes" title="Règlement client" subtitle="Encaissement d'une facture client — imputation et écriture comptable automatiques." icon={HandCoins}>
       <Flash notice={notice} error={error} />
+      {receipt && notice && (
+        <p style={{ margin: "0 0 12px" }}>
+          <PdfPreviewButton key={receipt} defaultOpen url={receipt} title="Reçu de règlement" label="Aperçu / Imprimer le reçu" className="btn btn-primary btn-sm" />
+        </p>
+      )}
       <p style={{ margin: "0 0 12px", fontSize: 13 }}>
         Argent reçu sans marchandise ? <Link href="/caisses/encaissement?type=avance" style={{ color: "var(--accent-strong)" }}>Enregistrer une avance client</Link>
       </p>

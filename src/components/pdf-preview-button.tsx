@@ -6,8 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { Download, FileText, Printer, X } from "lucide-react";
 
-export function PdfPreviewButton({ url, title, className, label = "Aperçu PDF" }: { url: string; title: string; className?: string; label?: string }) {
-  const [open, setOpen] = useState(false);
+export function PdfPreviewButton({ url, title, className, label = "Aperçu PDF", defaultOpen = false }: { url: string; title: string; className?: string; label?: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {

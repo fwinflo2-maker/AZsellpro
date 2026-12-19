@@ -30,6 +30,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
   const detected = (isIn ? detectReceipt : detectExpense)(reason);
   const account = chosen ? accountOf(chosen) : detected.account;
   const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
@@ -66,6 +67,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
       const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(`${isIn ? "Encaissement" : "Décaissement"} de ${amount(a)} FCFA enregistré au compte ${account.code} — ${account.label}.`);
+      if (res.reference) setReceipt(`/api/pieces/${res.reference}/pdf?source=mouvement`);
       setChosen("");
       setAmountV("");
       setReason("");
@@ -82,6 +84,11 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
       icon={isIn ? ArrowDownToLine : ArrowUpFromLine}
     >
       <Flash notice={notice} error={error} />
+      {receipt && notice && (
+        <p style={{ margin: "0 0 12px" }}>
+          <PdfPreviewButton key={receipt} defaultOpen url={receipt} title={isIn ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu / Imprimer le bon" className="btn btn-primary btn-sm" />
+        </p>
+      )}
       {props.capital && (
         <p className="card" style={{ margin: "0 0 14px", padding: "12px 16px", fontSize: 13 }}>
           {props.capital.capital > 0 ? (<>

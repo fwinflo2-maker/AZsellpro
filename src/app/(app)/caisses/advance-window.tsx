@@ -32,6 +32,7 @@ export function AdvanceWindow(props: {
   const [reference, setReference] = useState("");
   const [all, setAll] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
@@ -54,6 +55,7 @@ export function AdvanceWindow(props: {
       });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(res.pending ? "Avance soumise au circuit d'approbation." : `Avance de ${amount(a)} FCFA enregistrée.`);
+      if (res.reference && !res.pending) setReceipt(`/api/reglements/${res.reference}/pdf?kind=client`);
       setAmountV("");
       setReference("");
       router.refresh();
@@ -63,6 +65,11 @@ export function AdvanceWindow(props: {
   return (
     <Window domain="caisses" eyebrow="Caisse" title="Avance client" subtitle="Argent reçu avant la marchandise : l'avance est déduite de la prochaine facture du client." icon={HandCoins}>
       <Flash notice={notice} error={error} />
+      {receipt && notice && (
+        <p style={{ margin: "0 0 12px" }}>
+          <PdfPreviewButton key={receipt} defaultOpen url={receipt} title="Reçu d'avance" label="Aperçu / Imprimer le reçu" className="btn btn-primary btn-sm" />
+        </p>
+      )}
       <EncaissementTabs active="avance" />
       <div className={props.canCreate ? "win-split" : undefined}>
         {props.canCreate && (
