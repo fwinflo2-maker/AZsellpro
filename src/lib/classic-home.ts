@@ -78,7 +78,15 @@ export function canInterrogateCash(ctx: SessionContext): boolean {
 
 /** Profil caissière : interface volontairement réduite (vente, encaissement, caisse). */
 export function isCashier(ctx: SessionContext): boolean {
-  return !ctx.godMode && getWorkspaceHome(ctx).role === "caisse";
+  if (ctx.godMode) return false;
+  const role = getWorkspaceHome(ctx).role;
+  if (role === "caisse") return true;
+  // Profil renommé : un profil sans nom reconnu qui encaisse mais n'a aucun droit
+  // de comptabilité, banque, achats, stock en écriture ni administration est une caissière.
+  return role === "generic"
+    && ctx.can("cash", "view") && ctx.can("cash", "create")
+    && !ctx.can("accounting", "view") && !ctx.can("bank", "view") && !ctx.can("purchases", "view")
+    && !ctx.can("administration", "view") && !ctx.can("stock", "edit") && !ctx.can("reports", "view");
 }
 
 /** Tuiles retirées du profil caissière. */
