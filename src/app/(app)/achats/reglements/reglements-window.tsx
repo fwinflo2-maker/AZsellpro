@@ -12,12 +12,14 @@ import { INV_LABEL, INV_PILL, type SupplierInvoice } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (i: SupplierInvoice) => Math.max(0, Math.round((i.total - i.paid) * 100) / 100);
 
-export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[]; initialId: string | null; canPay: boolean; history?: ReactNode }) {
+export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[]; initialId: string | null; canPay: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [invoiceId, setInvoiceId] = useState(initial?.id ?? "");
   const [amountV, setAmountV] = useState(initial ? String(rest(initial)) : "");
   const [method, setMethod] = useState<Method>("bank");
+  const [bankId, setBankId] = useState("");
+  const viaBank = method === "bank" || method === "check";
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -39,7 +41,7 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (a > rest(selected) + 0.01) return setError(`Le montant dépasse le reste à payer (${amount(rest(selected))} FCFA).`);
     startTransition(async () => {
-      const res = await paySupplierInvoiceAction({ invoiceId: selected.id, method, amount: a });
+      const res = await paySupplierInvoiceAction({ invoiceId: selected.id, method, amount: a, bankAccountId: viaBank ? bankId || undefined : undefined });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(res.pending ? "Paiement soumis au circuit de validation." : `Paiement de ${amount(a)} FCFA enregistré sur ${selected.reference}.`);
       setInvoiceId("");
@@ -79,6 +81,14 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
                     <option value="check">Chèque</option>
                   </select>
                 </label>
+                {viaBank && props.banks.length > 1 && (
+                  <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte bancaire débité</span>
+                    <select style={fieldInput} value={bankId} onChange={(e) => setBankId(e.target.value)}>
+                      <option value="">— Compte de l&apos;agence —</option>
+                      {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
+                    </select>
+                  </label>
+                )}
               </div>
             </div>
             <footer className="win-form-foot">

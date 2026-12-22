@@ -193,6 +193,7 @@ export async function paySupplierInvoiceAction(input: {
   method: "cash" | "bank" | "mobile_money" | "check";
   amount: number;
   reference?: string;
+  bankAccountId?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -213,7 +214,7 @@ export async function paySupplierInvoiceAction(input: {
     const req = await maybeCreateApprovalRequest({
       companyId: ctx.companyId!, documentType: "PAIEMENT", documentId: input.invoiceId,
       requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: input.amount,
-      payload: { kind: "supplier", invoiceId: input.invoiceId, method: input.method, amount: input.amount, reference: input.reference ?? null },
+      payload: { kind: "supplier", invoiceId: input.invoiceId, method: input.method, amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null },
     });
     if (req) {
       revalidatePath("/achats", "layout");

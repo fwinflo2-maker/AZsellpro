@@ -399,6 +399,7 @@ export async function registerPaymentAction(input: {
   method: "cash" | "bank" | "mobile_money" | "check";
   amount: number;
   reference?: string;
+  bankAccountId?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -426,7 +427,7 @@ export async function registerPaymentAction(input: {
       payload: {
         kind: "customer", customerId: input.customerId,
         documentId: input.documentId ?? null, method: input.method,
-        amount: input.amount, reference: input.reference ?? null,
+        amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null,
       },
     });
     if (req) {

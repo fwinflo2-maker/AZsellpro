@@ -14,13 +14,14 @@ import { STATUS_PILL, type SalesDoc } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; history?: ReactNode }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [docId, setDocId] = useState(initial?.id ?? "");
   const [amountV, setAmountV] = useState(initial ? String(rest(initial)) : "");
   const [method, setMethod] = useState<Method>("cash");
   const [reference, setReference] = useState("");
+  const [bankId, setBankId] = useState("");
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -46,7 +47,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (a > rest(selected) + 0.01) return setError(`Le montant dépasse le reste à payer (${amount(rest(selected))} FCFA).`);
     startTransition(async () => {
-      const res = await registerPaymentAction({ customerId: selected.customerId, documentId: selected.id, method, amount: a, reference: reference.trim() || undefined });
+      const res = await registerPaymentAction({ customerId: selected.customerId, documentId: selected.id, method, amount: a, reference: reference.trim() || undefined, bankAccountId: method === "bank" ? bankId || undefined : undefined });
       if (!res.ok) return setError(res.error ?? "Erreur lors de l'encaissement.");
       setNotice(res.pending ? "Règlement soumis au circuit d'approbation." : `Encaissement de ${amount(a)} FCFA enregistré sur ${selected.reference}.`);
       if (res.reference && !res.pending) setReceipt(`/api/reglements/${res.reference}/pdf?kind=client`);
@@ -96,6 +97,14 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
                     <option value="check">Chèque</option>
                   </select>
                 </label>
+                {method === "bank" && props.banks.length > 1 && (
+                  <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte bancaire crédité</span>
+                    <select style={fieldInput} value={bankId} onChange={(e) => setBankId(e.target.value)}>
+                      <option value="">— Compte de l&apos;agence —</option>
+                      {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
+                    </select>
+                  </label>
+                )}
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Référence de la pièce</span>
                   <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} placeholder="N° chèque, virement, transaction…" />
                 </label>

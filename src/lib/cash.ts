@@ -6,7 +6,7 @@ import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
 import { detectExpense, detectReceipt, expenseAccount, receiptAccount, type ExpenseAccount } from "@/lib/expense-accounts";
 import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
-import { COFFRE_CODE, ensureCoffre, notCoffre } from "@/lib/coffre";
+import { COFFRE_CODE, ensureCoffre, notCoffre, type Coffre } from "@/lib/coffre";
 
 export interface CashContext {
   companyId: string;
@@ -46,6 +46,8 @@ export async function openCashSession(
   input: { registerId: string; openingAmount: number },
 ) {
   if (!(input.openingAmount >= 0)) throw new Error("Fond de caisse invalide.");
+  // Le fond vient de la caisse coffre, où partent toutes les recettes à la clôture.
+  const coffre = input.openingAmount > 0.005 ? await ensureCoffre(ctx.companyId, ctx.userId) : null;
 
   return prisma.$transaction(async (tx) => {
     const register = await tx.cashRegister.findFirst({
@@ -65,6 +67,7 @@ export async function openCashSession(
         status: SessionStatus.OPEN,
       },
     });
+    if (coffre) await postOpeningFloat(tx, ctx, coffre, { sessionId: session.id, register: register.name, amount: input.openingAmount });
     await logAudit({
         companyId: ctx.companyId,
         userId: ctx.userId ?? null,
@@ -75,6 +78,47 @@ export async function openCashSession(
         detail: `Session caisse ouverte — ${register.name} — fond ${input.openingAmount} FCFA`,
       }, tx);
     return session;
+  });
+}
+
+/**
+ * Écriture du fond d'ouverture : la part couverte par le coffre en sort (571 / 571,
+ * d'une agence à l'autre) ; le reste, pas encore en comptabilité, va au compte
+ * d'attente (571 / 471) à régulariser. Le fond lui-même reste porté par la session.
+ */
+async function postOpeningFloat(
+  tx: Prisma.TransactionClient, ctx: CashContext, coffre: Coffre,
+  input: { sessionId: string; register: string; amount: number },
+) {
+  await lockRow(tx, "cash_sessions", coffre.sessionId);
+  const safe = await tx.cashSession.findUniqueOrThrow({
+    where: { id: coffre.sessionId },
+    select: { openingAmount: true, movements: { select: { direction: true, amount: true } } },
+  });
+  const held = safe.movements.reduce((s, m) => s + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(safe.openingAmount));
+  const fromSafe = Math.round(Math.min(input.amount, Math.max(0, held)) * 100) / 100;
+  const outside = Math.round((input.amount - fromSafe) * 100) / 100;
+  const setting = await tx.companySetting.findFirst({ where: { companyId: ctx.companyId, key: "account.sales.cash" }, select: { value: true } });
+  const cashCode = typeof setting?.value === "string" && setting.value.trim() ? setting.value.trim() : "571";
+  if (fromSafe > 0) {
+    await tx.cashMovement.create({
+      data: { sessionId: coffre.sessionId, direction: "OUT", amount: fromSafe, reason: `Fond de caisse ${input.register}`.slice(0, 190), createdById: ctx.userId ?? null },
+    });
+  }
+  if (outside > 0) await ensureAccount(tx, ctx.companyId, "471", "Comptes d'attente");
+  await postJournalEntry(tx, {
+    companyId: ctx.companyId,
+    journalCode: "CA",
+    label: `Fond de caisse à l'ouverture — ${input.register}`.slice(0, 190),
+    sourceType: "cash_opening",
+    sourceId: input.sessionId,
+    agencyId: ctx.agencyId,
+    createdById: ctx.userId ?? null,
+    lines: [
+      { accountCode: cashCode, debit: input.amount, agencyId: ctx.agencyId },
+      ...(fromSafe > 0 ? [{ accountCode: cashCode, credit: fromSafe, agencyId: coffre.agencyId }] : []),
+      ...(outside > 0 ? [{ accountCode: "471", credit: outside, agencyId: ctx.agencyId }] : []),
+    ],
   });
 }
 

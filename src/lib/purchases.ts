@@ -1,6 +1,7 @@
 import { Prisma, PurchaseStatus } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
+import { syncPaymentBank } from "@/lib/bank-payments";
 import { lockRow } from "@/lib/row-lock";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
@@ -421,6 +422,8 @@ export async function paySupplierInvoice(
     reference?: string;
     /** Session de caisse débitée (caisse coffre) : la sortie d'espèces y est enregistrée. */
     cashSessionId?: string;
+    /** Compte débité (virement, chèque) ; à défaut celui de l'agence. */
+    bankAccountId?: string;
   },
 ) {
   if (!(input.amount > 0)) throw new Error("Montant de paiement invalide.");
@@ -496,6 +499,11 @@ export async function paySupplierInvoice(
         { accountCode: supplierCode, debit: input.amount, agencyId: ctx.agencyId },
         { accountCode: payCode, credit: input.amount, agencyId: ctx.agencyId },
       ],
+    });
+    await syncPaymentBank(tx, {
+      companyId: ctx.companyId, agencyId: ctx.agencyId, sourceType: "supplier_payment", sourceId: payment.id,
+      bankAccountId: input.bankAccountId, date: payment.paidAt, reference: input.reference ?? invoice.reference,
+      label: `Paiement ${invoice.supplier.name} — ${methodLabel} (${invoice.reference})`,
     });
 
     await logAudit({

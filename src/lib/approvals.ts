@@ -434,6 +434,7 @@ async function applyPayload(
             method: p.method as "cash" | "bank" | "mobile_money" | "check",
             amount: Number(p.amount), reference: p.reference ? String(p.reference) : undefined,
             paidAt: p.paidAt ? new Date(String(p.paidAt)) : undefined,
+            bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
           },
         );
         // Avance d'un client comptoir : rattachée à l'acheteur saisi.
@@ -448,6 +449,7 @@ async function applyPayload(
           method: p.method as "cash" | "bank" | "mobile_money" | "check",
           amount: Number(p.amount), reference: p.reference ? String(p.reference) : undefined,
           cashSessionId: p.cashSessionId ? String(p.cashSessionId) : undefined,
+          bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
         });
       }
       return;

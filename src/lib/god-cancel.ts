@@ -4,6 +4,7 @@
 
 import { DocStatus, DocType, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { syncPaymentBank } from "@/lib/bank-payments";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
 import { getCertification } from "@/lib/sfec";
@@ -107,6 +108,7 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string): Pr
       await tx.salesDocument.update({ where: { id: doc.id }, data: { paidAmount: paid, status: paid > 0.005 ? DocStatus.PARTIALLY_PAID : DocStatus.VALIDATED } });
     }
     await reverse(tx, { companyId, agencyId: p.agencyId, userId, sourceType: "payment", sourceId: p.id, reference: p.reference, label: `Annulation paiement ${p.customer.name}` });
+    await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "payment", sourceId: p.id, label: `Règlement ${p.customer.name}`, date: p.paidAt });
     await logAudit({
       companyId, userId, agencyId: p.agencyId, action: "delete", entity: "customer_payment", entityId: p.id,
       detail: `Mode God : règlement supprimé — ${amount} FCFA — ${p.customer.name}`,
@@ -132,6 +134,7 @@ export async function removeSupplierPayment(ctx: SessionContext, id: string): Pr
       await tx.supplierInvoice.update({ where: { id: inv.id }, data: { paidAmount: paid, status: paid > 0.005 ? "PARTIAL" : "UNPAID" } });
     }
     await reverse(tx, { companyId, agencyId: p.agencyId, userId, sourceType: "supplier_payment", sourceId: p.id, reference: p.reference, label: `Annulation paiement fournisseur ${p.supplier.name}` });
+    await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "supplier_payment", sourceId: p.id, label: `Paiement ${p.supplier.name}`, date: p.paidAt });
     await logAudit({
       companyId, userId, agencyId: p.agencyId, action: "delete", entity: "supplier_payment", entityId: p.id,
       detail: `Mode God : paiement fournisseur supprimé — ${amount} FCFA — ${p.supplier.name}`,

@@ -4,6 +4,7 @@
 
 import { DocStatus, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { paymentBankAccountId, syncPaymentBank, untrackedBankPayment } from "@/lib/bank-payments";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry, type EntryLineInput } from "@/lib/accounting";
 import { auxAccountCode } from "@/lib/tiers-accounts";
@@ -173,6 +174,16 @@ async function moneyAccount(tx: Tx, companyId: string, method: string, received:
   return "521";
 }
 
+async function bankField(companyId: string, paymentId: string) {
+  const banks = await prisma.bankAccount.findMany({ where: { companyId, isActive: true }, select: { id: true, name: true }, orderBy: { name: "asc" } });
+  if (banks.length < 2) return [];
+  const value = (await paymentBankAccountId(prisma, companyId, paymentId)) ?? "";
+  return [{
+    name: "bankAccountId", label: "Compte bancaire (si le règlement passe par la banque)", type: "select" as const, value,
+    options: [{ value: "", label: "— Par défaut —" }, ...banks.map((b) => ({ value: b.id, label: b.name }))],
+  }];
+}
+
 function paymentFields(p: { paidAt: Date; amount: Prisma.Decimal; method: string; reference: string | null }) {
   return [
     { name: "date", label: "Date", type: "date" as const, value: dayOf(p.paidAt), required: true },
@@ -214,10 +225,10 @@ export const customerPaymentDef: RecordDef = {
     const p = await customerPayment(ctx, id);
     return {
       title: `Règlement ${p.customer.name}${p.document ? ` — ${p.document.reference}` : ""}`,
-      hint: "La facture, la caisse et la comptabilité sont mises à jour.",
+      hint: "La facture, la caisse, la banque et la comptabilité sont mises à jour.",
       canEdit: true,
       canDelete: ctx.godMode,
-      fields: paymentFields(p),
+      fields: [...paymentFields(p), ...(await bankField(ctx.companyId!, p.id))],
     };
   },
   async save(ctx, id, v) {
@@ -263,6 +274,7 @@ export const customerPaymentDef: RecordDef = {
         await tx.cashMovement.update({ where: { id: m.id }, data: { createdAt: next.date } });
       }
 
+      const historic = await untrackedBankPayment(tx, companyId, "payment", p.id);
       const entry = await posted(tx, companyId, "payment", p.id);
       const tiers = [...entry.net].find(([, n]) => n < -0.005)?.[0];
       const money_ = [...entry.net].find(([, n]) => n > 0.005)?.[0];
@@ -273,6 +285,11 @@ export const customerPaymentDef: RecordDef = {
         reference: next.reference, label: `Paiement ${p.customer.name}${p.document ? ` (${p.document.reference})` : ""}`,
         net: entry.net, oldDate: entry.last.entryDate, date: next.date,
         lines: [{ accountCode: debit, debit: next.amount }, { accountCode: tiers, credit: next.amount }],
+      });
+      if (!historic) await syncPaymentBank(tx, {
+        companyId, agencyId: p.agencyId, sourceType: "payment", sourceId: p.id, bankAccountId: text(v, "bankAccountId"),
+        date: next.date, reference: next.reference ?? p.document?.reference,
+        label: `Règlement ${p.customer.name}${p.document ? ` (${p.document.reference})` : ""}`,
       });
       await logAudit({
         companyId, userId, agencyId: p.agencyId, action: "update", entity: "customer_payment", entityId: p.id,
@@ -301,10 +318,10 @@ export const supplierPaymentDef: RecordDef = {
     const p = await supplierPayment(ctx, id);
     return {
       title: `Paiement ${p.supplier.name}${p.invoice ? ` — ${p.invoice.reference}` : ""}`,
-      hint: "La facture fournisseur et la comptabilité sont mises à jour.",
+      hint: "La facture fournisseur, la banque et la comptabilité sont mises à jour.",
       canEdit: true,
       canDelete: ctx.godMode,
-      fields: paymentFields(p),
+      fields: [...paymentFields(p), ...(await bankField(ctx.companyId!, p.id))],
     };
   },
   async save(ctx, id, v) {
@@ -327,6 +344,7 @@ export const supplierPaymentDef: RecordDef = {
         await tx.supplierInvoice.update({ where: { id: inv.id }, data: { paidAmount: paid, status: invoiceStatus(paid, Number(inv.total)) } });
       }
 
+      const historic = await untrackedBankPayment(tx, companyId, "supplier_payment", p.id);
       const entry = await posted(tx, companyId, "supplier_payment", p.id);
       const tiers = [...entry.net].find(([, n]) => n > 0.005)?.[0];
       const money_ = [...entry.net].find(([, n]) => n < -0.005)?.[0];
@@ -337,6 +355,11 @@ export const supplierPaymentDef: RecordDef = {
         reference: next.reference, label: `Paiement fournisseur ${p.supplier.name}${p.invoice ? ` (${p.invoice.reference})` : ""}`,
         net: entry.net, oldDate: entry.last.entryDate, date: next.date,
         lines: [{ accountCode: tiers, debit: next.amount }, { accountCode: credit, credit: next.amount }],
+      });
+      if (!historic) await syncPaymentBank(tx, {
+        companyId, agencyId: p.agencyId, sourceType: "supplier_payment", sourceId: p.id, bankAccountId: text(v, "bankAccountId"),
+        date: next.date, reference: next.reference ?? p.invoice?.reference,
+        label: `Paiement ${p.supplier.name}${p.invoice ? ` (${p.invoice.reference})` : ""}`,
       });
       await logAudit({
         companyId, userId, agencyId: p.agencyId, action: "update", entity: "supplier_payment", entityId: p.id,
