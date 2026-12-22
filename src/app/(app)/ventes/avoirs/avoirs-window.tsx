@@ -18,6 +18,7 @@ export function AvoirsWindow(props: {
   initialId: string | null;
   canCreate: boolean;
   canValidate: boolean;
+  direct?: boolean;
 }) {
   const router = useRouter();
   const [invoiceId, setInvoiceId] = useState(props.invoices.some((i) => i.id === props.initialId) ? props.initialId! : "");
@@ -49,7 +50,9 @@ export function AvoirsWindow(props: {
     startTransition(async () => {
       const res = await createCreditNoteAction({ customerId: invoice.customerId, agencyId: invoice.agencyId, parentId: invoice.id, lines });
       if (!res.ok) return setError(res.error ?? "Erreur lors de la création de l'avoir.");
-      setNotice(`Avoir ${res.reference ?? ""} créé en brouillon — validez-le ci-contre pour réintégrer le stock et passer l'écriture.`);
+      setNotice(props.direct
+        ? `Avoir ${res.reference ?? ""} généré : stock réintégré. Client comptoir : rendez l'argent depuis Caisse → Décaissement.`
+        : `Avoir ${res.reference ?? ""} créé en brouillon — validez-le ci-contre pour réintégrer le stock et passer l'écriture.`);
       setInvoiceId("");
       setQty({});
       router.refresh();

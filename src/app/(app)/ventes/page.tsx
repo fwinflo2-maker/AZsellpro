@@ -14,12 +14,12 @@ export default async function VentesPage({ searchParams }: { searchParams: Promi
   return (
     <DocumentsWindow
       key={tab}
-      docs={isCashier(ctx) ? (await loadDocs(ctx)).filter((d) => d.type === "INVOICE" || d.type === "CREDIT_NOTE") : await loadDocs(ctx)}
+      docs={isCashier(ctx) ? (await loadDocs(ctx)).filter((d) => d.type === "QUOTE" || d.type === "INVOICE" || d.type === "CREDIT_NOTE") : await loadDocs(ctx)}
       initialTab={tab}
       canCreate={ctx.can("sales", "create")}
       canValidate={ctx.can("sales", "validate")}
       isAdmin={canEditValidated(ctx)}
-      hideCredit={isCashier(ctx)}
+      cashier={isCashier(ctx)}
     />
   );
 }

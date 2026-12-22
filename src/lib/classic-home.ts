@@ -92,17 +92,17 @@ export function isCashier(ctx: SessionContext): boolean {
 /** Tuiles retirées du profil caissière. */
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
-  "sale-return", "transfer", "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
+  "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
   "customer", "cash-received",
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([
   "pos", "sales-duplicates", "cash-query", "rec-clients", "st-client", "relances", "sfec",
   "sales-all", "t-st-client", "t-st-supplier", "st-bank", "t-pieces", "st-cash", "st-safe", "st-transfers",
-  "my-security", "notifications",
+  "my-security", "notifications", "sale-delivery",
 ]);
 /** Seuls menus visibles pour la caissière. */
-const CASHIER_MENUS = new Set(["Ventes", "Trésorerie", "Paramètres"]);
+const CASHIER_MENUS = new Set(["Commandes", "Ventes", "Retours ventes", "Transferts", "Trésorerie", "Paramètres"]);
 
 interface TileDef { id: string; label: string; icon: ClassicIcon; rule: Rule }
 
@@ -119,6 +119,8 @@ const OPS_TILES: TileDef[] = [
   { id: "purchase-return", label: "Retours achats", icon: "purchaseReturn", rule: (ctx) => (ctx.can("purchases", "view") && (ctx.can("purchases", "edit") || ctx.can("purchases", "validate")) ? "/achats/retours" : null) },
   { id: "sale-orders", label: "Commandes clients", icon: "orders", rule: first(need("sales", "/ventes/commandes/nouvelle", "create"), need("sales", "/ventes?tab=ORDER")) },
   { id: "sale-invoice", label: "Facture de vente", icon: "invoice", rule: first(need("sales", "/ventes/factures/nouvelle", "create"), need("sales", "/ventes?tab=INVOICE")) },
+  // Caissière : le devis / proforma remplace les commandes et livraisons.
+  { id: "sale-quote-cashier", label: "Proforma / Devis", icon: "quote", rule: (ctx) => (isCashier(ctx) && ctx.can("sales", "create") ? "/ventes/devis/nouveau" : null) },
   { id: "sale-return", label: "Retours ventes", icon: "saleReturn", rule: (ctx) => (ctx.can("sales", "view") && ctx.can("sales", "create") ? "/ventes/avoirs" : null) },
   { id: "transfer", label: "Transferts", icon: "transfer", rule: need("stock", "/transferts") },
   { id: "supplier", label: "Fournisseurs", icon: "supplier", rule: first(need("tiers", "/fournisseurs"), need("purchases", "/fournisseurs")) },
@@ -358,7 +360,7 @@ export function classicMenus(ctx: SessionContext): ClassicMenu[] {
       if (href) items.push({ id: it.id, label: it.label, icon: it.icon, href });
     }
     while (items[items.length - 1] === "sep") items.pop();
-    if (items.length) menus.push({ label: m.label, items });
+    if (items.length) menus.push({ label: isCashier(ctx) && m.label === "Commandes" ? "Proforma / Devis" : m.label, items });
   }
   return menus;
 }
@@ -383,7 +385,7 @@ const SIDE_DEFS: TileDef[] = [
 ];
 
 /** Raccourcis latéraux conservés pour la caissière. */
-const CASHIER_SIDE = new Set(["home", "sale"]);
+const CASHIER_SIDE = new Set(["home", "sale", "sale-return", "transfer"]);
 
 export function classicSidebar(ctx: SessionContext): ClassicLink[] {
   const links = resolve(SIDE_DEFS, ctx);

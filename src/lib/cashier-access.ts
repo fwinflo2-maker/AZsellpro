@@ -3,7 +3,7 @@
 
 const ALLOWED = [
   "/espace", "/recherche", "/pos", "/caisse", "/caisses",
-  "/ventes/factures", "/ventes/reglements",
+  "/ventes/factures", "/ventes/reglements", "/ventes/avoirs", "/ventes/devis", "/transferts",
   "/documents", "/mon-compte",
 ];
 

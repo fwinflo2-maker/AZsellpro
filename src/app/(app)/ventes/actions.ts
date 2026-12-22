@@ -38,6 +38,7 @@ function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionCon
     agencyId: resolvedAgency,
     userId: ctx.dbUser?.id ?? null,
     remiseLimitPct: ctx.specialLimit("REMISE_MAX"),
+    direct: isCashier(ctx),
     selfApproves: (total: number) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total),
   };
 }
@@ -107,7 +108,11 @@ export async function createSalesDocAction(input: {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
-  if (isCashier(ctx) && input.type !== "INVOICE") return { ok: false, error: "Ce profil ne crée ni devis, ni proforma, ni commande, ni livraison." };
+  if (isCashier(ctx)) {
+    if (input.type !== "INVOICE" && input.type !== "QUOTE") return { ok: false, error: "Ce profil ne crée ni commande ni livraison." };
+    // La facture de la caissière n'a pas de brouillon : elle est émise aussitôt.
+    if (input.type === "INVOICE") return createValidatedInvoiceAction(input);
+  }
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
@@ -129,6 +134,7 @@ export async function createSalesDocAction(input: {
       lines: input.lines,
     });
     await attachSalesRep(ctx.companyId!, doc.id, input);
+    if (scope.direct) await validateSalesDocument(scope, doc.id);
     revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
@@ -140,11 +146,12 @@ export async function createSalesDocAction(input: {
 export async function createCreditNoteAction(input: SalesDocPayload): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (isCashier(ctx)) return { ok: false, error: "Ce profil ne crée pas d’avoir." };
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
+  if (scope.direct && !input.parentId) return { ok: false, error: "Un retour se fait à partir de la facture d'origine." };
 
+  let createdId: string | null = null;
   try {
     const doc = await createSalesDocument(scope, {
       type: DocType.CREDIT_NOTE,
@@ -155,9 +162,20 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
       parentId: input.parentId || undefined,
       lines: input.lines,
     });
+    createdId = doc.id;
+    if (scope.direct) await validateSalesDocument(scope, doc.id);
     revalidatePath("/ventes", "layout");
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
+    if (scope.direct && createdId) {
+      // Avoir déjà validé (seule la suite a échoué) : on le garde. Sinon on retire le brouillon.
+      if (await prisma.salesDocument.count({ where: { id: createdId, status: { not: "DRAFT" } } })) {
+        revalidatePath("/ventes", "layout");
+        return { ok: true, documentId: createdId };
+      }
+      const { discardFailedDraft } = await import("@/lib/sales");
+      await discardFailedDraft(ctx.companyId!, createdId);
+    }
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création de l'avoir." };
   }
 }
@@ -166,7 +184,7 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
 export async function createValidatedInvoiceAction(input: SalesDocPayload): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (!ctx.can("sales", "create") || !ctx.can("sales", "validate")) {
+  if (!ctx.can("sales", "create") || !(ctx.can("sales", "validate") || isCashier(ctx))) {
     return { ok: false, error: "Permissions « créer » et « valider » requises sur les ventes." };
   }
   const scope = ctxFromSession(ctx, input.agencyId);
@@ -263,18 +281,21 @@ export async function createInvoiceAction(input: {
 export async function validateSalesDocAction(documentId: string): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (!ctx.can("sales", "validate")) return { ok: false, error: "Permission « valider » refusée sur les ventes." };
+  const cashier = isCashier(ctx);
+  if (!cashier && !ctx.can("sales", "validate")) return { ok: false, error: "Permission « valider » refusée sur les ventes." };
 
   const doc = await prisma.salesDocument.findFirst({
     where: { id: documentId, companyId: ctx.companyId! },
-    select: { total: true, agencyId: true },
+    select: { total: true, agencyId: true, type: true },
   });
   if (!doc) return { ok: false, error: "Document introuvable." };
   const scope = ctxFromSession(ctx, doc.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
 
+  if (cashier && (doc.type === "ORDER" || doc.type === "DELIVERY")) return { ok: false, error: "Ce profil ne valide ni commande ni livraison." };
+
   try {
-    if (!ctx.withinApprovalLimit(Number(doc.total))) {
+    if (!cashier && !ctx.withinApprovalLimit(Number(doc.total))) {
       return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
     await validateSalesDocument(scope, documentId);

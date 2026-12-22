@@ -127,6 +127,8 @@ export function NewInvoiceForm(props: {
   defaultAgencyId: string;
   canChooseAgency: boolean;
   canValidate: boolean;
+  /** Caissière : facture émise en un geste, sans brouillon. */
+  direct?: boolean;
   nextReference: string;
   today: string;
   vatRate: number;
@@ -352,7 +354,7 @@ export function NewInvoiceForm(props: {
       return;
     }
     if (mode === "save" && advanceAmount > 0) {
-      setError("L'acompte s'encaisse à la validation : cliquez « Valider et comptabiliser » ou videz le champ.");
+      setError("L'acompte s'encaisse à la validation : validez la facture ou videz le champ.");
       return;
     }
     if (mode === "validate" && creditExceeded) {
@@ -473,10 +475,10 @@ export function NewInvoiceForm(props: {
           </nav>
           <h1 style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             Nouvelle facture
-            <span className="pill gray"><i />Brouillon</span>
+            {!props.direct && <span className="pill gray"><i />Brouillon</span>}
           </h1>
           <p>
-            Facture {props.nextReference} — saisie en cours. La validation débitera le stock,
+            Facture {props.nextReference} — saisie en cours. {props.direct ? "Son émission" : "La validation"} débitera le stock,
             contrôlera le plafond de crédit et générera l&apos;écriture comptable VE.
           </p>
         </div>
@@ -484,20 +486,22 @@ export function NewInvoiceForm(props: {
           <button className="btn btn-secondary" onClick={() => setShowPreview(true)}>
             <Printer size={14} /> Aperçu A4 / 80 mm
           </button>
-          <button
-            className="btn btn-secondary"
-            disabled={pending}
-            onClick={() => submit("save")}
-          >
-            {pendingAction === "save" ? <Spinner size={14} /> : <Save size={14} />} {pendingAction === "save" ? "Enregistrement…" : "Enregistrer"}
-          </button>
+          {!props.direct && (
+            <button
+              className="btn btn-secondary"
+              disabled={pending}
+              onClick={() => submit("save")}
+            >
+              {pendingAction === "save" ? <Spinner size={14} /> : <Save size={14} />} {pendingAction === "save" ? "Enregistrement…" : "Enregistrer"}
+            </button>
+          )}
           <button
             className="btn btn-primary"
             disabled={pending || !props.canValidate || creditExceeded}
             title={!props.canValidate ? "Permission « valider » requise" : creditExceeded ? "Plafond de crédit dépassé" : undefined}
             onClick={() => submit("validate")}
           >
-            {pendingAction === "validate" ? <Spinner size={14} /> : <CheckCircle2 size={14} />} {pendingAction === "validate" ? "Validation…" : "Valider et comptabiliser"}
+            {pendingAction === "validate" ? <Spinner size={14} /> : <CheckCircle2 size={14} />} {props.direct ? (pendingAction === "validate" ? "Génération…" : "Générer la facture") : pendingAction === "validate" ? "Validation…" : "Valider et comptabiliser"}
           </button>
         </div>
       </header>

@@ -11,6 +11,7 @@ import {
 } from "@/lib/transfers";
 import { adjustStock, updateItemPrices, upsertCatalogItem, type CatalogItemInput } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
+import { isCashier } from "@/lib/classic-home";
 import { maybeCreateApprovalRequest, assertNoPendingApproval } from "@/lib/approvals";
 
 export interface ActionResult {
@@ -42,11 +43,24 @@ export async function createTransferAction(input: {
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (!ctx.can("stock", "create")) return { ok: false, error: "Permission « créer » refusée sur les stocks." };
+  const cashier = isCashier(ctx);
+  if (!cashier && !ctx.can("stock", "create")) return { ok: false, error: "Permission « créer » refusée sur les stocks." };
   const s = ctxScope(ctx, input.sourceId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
     const t = await createTransfer(s, input);
+    if (cashier) {
+      // Sans circuit de validation : la marchandise part aussitôt, la destination la réceptionne.
+      try {
+        await validateTransfer(s, t.id);
+        await shipTransfer(s, t.id);
+      } catch (e) {
+        await cancelTransfer(s, t.id);
+        throw e;
+      }
+      revalidateStock();
+      return { ok: true, reference: t.reference };
+    }
     // PROMPT B : circuit TRANSFERT éventuel — valorisation au coût d'achat.
     const itemIds = [...new Set(input.lines.map((l) => l.itemId))];
     const items = await prisma.item.findMany({ where: { id: { in: itemIds }, companyId: ctx.companyId! }, select: { id: true, purchasePrice: true } });
@@ -98,7 +112,7 @@ export async function shipTransferAction(id: string): Promise<ActionResult> {
 export async function receiveTransferAction(id: string): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
-  if (!ctx.can("stock", "edit")) return { ok: false, error: "Permission « modifier » refusée sur les stocks." };
+  if (!isCashier(ctx) && !ctx.can("stock", "edit")) return { ok: false, error: "Permission « modifier » refusée sur les stocks." };
   const s = ctxScope(ctx);
   if ("error" in s) return { ok: false, error: s.error };
   try {

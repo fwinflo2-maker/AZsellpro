@@ -6,6 +6,7 @@ import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { listCustomers, listItems, getDefaultVatRate, getItemTaxRates, ensureCounterCustomer, isCounterCustomer } from "@/lib/sales";
 import { peekReference } from "@/lib/refs";
 import { prisma } from "@/lib/prisma";
+import { isCashier } from "@/lib/classic-home";
 import { NewInvoiceForm } from "./new-invoice-form";
 
 export const instant = false;
@@ -137,7 +138,8 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
       agencies={agencies}
       defaultAgencyId={defaultAgencyId}
       canChooseAgency={ctx.profile.scope === "all"}
-      canValidate={ctx.can("sales", "validate")}
+      canValidate={ctx.can("sales", "validate") || isCashier(ctx)}
+      direct={isCashier(ctx)}
       nextReference={nextRef}
       today={new Date().toISOString().slice(0, 10)}
       vatRate={vatRate}

@@ -1,3 +1,4 @@
+import { isCashier } from "@/lib/classic-home";
 import { loadDocs, requireSales } from "../data";
 import { isCreditable } from "../types";
 import { AvoirsWindow } from "./avoirs-window";
@@ -16,7 +17,8 @@ export default async function AvoirsPage({ searchParams }: { searchParams: Promi
       creditNotes={docs.filter((d) => d.type === "CREDIT_NOTE")}
       initialId={id}
       canCreate={ctx.can("sales", "create")}
-      canValidate={ctx.can("sales", "validate")}
+      canValidate={ctx.can("sales", "validate") || isCashier(ctx)}
+      direct={isCashier(ctx)}
     />
   );
 }

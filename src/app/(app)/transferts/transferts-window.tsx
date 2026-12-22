@@ -48,6 +48,8 @@ export function TransfertsWindow(props: {
   canValidate: boolean;
   canEdit: boolean;
   canCancel: boolean;
+  canReceive: boolean;
+  direct?: boolean;
 }) {
   const router = useRouter();
   const firstTarget = () => props.allAgencies.find((a) => a.id !== props.defaultAgencyId)?.id ?? "";
@@ -76,7 +78,7 @@ export function TransfertsWindow(props: {
     startTransition(async () => {
       const res = await createTransferAction({ sourceId, targetId, note: note.trim() || undefined, lines: payload });
       if (!res.ok) return setError(res.error ?? "Erreur.");
-      setNotice(`Transfert ${res.reference ?? ""} créé${res.pending ? " — soumis au circuit de validation" : ""}.`);
+      setNotice(`Transfert ${res.reference ?? ""} ${props.direct ? "expédié" : "créé"}${res.pending ? " — soumis au circuit de validation" : ""}.`);
       setLines([{ key: 1, itemId: "", quantity: "1" }]);
       setNote("");
       router.refresh();
@@ -102,7 +104,7 @@ export function TransfertsWindow(props: {
       <div className={props.canCreate ? "win-split" : undefined}>
         {props.canCreate && (
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Nouveau transfert</h2><p>La demande suit ensuite le circuit : validation → expédition → réception.</p></div></header>
+            <header className="card-head"><div><h2>Nouveau transfert</h2><p>{props.direct ? "La marchandise sort du stock aussitôt ; l'agence destinataire confirme la réception." : "La demande suit ensuite le circuit : validation → expédition → réception."}</p></div></header>
             <div className="card-body">
               <div className="form-grid-2">
                 <label className="field"><span>Agence source</span>
@@ -149,7 +151,7 @@ export function TransfertsWindow(props: {
             </div>
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
-                {pending && !pendingId ? <><Spinner size={13} /> Création…</> : <><Send size={14} /> Créer la demande</>}
+                {pending && !pendingId ? <><Spinner size={13} /> Création…</> : <><Send size={14} /> {props.direct ? "Transférer" : "Créer la demande"}</>}
               </button>
             </footer>
           </form>
@@ -203,7 +205,7 @@ export function TransfertsWindow(props: {
                         {busy ? <Spinner size={13} /> : <Send size={13} />} Expédier
                       </button>
                     )}
-                    {t.status === "SHIPPED" && props.canEdit && props.myAgencyIds.includes(t.targetId) && (
+                    {t.status === "SHIPPED" && props.canReceive && props.myAgencyIds.includes(t.targetId) && (
                       <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => run(t.id, receiveTransferAction, `Réception de ${t.reference} confirmée.`)}>
                         {busy ? <Spinner size={13} /> : <PackageCheck size={13} />} Confirmer la réception
                       </button>

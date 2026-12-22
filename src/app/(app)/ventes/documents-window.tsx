@@ -24,7 +24,7 @@ const TABS = [
 
 const NEXT_LABEL: Record<string, string> = { QUOTE: "Commande", ORDER: "Livraison", DELIVERY: "Facture" };
 
-export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean; hideCredit?: boolean }) {
+export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean; cashier?: boolean }) {
   const router = useRouter();
   const [tab, setTab] = useState(TABS.some((t) => t.key === props.initialTab) ? props.initialTab : "ALL");
   const [search, setSearch] = useState("");
@@ -66,7 +66,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
           <div><h2>Documents</h2><p>{list.length} document(s).</p></div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
             <nav className="seg" aria-label="Type de document">
-              {TABS.map((t) => (
+              {TABS.filter((t) => !props.cashier || (t.key !== "ORDER" && t.key !== "DELIVERY")).map((t) => (
                 <button key={t.key} className={tab === t.key ? "is-active" : undefined} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>{t.label}</button>
               ))}
             </nav>
@@ -92,7 +92,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       <Link className="icon-btn" href={`/documents/${d.id}`} title={`Choisir l'impression A4 ou 80 mm pour ${d.reference}`} aria-label={`Impression ${d.reference}`}
                         style={{ display: "inline-grid", marginRight: 4, verticalAlign: "middle", color: "var(--accent-strong)" }}><Printer size={14} /></Link>
                       <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Aperçu ${d.reference}`} onClick={() => setPreview(d)}><Eye size={13} /> Aperçu</button>
-                      {d.statusKey === "DRAFT" && props.canValidate && d.type !== "ORDER" && d.type !== "DELIVERY" && (
+                      {d.statusKey === "DRAFT" && (props.canValidate || props.cashier) && d.type !== "ORDER" && d.type !== "DELIVERY" && (
                         <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(d.id, validateSalesDocAction, `${d.reference} validé.`)}>
                           {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
                         </button>
@@ -102,7 +102,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       {props.isAdmin && d.statusKey !== "DRAFT" && d.statusKey !== "CANCELLED" && (
                         <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 4 }} onClick={() => setDraftId(d.id)}><Pencil size={13} /> Modifier</button>
                       )}
-                      {d.statusKey === "VALIDATED" && NEXT_LABEL[d.type] && d.type !== "DELIVERY" && props.canCreate && (
+                      {d.statusKey === "VALIDATED" && NEXT_LABEL[d.type] && d.type !== "DELIVERY" && props.canCreate && !props.cashier && (
                         <button className="btn btn-secondary btn-sm" disabled={busy} title={`Convertir en ${NEXT_LABEL[d.type].toLowerCase()}`} onClick={() => run(d.id, convertSalesDocAction, "Document converti.")}>
                           {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} {NEXT_LABEL[d.type]}
                         </button>
@@ -120,7 +120,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                       {props.canCreate && isPayable(d) && (
                         <Link className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/reglements?facture=${d.id}`}><Banknote size={13} /> Encaisser</Link>
                       )}
-                      {props.canCreate && !props.hideCredit && isCreditable(d) && (
+                      {props.canCreate && isCreditable(d) && (
                         <Link className="btn btn-secondary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/avoirs?facture=${d.id}`}><RotateCcw size={13} /> Avoir</Link>
                       )}
                     </td>

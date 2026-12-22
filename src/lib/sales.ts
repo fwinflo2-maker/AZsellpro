@@ -38,6 +38,8 @@ export interface SalesContext {
    * validation suffit, sa remise ne repart pas dans le circuit « Notifications ».
    */
   selfApproves?: (total: number) => boolean;
+  /** Profil caissière : la pièce est émise directement, sans circuit de validation. */
+  direct?: boolean;
 }
 
 const SEQ_BY_TYPE: Record<DocType, string> = {
@@ -287,7 +289,7 @@ export async function createSalesDocument(
   //  - AVOIR : tout avoir soumis à circuit le cas échéant ;
   //  - REMISE : remise totale (globale + lignes) soumise à circuit.
   const { maybeCreateApprovalRequest } = await import("@/lib/approvals");
-  if (input.type === DocType.CREDIT_NOTE) {
+  if (input.type === DocType.CREDIT_NOTE && !ctx.direct) {
     await maybeCreateApprovalRequest({
       companyId: ctx.companyId, documentType: "AVOIR", documentId: doc.id,
       requesterId: ctx.userId ?? null, agencyId: ctx.agencyId, amount: Number(doc.total),
@@ -297,7 +299,7 @@ export async function createSalesDocument(
     Number(doc.discount) +
     doc.lines.reduce((s, l) => s + Number(l.quantity) * Number(l.unitPrice) * (Number(l.discount) / 100), 0);
   const direct = input.type === DocType.INVOICE && (ctx.selfApproves?.(Number(doc.total)) ?? false);
-  if (remiseAmount > 0 && !direct) {
+  if (remiseAmount > 0 && !direct && !ctx.direct) {
     await maybeCreateApprovalRequest({
       companyId: ctx.companyId, documentType: "REMISE", documentId: doc.id,
       requesterId: ctx.userId ?? null, agencyId: ctx.agencyId, amount: Math.round(remiseAmount * 100) / 100,

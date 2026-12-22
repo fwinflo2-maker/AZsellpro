@@ -35,6 +35,7 @@ export function DocFormWindow(props: {
   recent: SalesDoc[];
   invoices: SalesDoc[];
   initialCustomerId?: string;
+  direct?: boolean;
 }) {
   const meta = META[props.docType];
   const counterCustomer = props.customers.find((c) => c.isCounter) ?? null;
@@ -105,7 +106,7 @@ export function DocFormWindow(props: {
       ) : (
         <div className="win-split wide-form">
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Saisie</h2><p>{props.docType === "QUOTE" ? "Créé en brouillon — facturable en un clic depuis « Documents de vente »." : "La facture est générée aussitôt, avec les contrôles de stock, de crédit et de caisse."}</p></div></header>
+            <header className="card-head"><div><h2>Saisie</h2><p>{props.docType === "QUOTE" ? props.direct ? "Le document est généré aussitôt, prêt à imprimer." : "Créé en brouillon — facturable en un clic depuis « Documents de vente »." : "La facture est générée aussitôt, avec les contrôles de stock, de crédit et de caisse."}</p></div></header>
             <div className="card-body">
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Type de client">
                 <button type="button" role="radio" aria-checked={isCounter} className={`btn btn-sm ${isCounter ? "btn-primary" : "btn-secondary"}`} disabled={!counterCustomer} onClick={() => counterCustomer && setCustomerId(counterCustomer.id)}>
