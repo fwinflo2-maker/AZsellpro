@@ -217,7 +217,7 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
     label: "Trésorerie",
     items: [
       T("cash-safe"), L("cash-sessions", "Sessions de caisse", "cashSessions", need("cash", "/caisses")), T("cash-received"), T("cash-advance"), T("cash-payment"), T("cash-transfer"), "sep",
-      L("bank-receipt", "Autre entrée en banque", "bankIn", need("bank", "/banque/encaissement", "create")), T("bank-payment"), L("bank-transfer", "Virement entre comptes", "bankTransfer", need("bank", "/banque/virement", "create")),
+      L("bank-receipt", "Autre entrée en banque", "bankIn", need("bank", "/banque/encaissement", "create")), T("bank-payment"), L("bank-checks", "Remise de chèques", "bankIn", need("bank", "/banque/remise-cheques")), L("bank-transfer", "Virement entre comptes", "bankTransfer", need("bank", "/banque/virement", "create")),
       L("bank-accounts", "Comptes bancaires & rapprochement", "bankAccounts", need("bank", "/banque")), "sep",
       L("t-st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)),
       L("t-st-supplier", "Relevé de compte fournisseur", "ledger", (ctx) => (canSeeTiersBalance(ctx, "supplier") ? "/releves?type=fournisseur" : null)),

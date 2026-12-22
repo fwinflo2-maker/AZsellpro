@@ -4,6 +4,7 @@
 
 import { DocStatus, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { assertCheckNotDeposited } from "@/lib/check-deposits";
 import { paymentBankAccountId, syncPaymentBank, untrackedBankPayment } from "@/lib/bank-payments";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry, type EntryLineInput } from "@/lib/accounting";
@@ -248,6 +249,7 @@ export const customerPaymentDef: RecordDef = {
         data: { amount: next.amount, method: next.method, paidAt: next.date, reference: next.reference },
       });
       if (!locked.count) throw new Error("Ce règlement vient d'être modifié : rouvrez-le.");
+      await assertCheckNotDeposited(tx, companyId, p.id);
 
       if (p.documentId) {
         const doc = await tx.salesDocument.findUniqueOrThrow({ where: { id: p.documentId } });

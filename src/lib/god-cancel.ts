@@ -4,6 +4,7 @@
 
 import { DocStatus, DocType, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { assertCheckNotDeposited } from "@/lib/check-deposits";
 import { syncPaymentBank } from "@/lib/bank-payments";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
@@ -94,6 +95,7 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string): Pr
   if (!p.documentId && (await advanceUsed(companyId, p.id)) > 0.005) throw new Error("Cette avance a déjà servi : annulez d'abord la facture.");
 
   await prisma.$transaction(async (tx) => {
+    await assertCheckNotDeposited(tx, companyId, p.id);
     if (p.method === "cash") {
       const m = await receiptMovement(tx, p);
       if (!m) throw new Error("Mouvement de caisse de ce règlement introuvable.");

@@ -28,7 +28,7 @@ export const RESET_CONFIRM: Record<ResetMode, string> = {
 };
 
 /** Clés company_settings liées aux opérations. */
-const OPERATION_SETTING_PREFIXES = ["sfec.doc.", "cash.transfer.", "bank.payment.", "relance.customer."];
+const OPERATION_SETTING_PREFIXES = ["sfec.doc.", "cash.transfer.", "bank.payment.", "bank.check_deposit.", "bank.check.", "relance.customer."];
 /** Clés company_settings liées aux fiches tiers. */
 const RECORD_SETTING_PREFIXES = ["aux.customer.", "aux.supplier.", "customer.fiscal.", "portal.customer.", "portal.login."];
 
