@@ -151,6 +151,7 @@ export async function saveInvoiceDraftAction(input: SalesDocPayload): Promise<Ac
   if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
   const scope = ctxFromSession(ctx, input.agencyId);
   if ("error" in scope) return { ok: false, error: scope.error };
+  if (!input.customerId || !input.lines?.length) return { ok: false, error: "Saisie incomplète." };
 
   try {
     const counterError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);

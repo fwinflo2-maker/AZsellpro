@@ -6,6 +6,7 @@
 // le serveur (src/lib/classic-home.ts) — ce composant ne fait qu'afficher.
 
 import Link from "next/link";
+import { clearOfflineCatalog } from "@/lib/offline-catalog";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Building2, ChevronLeft, ChevronRight, ClipboardCheck, LogOut, Menu, MessagesSquare, Search } from "lucide-react";
@@ -128,6 +129,7 @@ export function ClassicShell({ children, avatar = null, canValidate = false, min
 
   async function logout() {
     setLoggingOut(true);
+    clearOfflineCatalog();
     try { await fetch("/api/auth/logout", { method: "POST" }); } catch { /* on redirige quand même */ }
     window.location.assign("/connexion");
   }

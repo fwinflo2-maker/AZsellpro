@@ -27,8 +27,8 @@ const STATUS_LABEL: Record<DocStatus, string> = {
   CANCELLED: "Annulée",
 };
 
-export default async function NouvelleFacturePage({ searchParams }: { searchParams: Promise<{ client?: string; devis?: string }> }) {
-  const { client: clientParam, devis: devisParam } = await searchParams;
+export default async function NouvelleFacturePage({ searchParams }: { searchParams: Promise<{ client?: string; devis?: string; saisie?: string }> }) {
+  const { client: clientParam, devis: devisParam, saisie } = await searchParams;
   await connection();
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
@@ -143,9 +143,14 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
     }
   }
 
+  const { readWip } = await import("@/lib/invoice-wip");
+  const wip = ctx.dbUser ? await readWip(companyId, ctx.dbUser.id) : { drafts: [], done: [] };
+
   return (
     <NewInvoiceForm
-      key={source?.id ?? "new"}
+      key={source?.id ?? saisie ?? "new"}
+      wip={wip}
+      resumeId={saisie}
       userId={ctx.dbUser?.id ?? "anon"}
       source={source}
       initialCustomerId={source?.customerId ?? (customers.some((c) => c.id === clientParam) ? clientParam : undefined)}

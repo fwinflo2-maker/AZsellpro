@@ -3,7 +3,7 @@
 import { DeleteButton } from "@/components/delete-button";
 import { DraftEditor } from "@/components/draft-editor";
 import { rowEdit } from "@/components/popup";
-import { useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Banknote, CheckCircle2, Files, Eye, Pencil, Printer, RotateCcw } from "lucide-react";
@@ -24,7 +24,7 @@ const TABS = [
 
 const NEXT_LABEL: Record<string, string> = { QUOTE: "Commande", ORDER: "Livraison", DELIVERY: "Facture" };
 
-export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean; cashier?: boolean }) {
+export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; canCreate: boolean; canValidate: boolean; isAdmin: boolean; cashier?: boolean; pending?: ReactNode }) {
   const router = useRouter();
   const [tab, setTab] = useState(TABS.some((t) => t.key === props.initialTab) ? props.initialTab : "ALL");
   const [search, setSearch] = useState("");
@@ -59,6 +59,7 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
   return (
     <Window domain="ventes" eyebrow="Ventes" title="Documents de vente" subtitle="Suivi du cycle devis → commande → livraison → facture : validation et conversion." icon={Files}>
       <Flash notice={notice} error={error} />
+      {props.pending}
       <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
       {draftId && <DraftEditor kind="sales" id={draftId} onClose={() => setDraftId(null)} />}
       <section className="card">

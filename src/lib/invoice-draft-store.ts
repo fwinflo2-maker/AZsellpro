@@ -9,6 +9,8 @@ export interface InvoiceDraft {
   updatedAt: number;
   /** Coupure ou session perdue pendant la saisie. */
   interrupted: boolean;
+  /** Client (ou acheteur), pour la liste des saisies en cours. */
+  label?: string;
   /** Heure d'un envoi resté sans réponse (évite de créer la facture deux fois). */
   submittedAt?: number;
   form: {
@@ -21,6 +23,21 @@ export interface InvoiceDraft {
 }
 
 const key = (userId: string) => `azp.invoice.drafts.${userId}`;
+
+/** La liste des saisies a changé (synchronisation). */
+export const DRAFTS_EVENT = "azp:drafts";
+
+/**
+ * Réunit les saisies de ce poste et celles du serveur (la plus récente
+ * l'emporte) ; celles terminées sur un autre poste sont oubliées ici.
+ */
+export function mergeServerDrafts(userId: string, server: { drafts: InvoiceDraft[]; done: string[] }): InvoiceDraft[] {
+  const local = loadInvoiceDrafts(userId).filter((d) => !server.done.includes(d.id));
+  write(userId, local);
+  const all = new Map(server.drafts.map((d) => [d.id, d]));
+  for (const d of local) if (d.updatedAt >= (all.get(d.id)?.updatedAt ?? 0)) all.set(d.id, d);
+  return [...all.values()].sort((a, b) => b.updatedAt - a.updatedAt);
+}
 
 /** Les plus récentes d'abord. */
 export function loadInvoiceDrafts(userId: string): InvoiceDraft[] {

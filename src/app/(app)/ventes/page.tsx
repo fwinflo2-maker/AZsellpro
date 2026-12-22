@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { loadDocs, requireSales } from "./data";
 import { DocumentsWindow } from "./documents-window";
+import { PendingInvoices } from "@/components/pending-invoices";
+import { readWip } from "@/lib/invoice-wip";
 import { isCashier } from "@/lib/classic-home";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 
@@ -11,8 +13,10 @@ export default async function VentesPage({ searchParams }: { searchParams: Promi
   const tab = typeof sp.tab === "string" ? sp.tab : "ALL";
   if (tab === "CREDIT_NOTE") redirect("/ventes/avoirs");
   const ctx = await requireSales();
+  const wip = ctx.dbUser && ctx.can("sales", "create") ? await readWip(ctx.companyId!, ctx.dbUser.id) : null;
   return (
     <DocumentsWindow
+      pending={wip && <PendingInvoices userId={ctx.dbUser!.id} server={wip} />}
       key={tab}
       docs={isCashier(ctx) ? (await loadDocs(ctx)).filter((d) => d.type === "QUOTE" || d.type === "INVOICE" || d.type === "CREDIT_NOTE") : await loadDocs(ctx)}
       initialTab={tab}

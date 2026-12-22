@@ -25,7 +25,8 @@ import type { SalesLineInput } from "@/lib/sales";
 import { amount, dateFr } from "@/lib/format";
 import { ComboSelect } from "@/components/combo-select";
 import { centimesOn } from "@/lib/vat-congo";
-import { loadInvoiceDrafts, removeInvoiceDraft, saveInvoiceDraft, type InvoiceDraft } from "@/lib/invoice-draft-store";
+import { mergeServerDrafts, removeInvoiceDraft, saveInvoiceDraft, type InvoiceDraft } from "@/lib/invoice-draft-store";
+import { removeWipAction, saveWipAction } from "../../wip-actions";
 
 const PAYMENT_METHODS = [
   { value: "cash", label: "Espèces" },
@@ -123,6 +124,10 @@ function addDays(iso: string, days: number): string {
 export function NewInvoiceForm(props: {
   /** Clé de la saisie gardée sur le poste. */
   userId: string;
+  /** Saisies en cours gardées sur le serveur. */
+  wip: { drafts: InvoiceDraft[]; done: string[] };
+  /** Saisie à reprendre ; « new » pour en commencer une autre. */
+  resumeId?: string;
   initialCustomerId?: string;
   /** Proforma à facturer : client et lignes préremplis. */
   source?: {
@@ -325,8 +330,10 @@ export function NewInvoiceForm(props: {
   const [parent, setParent] = useState(props.source ? { id: props.source.id, customerId: props.source.customerId } : null);
 
   useEffect(() => {
-    const saved = props.source ? undefined : loadInvoiceDrafts(props.userId)[0];
-    draftId.current = saved?.id ?? String(Date.now());
+    const all = mergeServerDrafts(props.userId, props.wip);
+    const saved = props.source || props.resumeId === "new" ? undefined
+      : props.resumeId ? all.find((d) => d.id === props.resumeId) : all[0];
+    draftId.current = saved?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     if (saved) {
       const s = saved.form;
       flags.current = { interrupted: saved.interrupted, submittedAt: saved.submittedAt, done: false };
@@ -380,19 +387,51 @@ export function NewInvoiceForm(props: {
     };
   }
 
+  // Copie serveur, pour reprendre la saisie depuis un autre poste.
+  const push = useRef<{ signature: string; timer?: ReturnType<typeof setTimeout>; draft?: InvoiceDraft }>({ signature: "" });
+
+  function sendNow() {
+    clearTimeout(push.current.timer);
+    const draft = push.current.draft;
+    push.current.draft = undefined;
+    return draft ? saveWipAction(draft).catch(() => {}) : Promise.resolve();
+  }
+
+  /** Saisie terminée ou abandonnée : oubliée ici et sur les autres postes. */
+  async function forget() {
+    flags.current.done = true;
+    clearTimeout(push.current.timer);
+    push.current.draft = undefined;
+    removeInvoiceDraft(props.userId, draftId.current);
+    await removeWipAction(draftId.current, true).catch(() => {});
+  }
+
   function keep() {
     if (!ready || flags.current.done) return;
     const valid = linesPayload();
-    if (!valid.length) return removeInvoiceDraft(props.userId, draftId.current);
+    if (!valid.length) {
+      clearTimeout(push.current.timer);
+      push.current.draft = undefined;
+      if (push.current.signature) void removeWipAction(draftId.current, false).catch(() => {});
+      push.current.signature = "";
+      return removeInvoiceDraft(props.userId, draftId.current);
+    }
     const draft: InvoiceDraft = {
       id: draftId.current,
       updatedAt: Date.now(),
       interrupted: flags.current.interrupted,
       submittedAt: flags.current.submittedAt,
+      label: (isCounter && buyerName.trim()) || props.customers.find((c) => c.id === customerId)?.name,
       form: { customerId, agencyId, issueDate, dueDate, dueDateTouched, paymentMethod, salesRepId, buyerName, buyerPhone, advance, parent, lines },
       payload: toPayload(valid),
     };
     saveInvoiceDraft(props.userId, draft);
+    const signature = JSON.stringify([draft.form, draft.interrupted]);
+    if (signature === push.current.signature) return;
+    push.current.signature = signature;
+    push.current.draft = draft;
+    clearTimeout(push.current.timer);
+    push.current.timer = setTimeout(sendNow, 2500);
   }
 
   useEffect(keep);
@@ -409,10 +448,14 @@ export function NewInvoiceForm(props: {
     };
   }, []);
 
-  function clearDraft() {
-    flags.current.done = true;
-    removeInvoiceDraft(props.userId, draftId.current);
-    window.location.assign("/ventes/factures/nouvelle");
+  async function clearDraft() {
+    await forget();
+    window.location.assign("/ventes/factures/nouvelle?saisie=new");
+  }
+
+  async function startOther() {
+    await sendNow();
+    window.location.assign("/ventes/factures/nouvelle?saisie=new");
   }
 
   function buildPayload(): SalesDocPayload | null {
@@ -472,8 +515,7 @@ export function NewInvoiceForm(props: {
       ).catch(() => ({ ok: false, lost: true, error: "Connexion interrompue : la saisie est conservée, vous pouvez réessayer." } as { ok: boolean; lost?: boolean; error?: string; documentId?: string; warning?: string }));
       setPendingAction(null);
       if (res.ok) {
-        flags.current.done = true;
-        removeInvoiceDraft(props.userId, draftId.current);
+        await forget();
         if (res.warning) window.alert(res.warning);
         router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
@@ -617,11 +659,12 @@ export function NewInvoiceForm(props: {
       </header>
 
       {error && <p className="form-error">{error}</p>}
-      {offline && <p className="form-error" role="status">Connexion perdue : la saisie est conservée sur ce poste. Elle sera mise en brouillon dans Documents de vente si vous quittez cet écran.</p>}
+      {offline && <p className="form-error" role="status">Connexion perdue : la saisie est conservée sur ce poste. Elle apparaîtra dans Documents de vente si vous quittez cet écran.</p>}
       {resumed && (
         <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
           Saisie non terminée reprise.{" "}
-          <button type="button" className="btn btn-secondary btn-sm" onClick={clearDraft}>Effacer et recommencer</button>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={clearDraft}>Effacer et recommencer</button>{" "}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={startOther}>Garder et en saisir une autre</button>
         </p>
       )}
       {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
