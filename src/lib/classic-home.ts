@@ -93,7 +93,7 @@ export function isCashier(ctx: SessionContext): boolean {
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
   "inventory", "adjustments", "update-prices", "purchase", "purchase-return",
-  "customer", "cash-received",
+  "cash-received",
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([

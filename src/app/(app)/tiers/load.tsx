@@ -9,6 +9,7 @@ import { portalStatusMap } from "@/lib/customer-portal";
 import { tiersLedger } from "@/lib/tiers-ledger";
 import { customerFiscalMap } from "@/lib/sfec";
 import { canUseReports } from "@/lib/report-params";
+import { isCashier } from "@/lib/classic-home";
 import { TiersWindow } from "./tiers-window";
 
 export async function renderTiersWindow(kind: "customer" | "supplier", sp: Record<string, string | string[] | undefined>) {
@@ -54,5 +55,5 @@ export async function renderTiersWindow(kind: "customer" | "supplier", sp: Recor
         credit: ledger.get(s.id)?.credit ?? 0,
       }));
 
-  return <TiersWindow key={id ?? "new"} kind={kind} rows={rows} canCreate={canCreate} canEdit={canEdit} canList={canUseReports(ctx)} canImport={ctx.profile.scope !== "agency" && ctx.can("administration", "edit")} initialEditId={id} />;
+  return <TiersWindow key={id ?? "new"} kind={kind} rows={rows} canCreate={canCreate} canEdit={canEdit} canList={canUseReports(ctx)} canImport={ctx.profile.scope !== "agency" && ctx.can("administration", "edit")} initialEditId={id} noOpening={isCashier(ctx)} />;
 }

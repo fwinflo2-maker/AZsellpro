@@ -419,8 +419,9 @@ export async function registerPaymentAction(input: {
 
   try {
     // PROMPT B : circuit PAIEMENT éventuel — l'encaissement n'est appliqué
-    // qu'après approbation (payload rejoué par le moteur).
-    const req = await maybeCreateApprovalRequest({
+    // qu'après approbation (payload rejoué par le moteur). Caissière : encaissé
+    // et comptabilisé tout de suite.
+    const req = scope.direct ? null : await maybeCreateApprovalRequest({
       companyId: ctx.companyId!, documentType: "PAIEMENT",
       documentId: input.documentId ?? `customer:${input.customerId}`,
       requesterId: ctx.dbUser?.id ?? null, agencyId: scope.agencyId, amount: input.amount,
@@ -475,7 +476,7 @@ export async function registerAdvanceAction(input: {
       if (!customer || isCounterCustomer(customer)) return { ok: false, error: "Choisissez un client confirmé." };
     }
     const payment = { customerId, method: input.method, amount: input.amount, reference: input.reference?.trim() || undefined };
-    const req = await maybeCreateApprovalRequest({
+    const req = scope.direct ? null : await maybeCreateApprovalRequest({
       companyId: ctx.companyId!, documentType: "PAIEMENT",
       // Identifiant unique : une avance en attente n'en masque pas une autre.
       documentId: `customer:${customerId}:${Date.now()}`,

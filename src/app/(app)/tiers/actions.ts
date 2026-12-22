@@ -5,6 +5,7 @@ import { grantPortalAccess, setPortalEnabled } from "@/lib/customer-portal";
 import { logAudit } from "@/lib/audit";
 import { syncAuxLabel } from "@/lib/tiers-accounts";
 import { getSessionContext } from "@/lib/session";
+import { isCashier } from "@/lib/classic-home";
 import { upsertTiers, setTiersActive, type TiersInput } from "@/lib/tiers";
 import { saveCustomerFiscal, type CustomerFiscal } from "@/lib/sfec";
 
@@ -27,6 +28,11 @@ export async function saveTiersAction(input: TiersInput & { id?: string; fiscal?
   if (!ctx) return { ok: false, error: "Session expirée." };
   const needed = input.id ? "edit" : "create";
   if (!canTiers(ctx, needed)) return { ok: false, error: "Permission refusée sur les tiers." };
+  // Caissière : fiches clients seulement, sans solde d'ouverture (écriture comptable).
+  if (isCashier(ctx)) {
+    if (input.kind !== "customer") return { ok: false, error: "Ce profil ne crée que des clients." };
+    input = { ...input, openingBalance: 0 };
+  }
   try {
     const row = await upsertTiers(scope(ctx), input, input.id);
     if (row && input.kind === "customer" && input.fiscal) await saveCustomerFiscal(ctx.companyId!, row.id, input.fiscal, ctx.dbUser?.id ?? null);

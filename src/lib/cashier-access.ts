@@ -4,7 +4,7 @@
 const ALLOWED = [
   "/espace", "/recherche", "/pos", "/caisse", "/caisses",
   "/ventes/factures", "/ventes/reglements", "/ventes/avoirs", "/ventes/devis", "/transferts",
-  "/documents", "/mon-compte",
+  "/documents", "/mon-compte", "/clients",
 ];
 
 /** Pages de /caisses qu'elle ne doit pas ouvrir (réservées à la comptabilité). */

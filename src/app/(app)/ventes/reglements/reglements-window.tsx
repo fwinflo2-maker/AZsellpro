@@ -14,7 +14,7 @@ import { STATUS_PILL, type SalesDoc } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [docId, setDocId] = useState(initial?.id ?? "");
@@ -112,7 +112,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
             </div>
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
-                {pending ? <><Spinner size={13} /> Encaissement…</> : "Enregistrer l'encaissement"}
+                {pending ? <><Spinner size={13} /> Encaissement…</> : props.direct ? "Valider et comptabiliser" : "Enregistrer l'encaissement"}
               </button>
             </footer>
           </form>

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/session";
 import { posCheckout } from "@/lib/pos";
 import type { SalesLineInput } from "@/lib/sales";
+import { isCashier } from "@/lib/classic-home";
 
 export interface PosResult {
   ok: boolean;
@@ -64,7 +65,7 @@ export async function posCheckoutAction(input: {
       return { ok: false, error: "Choisissez la vendeuse qui a amené ce client." };
     }
     const res = await posCheckout(
-      { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null, remiseLimitPct: ctx.specialLimit("REMISE_MAX"), selfApproves: (total) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total) },
+      { companyId: ctx.companyId!, agencyId, userId: ctx.dbUser?.id ?? null, remiseLimitPct: ctx.specialLimit("REMISE_MAX"), direct: isCashier(ctx), selfApproves: (total) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total) },
       { lines: input.lines, method: input.method, payments: input.payments, receivedAmount: input.receivedAmount, discount: input.discount, buyer: { name: input.buyerName, phone: input.buyerPhone }, expectedAdvance: input.expectedAdvance },
     );
     if (input.salesRepId && res.documentId) await assignDocumentRep(ctx.companyId!, res.documentId, input.salesRepId);

@@ -43,6 +43,8 @@ export function TiersWindow(props: {
   /** Accès à la liste des clients confirmés / comptoir (États & rapports). */
   canList?: boolean;
   initialEditId: string | null;
+  /** Masque le solde d'ouverture (profil caissière). */
+  noOpening?: boolean;
 }) {
   const router = useRouter();
   const isCustomer = props.kind === "customer";
@@ -214,7 +216,7 @@ export function TiersWindow(props: {
                     </label>
                   </>
                 )}
-                {!editing && (
+                {!editing && !props.noOpening && (
                   <>
                     <label className="field"><span>Solde d&apos;ouverture (FCFA)</span>
                       <input style={fieldInput} type="number" min={0} value={f.openingBalance} onChange={(e) => set("openingBalance", e.target.value)} placeholder="0" />

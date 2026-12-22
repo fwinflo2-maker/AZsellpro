@@ -510,7 +510,7 @@ export function NewInvoiceForm(props: {
             title={!props.canValidate ? "Permission « valider » requise" : creditExceeded ? "Plafond de crédit dépassé" : undefined}
             onClick={() => submit("validate")}
           >
-            {pendingAction === "validate" ? <Spinner size={14} /> : <CheckCircle2 size={14} />} {props.direct ? (pendingAction === "validate" ? "Génération…" : "Générer la facture") : pendingAction === "validate" ? "Validation…" : "Valider et comptabiliser"}
+            {pendingAction === "validate" ? <Spinner size={14} /> : <CheckCircle2 size={14} />} {pendingAction === "validate" ? "Validation…" : "Valider et comptabiliser"}
           </button>
         </div>
       </header>
@@ -555,6 +555,7 @@ export function NewInvoiceForm(props: {
                 >
                   Client enregistré (crédit possible)
                 </button>
+                <Link href="/clients" className="btn btn-sm btn-secondary">+ Nouveau client</Link>
               </div>
               <div className="form-grid-2">
                 {!isCounter && (
