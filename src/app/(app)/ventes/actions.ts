@@ -206,12 +206,26 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
     const { findRecentTwinInvoice } = await import("@/lib/sales");
     const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines });
     if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
+    // Facture tirée d'un proforma : celui-ci doit être disponible et n'être facturé qu'une fois.
+    if (input.parentId) {
+      const quote = await prisma.salesDocument.findFirst({
+        where: { id: input.parentId, companyId: ctx.companyId!, agencyId: scope.agencyId, customerId: input.customerId, type: DocType.QUOTE, status: "VALIDATED" },
+        select: { id: true },
+      });
+      if (!quote) return { ok: false, error: "Proforma introuvable pour ce client et cette agence." };
+      const used = await prisma.salesDocument.findFirst({
+        where: { companyId: ctx.companyId!, parentId: quote.id, type: { in: [DocType.ORDER, DocType.INVOICE] }, status: { not: "CANCELLED" } },
+        select: { reference: true },
+      });
+      if (used) return { ok: false, error: `Ce proforma est déjà facturé ou converti (${used.reference}).` };
+    }
     const doc = await createSalesDocument(scope, {
       type: DocType.INVOICE,
       customerId: input.customerId,
       issueDate: parseDate(input.issueDate),
       dueDate: parseDate(input.dueDate),
       paymentMethod: input.paymentMethod || null,
+      parentId: input.parentId || undefined,
       lines: input.lines,
     });
     createdId = doc.id;

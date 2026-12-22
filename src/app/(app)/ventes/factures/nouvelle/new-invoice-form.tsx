@@ -121,6 +121,11 @@ function addDays(iso: string, days: number): string {
 
 export function NewInvoiceForm(props: {
   initialCustomerId?: string;
+  /** Proforma à facturer : client et lignes préremplis. */
+  source?: {
+    id: string; reference: string; customerId: string; agencyId: string; buyerName: string; buyerPhone: string;
+    lines: { itemId: string | null; description: string; quantity: number; unitPrice: number; discount: number }[];
+  };
   customers: CustomerInfo[];
   items: ItemInfo[];
   agencies: AgencyInfo[];
@@ -158,20 +163,22 @@ export function NewInvoiceForm(props: {
   const [customerId, setCustomerId] = useState(props.initialCustomerId ?? props.customers[0]?.id ?? "");
   const [customerQuery, setCustomerQuery] = useState("");
   const [customerOpen, setCustomerOpen] = useState(false);
-  const [agencyId, setAgencyId] = useState(props.defaultAgencyId);
+  const [agencyId, setAgencyId] = useState(props.source?.agencyId ?? props.defaultAgencyId);
   const [issueDate, setIssueDate] = useState(props.today);
   const [dueDate, setDueDate] = useState(addDays(props.today, props.customers[0]?.paymentTermsDays ?? 30));
   const [dueDateTouched, setDueDateTouched] = useState(false);
   const initialCustomer = props.customers.find((c) => c.id === (props.initialCustomerId ?? props.customers[0]?.id));
   const [paymentMethod, setPaymentMethod] = useState<string>(initialCustomer?.isCounter ? "cash" : "bank");
   const [salesRepId, setSalesRepId] = useState<string>("");
-  const [buyerName, setBuyerName] = useState<string>("");
-  const [buyerPhone, setBuyerPhone] = useState<string>("");
+  const [buyerName, setBuyerName] = useState<string>(props.source?.buyerName ?? "");
+  const [buyerPhone, setBuyerPhone] = useState<string>(props.source?.buyerPhone ?? "");
   const [advance, setAdvance] = useState<string>("");
 
-  const [lines, setLines] = useState<Line[]>([
-    { key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 },
-  ]);
+  const [lines, setLines] = useState<Line[]>(() =>
+    props.source
+      ? props.source.lines.map((l, idx) => ({ ...l, key: idx + 1, itemId: l.itemId ?? "" }))
+      : [{ key: 1, itemId: "", description: "", quantity: 1, unitPrice: 0, discount: 0 }],
+  );
   const [scanCode, setScanCode] = useState("");
   const [scanMsg, setScanMsg] = useState<string | null>(null);
   const [, startTransition] = useTransition();
@@ -334,6 +341,8 @@ export function NewInvoiceForm(props: {
       counterBuyerName: isCounter && buyerName.trim() ? buyerName.trim() : undefined,
       counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
       advanceAmount: advanceAmount || undefined,
+      // Lien avec le proforma, tant que le client reste le même.
+      parentId: props.source && props.source.customerId === customerId ? props.source.id : undefined,
       lines: payload as SalesLineInput[],
     };
   }
@@ -478,7 +487,7 @@ export function NewInvoiceForm(props: {
             {!props.direct && <span className="pill gray"><i />Brouillon</span>}
           </h1>
           <p>
-            Facture {props.nextReference} — saisie en cours. {props.direct ? "Son émission" : "La validation"} débitera le stock,
+            Facture {props.nextReference} — {props.source ? `d'après le proforma ${props.source.reference}` : "saisie en cours"}. {props.direct ? "Son émission" : "La validation"} débitera le stock,
             contrôlera le plafond de crédit et générera l&apos;écriture comptable VE.
           </p>
         </div>

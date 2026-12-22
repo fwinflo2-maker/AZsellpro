@@ -117,6 +117,9 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                           {busy ? <Spinner size={13} /> : <ArrowRight size={13} />} Facturer
                         </button>
                       )}
+                      {props.cashier && props.canCreate && d.type === "QUOTE" && d.statusKey === "VALIDATED" && !props.docs.some((x) => x.parentId === d.id && x.statusKey !== "CANCELLED") && (
+                        <Link className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/factures/nouvelle?devis=${d.id}`}><ArrowRight size={13} /> Facturer</Link>
+                      )}
                       {props.canCreate && isPayable(d) && (
                         <Link className="btn btn-primary btn-sm" style={{ marginLeft: 4 }} href={`/ventes/reglements?facture=${d.id}`}><Banknote size={13} /> Encaisser</Link>
                       )}

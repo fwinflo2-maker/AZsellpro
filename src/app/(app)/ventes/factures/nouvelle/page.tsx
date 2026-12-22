@@ -27,8 +27,8 @@ const STATUS_LABEL: Record<DocStatus, string> = {
   CANCELLED: "Annulée",
 };
 
-export default async function NouvelleFacturePage({ searchParams }: { searchParams: Promise<{ client?: string }> }) {
-  const { client: clientParam } = await searchParams;
+export default async function NouvelleFacturePage({ searchParams }: { searchParams: Promise<{ client?: string; devis?: string }> }) {
+  const { client: clientParam, devis: devisParam } = await searchParams;
   await connection();
   const ctx = await getSessionContext();
   if (!ctx) redirect("/connexion");
@@ -112,9 +112,42 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
 
   const defaultAgencyId = ctx.agency?.id ?? agencies[0]?.id ?? "";
 
+  // « Facturer » un proforma (caissière) : la saisie s'ouvre préremplie.
+  let source: React.ComponentProps<typeof NewInvoiceForm>["source"];
+  if (devisParam && isCashier(ctx)) {
+    const quote = await prisma.salesDocument.findFirst({
+      where: { id: devisParam, companyId, agencyId: { in: agencies.map((a) => a.id) }, type: DocType.QUOTE, status: DocStatus.VALIDATED },
+      include: { lines: true },
+    });
+    if (quote) {
+      const { documentBuyerMap } = await import("@/lib/counter-buyers");
+      const buyer = (await documentBuyerMap([quote.id])).get(quote.id);
+      // Une remise globale du proforma est reportée sur les lignes.
+      const net = Number(quote.subtotal);
+      const keep = net > 0 ? net / (net + Number(quote.discount)) : 1;
+      source = {
+        id: quote.id,
+        reference: quote.reference,
+        customerId: quote.customerId,
+        agencyId: quote.agencyId,
+        buyerName: buyer?.name ?? "",
+        buyerPhone: counterBuyers.find((b) => b.id === buyer?.id)?.phone ?? "",
+        lines: quote.lines.map((l) => ({
+          itemId: l.itemId,
+          description: l.description,
+          quantity: Number(l.quantity),
+          unitPrice: Number(l.unitPrice),
+          discount: Math.round((100 - (100 - Number(l.discount)) * keep) * 100) / 100,
+        })),
+      };
+    }
+  }
+
   return (
     <NewInvoiceForm
-      initialCustomerId={customers.some((c) => c.id === clientParam) ? clientParam : undefined}
+      key={source?.id ?? "new"}
+      source={source}
+      initialCustomerId={source?.customerId ?? (customers.some((c) => c.id === clientParam) ? clientParam : undefined)}
       customers={[...customers].sort((a, b) => Number(isCounterCustomer(b)) - Number(isCounterCustomer(a))).map((c) => ({
         id: c.id,
         code: c.code,
