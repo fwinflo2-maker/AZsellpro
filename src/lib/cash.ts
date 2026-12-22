@@ -266,6 +266,53 @@ export async function recordCashReceipt(
   throw new Error("Aucune caisse ouverte : ouvrez une session de caisse avant tout encaissement en espèces.");
 }
 
+// ─── Sortie d'espèces d'un règlement fournisseur ────────────────────────────
+// Tout décaissement passe au brouillard, quel que soit le profil qui le saisit :
+// la sortie est portée par une caisse ouverte de l'agence (la sienne d'abord).
+
+/** Caisses ouvertes de l'agence (coffre exclu) avec leur solde. */
+async function openCashBalances(db: Prisma.TransactionClient | typeof prisma, agencyId: string, userId?: string | null) {
+  const sessions = await db.cashSession.findMany({
+    where: { status: SessionStatus.OPEN, register: { agencyId, isActive: true, ...notCoffre } },
+    include: { movements: { select: { direction: true, amount: true } } },
+    orderBy: { register: { code: "asc" } },
+  });
+  return sessions
+    .map((s) => ({
+      id: s.id,
+      mine: s.openedById === userId,
+      balance: s.movements.reduce((t, m) => t + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(s.openingAmount)),
+    }))
+    .sort((a, b) => Number(b.mine) - Number(a.mine));
+}
+
+/** Première caisse ouverte capable de payer le montant ; sinon une erreur explicite. */
+export async function payingCashSession(db: Prisma.TransactionClient | typeof prisma, agencyId: string, userId: string | null | undefined, amount: number) {
+  const open = await openCashBalances(db, agencyId, userId);
+  if (!open.length) throw new Error("Aucune caisse ouverte dans l'agence : ouvrez une session de caisse, ou réglez depuis la caisse coffre.");
+  const session = open.find((s) => amount <= s.balance + 0.005);
+  if (!session) throw new Error(`Solde de caisse insuffisant (${Math.round(Math.max(...open.map((s) => s.balance))).toLocaleString("fr-FR")} FCFA disponibles).`);
+  return session.id;
+}
+
+export async function recordCashPayout(
+  tx: Prisma.TransactionClient,
+  ctx: { agencyId: string; userId?: string | null },
+  input: { amount: number; reason: string; reference?: string | null },
+) {
+  const sessionId = await payingCashSession(tx, ctx.agencyId, ctx.userId, input.amount);
+  await lockRow(tx, "cash_sessions", sessionId);
+  // Relecture sous verrou : la caisse a pu être vidée ou clôturée entre-temps.
+  const locked = (await openCashBalances(tx, ctx.agencyId, ctx.userId)).find((s) => s.id === sessionId);
+  if (!locked || input.amount > locked.balance + 0.005) throw new Error("La caisse vient de changer : recommencez.");
+  return tx.cashMovement.create({
+    data: {
+      sessionId, direction: "OUT", amount: input.amount,
+      reason: input.reason.slice(0, 190), reference: input.reference ?? null, createdById: ctx.userId ?? null,
+    },
+  });
+}
+
 // ─── Clôture : solde théorique, comptage physique, écart ────────────────────
 
 export async function closeCashSession(

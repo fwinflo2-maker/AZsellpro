@@ -9,7 +9,7 @@ import { paymentBankAccountId, syncPaymentBank, untrackedBankPayment } from "@/l
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry, type EntryLineInput } from "@/lib/accounting";
 import { auxAccountCode } from "@/lib/tiers-accounts";
-import { ensureAccount, recordCashReceipt } from "@/lib/cash";
+import { ensureAccount, recordCashPayout, recordCashReceipt } from "@/lib/cash";
 import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS } from "@/lib/expense-accounts";
 import { resolvePurchaseAccounts } from "@/lib/purchases";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
@@ -221,6 +221,19 @@ export async function receiptMovement(tx: Tx, p: { agencyId: string; amount: Pri
   return near.sort((a, b) => Math.abs(a.createdAt.getTime() - p.paidAt.getTime()) - Math.abs(b.createdAt.getTime() - p.paidAt.getTime()))[0] ?? null;
 }
 
+/** La sortie de caisse d'un règlement fournisseur (absente des règlements anciens). */
+export async function supplierMovement(tx: Tx, companyId: string, p: { amount: Prisma.Decimal; paidAt: Date; invoice: { reference: string } | null }) {
+  const rows = await tx.cashMovement.findMany({
+    where: {
+      direction: "OUT", amount: p.amount, reason: { startsWith: "Règlement fournisseur" }, reference: p.invoice?.reference ?? null,
+      session: { register: { agency: { companyId } } },
+    },
+    select: { id: true, sessionId: true, createdAt: true },
+  });
+  const gap = (m: { createdAt: Date }) => Math.abs(m.createdAt.getTime() - p.paidAt.getTime());
+  return rows.filter((m) => gap(m) < 120_000).sort((a, b) => gap(a) - gap(b))[0] ?? null;
+}
+
 export const customerPaymentDef: RecordDef = {
   async load(ctx, id) {
     const p = await customerPayment(ctx, id);
@@ -338,6 +351,22 @@ export const supplierPaymentDef: RecordDef = {
         data: { amount: next.amount, method: next.method, paidAt: next.date, reference: next.reference },
       });
       if (!locked.count) throw new Error("Ce paiement vient d'être modifié : rouvrez-le.");
+
+      if (p.method === "cash") {
+        const m = await supplierMovement(tx, companyId, p);
+        if (m && next.method === "cash") {
+          await tx.cashMovement.update({ where: { id: m.id }, data: { amount: next.amount, createdAt: next.date } });
+          await adjustClosedSession(tx, { companyId, userId }, m.sessionId, round(old - next.amount));
+        } else if (m) {
+          await tx.cashMovement.delete({ where: { id: m.id } });
+          await adjustClosedSession(tx, { companyId, userId }, m.sessionId, old);
+        }
+      } else if (next.method === "cash") {
+        const m = await recordCashPayout(tx, { agencyId: p.agencyId, userId }, {
+          amount: next.amount, reason: `Règlement fournisseur ${p.supplier.name}`, reference: p.invoice?.reference,
+        });
+        await tx.cashMovement.update({ where: { id: m.id }, data: { createdAt: next.date } });
+      }
 
       if (p.invoiceId) {
         const inv = await tx.supplierInvoice.findUniqueOrThrow({ where: { id: p.invoiceId } });

@@ -3,6 +3,7 @@ import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { syncPaymentBank } from "@/lib/bank-payments";
 import { lockRow } from "@/lib/row-lock";
+import { recordCashPayout } from "@/lib/cash";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
@@ -461,6 +462,8 @@ export async function paySupplierInvoice(
       await tx.cashMovement.create({
         data: { sessionId: session.id, direction: "OUT", amount: input.amount, reason: `Règlement fournisseur ${invoice.supplier.name}`.slice(0, 190), reference: invoice.reference, createdById: ctx.userId ?? null },
       });
+    } else if (input.method === "cash") {
+      await recordCashPayout(tx, ctx, { amount: input.amount, reason: `Règlement fournisseur ${invoice.supplier.name}`, reference: invoice.reference });
     }
 
     const payment = await tx.supplierPayment.create({

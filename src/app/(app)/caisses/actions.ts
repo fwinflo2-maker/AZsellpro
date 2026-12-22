@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
+import { prisma } from "@/lib/prisma";
 import { openCashSession, addCashMovement, closeCashSession } from "@/lib/cash";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
 import { refundCounterReturn } from "@/lib/counter-refunds";
@@ -50,7 +51,13 @@ export async function addMovementAction(input: {
   const s = ctxScope(ctx);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    const movement = await addCashMovement(s, input);
+    // Profils multi-agences : le mouvement suit l'agence de la caisse choisie.
+    const session = await prisma.cashSession.findFirst({
+      where: { id: input.sessionId, register: { agencyId: { in: s.agencyIds }, agency: { companyId: s.companyId } } },
+      select: { register: { select: { agencyId: true } } },
+    });
+    if (!session) return { ok: false, error: "Caisse hors de votre périmètre." };
+    const movement = await addCashMovement({ ...s, agencyId: session.register.agencyId }, input);
     revalidatePath("/caisses", "layout");
     return { ok: true, reference: movement.id };
   } catch (e) {

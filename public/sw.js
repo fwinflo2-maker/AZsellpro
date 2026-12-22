@@ -1,6 +1,6 @@
 // Hors connexion : quand une page ne peut pas être chargée, on affiche la saisie
 // de facture de secours. Rien d'autre n'est mis en cache (aucune page connectée).
-const CACHE = "azp-offline-v1";
+const CACHE = "azp-offline-v2";
 const PAGE = "/hors-ligne.html";
 
 self.addEventListener("install", (event) => {

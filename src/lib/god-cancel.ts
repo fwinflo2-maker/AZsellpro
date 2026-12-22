@@ -12,7 +12,7 @@ import { getCertification } from "@/lib/sfec";
 import { advanceUsed, linkAdvanceBuyer } from "@/lib/advances";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
 import { moveStock } from "@/lib/admin-invoice-edit";
-import { adjustClosedSession, posted, receiptMovement } from "@/lib/admin-corrections";
+import { adjustClosedSession, posted, receiptMovement, supplierMovement } from "@/lib/admin-corrections";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
 type Tx = Prisma.TransactionClient;
@@ -123,13 +123,20 @@ export async function removeSupplierPayment(ctx: SessionContext, id: string): Pr
   guard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
-  const p = await prisma.supplierPayment.findFirst({ where: { id, ...scope(ctx) }, include: { supplier: true } });
+  const p = await prisma.supplierPayment.findFirst({ where: { id, ...scope(ctx) }, include: { supplier: true, invoice: true } });
   if (!p) throw new Error("Règlement introuvable.");
   const amount = Number(p.amount);
 
   await prisma.$transaction(async (tx) => {
     const gone = await tx.supplierPayment.deleteMany({ where: { id: p.id, amount: p.amount } });
     if (!gone.count) throw new Error("Ce paiement vient d'être modifié : rouvrez-le.");
+    if (p.method === "cash") {
+      const m = await supplierMovement(tx, companyId, p);
+      if (m) {
+        await tx.cashMovement.delete({ where: { id: m.id } });
+        await adjustClosedSession(tx, { companyId, userId }, m.sessionId, amount);
+      }
+    }
     if (p.invoiceId) {
       const inv = await tx.supplierInvoice.findUniqueOrThrow({ where: { id: p.invoiceId } });
       const paid = Math.max(0, round(Number(inv.paidAmount) - amount));

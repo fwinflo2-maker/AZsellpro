@@ -28,7 +28,7 @@
 <header><b>AZsellpro+</b> — saisie de facture hors connexion <span id="company"></span></header>
 <main>
   <div class="note" id="offline">Pas de connexion. Vos factures sont gardées sur ce poste ; au retour du réseau, ouvrez le logiciel : les saisies complètes deviennent des brouillons dans Documents de vente.</div>
-  <div class="note ok" id="online" hidden>La connexion est revenue. <a class="btn primary" href="/ventes">Ouvrir le logiciel</a></div>
+  <div class="note ok" id="online" hidden>La connexion est revenue : ouverture du logiciel…</div>
   <div class="note" id="empty" hidden>Ce poste n'est pas encore préparé : connectez-vous une fois au logiciel, avec le réseau, pour charger les clients et les articles.</div>
 
   <form class="card" id="form" hidden novalidate>
@@ -73,10 +73,31 @@
   // Même clés que src/lib/offline-catalog.ts et src/lib/invoice-draft-store.ts.
   const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
   const catalog = read("azp.offline.catalog", null);
-  const onlineState = () => { $("online").hidden = !navigator.onLine; $("offline").hidden = navigator.onLine; };
-  addEventListener("online", onlineState);
-  addEventListener("offline", onlineState);
-  onlineState();
+  // Retour du réseau : le serveur est réellement joint avant de recharger, et on
+  // attend une pause dans la saisie (elle est d'abord gardée sur le poste).
+  let typedAt = 0, checking = false;
+  let keepEntry = () => {};
+  addEventListener("input", () => { typedAt = Date.now(); });
+  async function reconnect() {
+    if (checking) return;
+    checking = true;
+    let up = false;
+    try {
+      // HEAD hors navigation : jamais servi par le service worker.
+      up = navigator.onLine && (await fetch("/sw.js", { method: "HEAD", cache: "no-store" })).ok;
+    } catch {}
+    checking = false;
+    $("online").hidden = !up;
+    $("offline").hidden = up;
+    if (!up || Date.now() - typedAt < 5000) return;
+    keepEntry();
+    if (location.pathname === "/hors-ligne.html") location.replace("/espace");
+    else location.reload();
+  }
+  addEventListener("online", reconnect);
+  addEventListener("offline", () => { $("online").hidden = true; $("offline").hidden = false; });
+  setInterval(reconnect, 4000);
+  reconnect();
   if (!catalog) { $("empty").hidden = false; return; }
 
   const storeKey = "azp.invoice.drafts." + catalog.userId;
@@ -254,6 +275,9 @@
   $("lines").addEventListener("input", total);
   $("form").addEventListener("submit", (event) => { event.preventDefault(); save(); });
   $("next").addEventListener("click", () => { if (save()) reset(); });
+
+  // Une saisie en cours (au moins un article) n'est pas perdue au rechargement.
+  keepEntry = () => { if (lines().length) save(); };
 
   $("form").hidden = false;
   reset();

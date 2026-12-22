@@ -6,7 +6,7 @@ import { DocStatus, DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { registerCustomerPayment, isCounterCustomer, type SalesContext } from "@/lib/sales";
 import { paySupplierInvoice } from "@/lib/purchases";
-import { assertOpenCashSession } from "@/lib/cash";
+import { assertOpenCashSession, payingCashSession } from "@/lib/cash";
 
 export type BulkMethod = "cash" | "bank" | "mobile_money" | "check";
 
@@ -75,7 +75,8 @@ export async function allocateSupplierPayment(
 ): Promise<number> {
   const amount = cents(Number(input.amount));
   if (!(amount > 0)) throw new Error("Montant de paiement invalide.");
-  if (input.method === "cash") await assertOpenCashSession(prisma, ctx.agencyId);
+  // Vérifié sur le total avant de commencer : pas de règlement à moitié passé.
+  if (input.method === "cash") await payingCashSession(prisma, ctx.agencyId, ctx.userId, amount);
 
   const invoices = await prisma.supplierInvoice.findMany({
     where: { companyId: ctx.companyId, agencyId: ctx.agencyId, supplierId: input.supplierId, status: { not: "PAID" } },
