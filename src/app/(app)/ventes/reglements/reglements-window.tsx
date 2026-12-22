@@ -8,15 +8,17 @@ import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
-import { registerPaymentAction } from "../actions";
+import { registerGlobalPaymentAction, registerPaymentAction } from "../actions";
+import { BulkPaymentForm } from "@/components/bulk-payment-form";
 import { STATUS_PILL, type SalesDoc } from "../types";
 
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; counterId: string | null; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
+  const [mode, setMode] = useState<"global" | "facture">(initial ? "facture" : "global");
   const [docId, setDocId] = useState(initial?.id ?? "");
   const [amountV, setAmountV] = useState(initial ? String(rest(initial)) : "");
   const [method, setMethod] = useState<Method>("cash");
@@ -33,6 +35,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
 
   function pick(id: string) {
     setDocId(id);
+    setMode("facture");
     const d = props.invoices.find((i) => i.id === id);
     setAmountV(d ? String(rest(d)) : "");
     setError(null);
@@ -69,8 +72,25 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
       <p style={{ margin: "0 0 12px", fontSize: 13 }}>
         Argent reçu sans marchandise ? <Link href="/caisses/encaissement?type=avance" style={{ color: "var(--accent-strong)" }}>Enregistrer une avance client</Link>
       </p>
+      {props.canPay && (
+        <nav className="seg" aria-label="Mode de règlement" style={{ marginBottom: 12 }}>
+          <button type="button" className={mode === "global" ? "is-active" : undefined} aria-pressed={mode === "global"} onClick={() => setMode("global")}>Montant global</button>
+          <button type="button" className={mode === "facture" ? "is-active" : undefined} aria-pressed={mode === "facture"} onClick={() => setMode("facture")}>Facture par facture</button>
+        </nav>
+      )}
       <div className={props.canPay ? "win-split" : undefined}>
-        {props.canPay && (
+        {props.canPay && mode === "global" && (
+          <BulkPaymentForm
+            partyLabel="Client"
+            banks={props.banks}
+            defaultMethod="cash"
+            allowSurplus
+            submitLabel={props.direct ? "Valider et comptabiliser" : "Enregistrer l'encaissement"}
+            invoices={props.invoices.filter((d) => d.customerId !== props.counterId).map((d) => ({ partyId: d.customerId, party: d.customer, agencyId: d.agencyId, reference: d.reference, date: d.date, rest: rest(d) }))}
+            onPay={({ partyId, ...input }) => registerGlobalPaymentAction({ ...input, customerId: partyId })}
+          />
+        )}
+        {props.canPay && mode === "facture" && (
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouvel encaissement</h2><p>Choisissez la facture puis le montant reçu.</p></div></header>
             <div className="card-body">

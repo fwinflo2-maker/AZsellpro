@@ -424,7 +424,15 @@ async function applyPayload(
       return;
     }
     case "PAIEMENT": {
-      if (p.kind === "customer") {
+      if (p.allocate) {
+        const common = {
+          method: p.method as "cash" | "bank" | "mobile_money" | "check", amount: Number(p.amount),
+          reference: p.reference ? String(p.reference) : undefined, bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
+        };
+        const bulk = await import("@/lib/bulk-payments");
+        if (p.kind === "customer") await bulk.allocateCustomerPayment({ ...base, remiseLimitPct: null }, { ...common, customerId: String(p.customerId) });
+        else await bulk.allocateSupplierPayment(base, { ...common, supplierId: String(p.supplierId) });
+      } else if (p.kind === "customer") {
         const { registerCustomerPayment } = await import("@/lib/sales");
         const created = await registerCustomerPayment(
           { ...base, remiseLimitPct: null },

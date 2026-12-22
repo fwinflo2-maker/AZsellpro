@@ -146,6 +146,7 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
   return (
     <NewInvoiceForm
       key={source?.id ?? "new"}
+      userId={ctx.dbUser?.id ?? "anon"}
       source={source}
       initialCustomerId={source?.customerId ?? (customers.some((c) => c.id === clientParam) ? clientParam : undefined)}
       customers={[...customers].sort((a, b) => Number(isCounterCustomer(b)) - Number(isCounterCustomer(a))).map((c) => ({

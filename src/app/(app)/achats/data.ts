@@ -51,6 +51,8 @@ export async function loadInvoices(ctx: SessionContext): Promise<SupplierInvoice
     id: i.id,
     reference: i.reference,
     supplier: i.supplier.name,
+    supplierId: i.supplierId,
+    agencyId: i.agencyId,
     date: i.invoiceDate.toISOString().slice(0, 10),
     dueDate: i.dueDate ? i.dueDate.toISOString().slice(0, 10) : "—",
     total: Number(i.total),

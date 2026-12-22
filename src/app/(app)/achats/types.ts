@@ -9,6 +9,7 @@ export interface Order {
 export interface SupplierInvoice {
   id: string; reference: string; supplier: string; date: string; dueDate: string;
   total: number; paid: number; status: string;
+  supplierId: string; agencyId: string;
 }
 
 export const ORDER_PILL: Record<string, string> = {

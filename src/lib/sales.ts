@@ -321,6 +321,8 @@ const TWIN_WINDOW_MS = 10 * 60 * 1000;
 export async function findRecentTwinInvoice(
   ctx: SalesContext,
   input: { customerId: string; buyerName?: string | null; lines: SalesLineInput[] },
+  /** Renvoi après coupure : remonte jusqu'au premier envoi. */
+  retryAgeMs = 0,
 ): Promise<{ id: string; reference: string } | null> {
   const key = (l: { itemId?: string | null; description: string; quantity: unknown; unitPrice: unknown; discount?: unknown }) =>
     [l.itemId || l.description.trim(), Number(l.quantity), Number(l.unitPrice), Number(l.discount ?? 0)].join("x");
@@ -329,7 +331,7 @@ export async function findRecentTwinInvoice(
     where: {
       companyId: ctx.companyId, agencyId: ctx.agencyId, customerId: input.customerId, type: DocType.INVOICE,
       createdById: ctx.userId ?? null, status: { not: DocStatus.CANCELLED },
-      createdAt: { gte: new Date(Date.now() - TWIN_WINDOW_MS) },
+      createdAt: { gte: new Date(Date.now() - Math.max(TWIN_WINDOW_MS, retryAgeMs + 60_000)) },
     },
     select: { id: true, reference: true, lines: { select: { itemId: true, description: true, quantity: true, unitPrice: true, discount: true } } },
     orderBy: { createdAt: "desc" },

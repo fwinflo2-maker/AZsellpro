@@ -60,6 +60,8 @@ export interface SalesDocPayload {
   counterBuyerPhone?: string;
   /** Acompte versé avec la facture (client enregistré), encaissé à la validation. */
   advanceAmount?: number;
+  /** Renvoi après une coupure : ancienneté du premier envoi resté sans réponse. */
+  retryAgeMs?: number;
   lines: SalesLineInput[];
 }
 
@@ -121,7 +123,7 @@ export async function createSalesDocAction(input: {
     if (counterError) return { ok: false, error: counterError };
     if (input.type === "INVOICE" && !input.parentId) {
       const { findRecentTwinInvoice } = await import("@/lib/sales");
-      const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines });
+      const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines }, input.retryAgeMs);
       if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
     }
     const doc = await createSalesDocument(scope, {
@@ -139,6 +141,40 @@ export async function createSalesDocAction(input: {
     return { ok: true, reference: doc.reference, documentId: doc.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la création." };
+  }
+}
+
+/** Facture interrompue par une coupure : enregistrée en brouillon, sans validation. */
+export async function saveInvoiceDraftAction(input: SalesDocPayload): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
+  const scope = ctxFromSession(ctx, input.agencyId);
+  if ("error" in scope) return { ok: false, error: scope.error };
+
+  try {
+    const counterError = await checkSalesRep(ctx.companyId!, scope.agencyId, input);
+    if (counterError) return { ok: false, error: counterError };
+    // Un envoi était parti avant la coupure : la facture existe peut-être déjà.
+    if (input.retryAgeMs != null) {
+      const { findRecentTwinInvoice } = await import("@/lib/sales");
+      const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines }, input.retryAgeMs);
+      if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
+    }
+    const doc = await createSalesDocument(scope, {
+      type: DocType.INVOICE,
+      customerId: input.customerId,
+      issueDate: parseDate(input.issueDate),
+      dueDate: parseDate(input.dueDate),
+      paymentMethod: input.paymentMethod || null,
+      parentId: input.parentId || undefined,
+      lines: input.lines,
+    });
+    await attachSalesRep(ctx.companyId!, doc.id, input);
+    revalidatePath("/ventes", "layout");
+    return { ok: true, reference: doc.reference, documentId: doc.id };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'enregistrement du brouillon." };
   }
 }
 
@@ -204,7 +240,7 @@ export async function createValidatedInvoiceAction(input: SalesDocPayload): Prom
     }
     // Même facture déjà enregistrée à l'instant : on l'ouvre au lieu d'en créer une autre.
     const { findRecentTwinInvoice } = await import("@/lib/sales");
-    const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines });
+    const twin = await findRecentTwinInvoice(scope, { customerId: input.customerId, buyerName: input.counterBuyerName, lines: input.lines }, input.retryAgeMs);
     if (twin) return { ok: true, reference: twin.reference, documentId: twin.id };
     // Facture tirée d'un proforma : celui-ci doit être disponible et n'être facturé qu'une fois.
     if (input.parentId) {
@@ -441,6 +477,47 @@ export async function registerPaymentAction(input: {
     return { ok: true, reference: payment.id };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };
+  }
+}
+
+/** Règlement global d'un client, réparti sur ses factures les plus anciennes. */
+export async function registerGlobalPaymentAction(input: {
+  customerId: string;
+  agencyId: string;
+  method: "cash" | "bank" | "mobile_money" | "check";
+  amount: number;
+  reference?: string;
+  bankAccountId?: string;
+}): Promise<ActionResult & { receipts?: { id: string; label: string }[] }> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("sales", "create")) return { ok: false, error: "Permission « créer » refusée sur les ventes." };
+  const scope = ctxFromSession(ctx, input.agencyId);
+  if ("error" in scope) return { ok: false, error: scope.error };
+
+  try {
+    // Le circuit PAIEMENT porte sur le montant global, pas sur chaque part.
+    const req = scope.direct ? null : await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "PAIEMENT",
+      documentId: `customer:${input.customerId}:${Date.now()}`,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: scope.agencyId, amount: input.amount,
+      payload: {
+        kind: "customer", allocate: true, customerId: input.customerId, method: input.method,
+        amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null,
+      },
+    });
+    if (req) {
+      revalidatePath("/validation");
+      return { ok: true, pending: true };
+    }
+    const { allocateCustomerPayment } = await import("@/lib/bulk-payments");
+    const parts = await allocateCustomerPayment(scope, input);
+    return { ok: true, receipts: parts.map((p) => ({ id: p.paymentId, label: p.invoice ?? "avance" })) };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };
+  } finally {
+    revalidatePath("/ventes", "layout");
+    revalidatePath("/caisses", "layout");
   }
 }
 

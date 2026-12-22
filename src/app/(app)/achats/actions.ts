@@ -229,6 +229,42 @@ export async function paySupplierInvoiceAction(input: {
   }
 }
 
+/** Règlement global d'un fournisseur, réparti sur ses factures les plus anciennes. */
+export async function paySupplierGlobalAction(input: {
+  supplierId: string;
+  agencyId: string;
+  method: "cash" | "bank" | "mobile_money" | "check";
+  amount: number;
+  reference?: string;
+  bankAccountId?: string;
+}): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("purchases", "view") || !(ctx.can("cash", "create") || ctx.can("bank", "create"))) {
+    return { ok: false, error: "Règlement fournisseur réservé aux profils de trésorerie (caisse ou banque)." };
+  }
+  const s = scope(ctx, input.agencyId);
+  if ("error" in s) return { ok: false, error: s.error };
+  try {
+    const req = await maybeCreateApprovalRequest({
+      companyId: ctx.companyId!, documentType: "PAIEMENT", documentId: `supplier:${input.supplierId}:${Date.now()}`,
+      requesterId: ctx.dbUser?.id ?? null, agencyId: s.agencyId, amount: input.amount,
+      payload: { kind: "supplier", allocate: true, supplierId: input.supplierId, method: input.method, amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null },
+    });
+    if (req) {
+      revalidatePath("/validation");
+      return { ok: true, pending: true };
+    }
+    const { allocateSupplierPayment } = await import("@/lib/bulk-payments");
+    await allocateSupplierPayment(s, input);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
+  } finally {
+    revalidatePath("/achats", "layout");
+  }
+}
+
 export async function returnPurchaseOrderAction(input: {
   orderId: string;
   lines: { lineId: string; quantity: number }[];

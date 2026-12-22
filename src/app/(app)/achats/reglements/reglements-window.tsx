@@ -6,7 +6,8 @@ import { Wallet } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
-import { paySupplierInvoiceAction } from "../actions";
+import { paySupplierGlobalAction, paySupplierInvoiceAction } from "../actions";
+import { BulkPaymentForm } from "@/components/bulk-payment-form";
 import { INV_LABEL, INV_PILL, type SupplierInvoice } from "../types";
 
 type Method = "cash" | "bank" | "mobile_money" | "check";
@@ -15,6 +16,7 @@ const rest = (i: SupplierInvoice) => Math.max(0, Math.round((i.total - i.paid) *
 export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[]; initialId: string | null; canPay: boolean; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
+  const [mode, setMode] = useState<"global" | "facture">(initial ? "facture" : "global");
   const [invoiceId, setInvoiceId] = useState(initial?.id ?? "");
   const [amountV, setAmountV] = useState(initial ? String(rest(initial)) : "");
   const [method, setMethod] = useState<Method>("bank");
@@ -27,6 +29,7 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
 
   function pick(id: string) {
     setInvoiceId(id);
+    setMode("facture");
     const inv = props.invoices.find((i) => i.id === id);
     setAmountV(inv ? String(rest(inv)) : "");
     setError(null);
@@ -53,8 +56,24 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
   return (
     <Window domain="achats" eyebrow="Achats" title="Règlement fournisseur" subtitle="Paiement d'une facture fournisseur — l'écriture comptable est générée automatiquement." icon={Wallet}>
       <Flash notice={notice} error={error} />
+      {props.canPay && (
+        <nav className="seg" aria-label="Mode de règlement" style={{ marginBottom: 12 }}>
+          <button type="button" className={mode === "global" ? "is-active" : undefined} aria-pressed={mode === "global"} onClick={() => setMode("global")}>Montant global</button>
+          <button type="button" className={mode === "facture" ? "is-active" : undefined} aria-pressed={mode === "facture"} onClick={() => setMode("facture")}>Facture par facture</button>
+        </nav>
+      )}
       <div className={props.canPay ? "win-split" : undefined}>
-        {props.canPay && (
+        {props.canPay && mode === "global" && (
+          <BulkPaymentForm
+            partyLabel="Fournisseur"
+            banks={props.banks}
+            defaultMethod="bank"
+            submitLabel="Enregistrer le paiement"
+            invoices={props.invoices.map((i) => ({ partyId: i.supplierId, party: i.supplier, agencyId: i.agencyId, reference: i.reference, date: i.date, rest: rest(i) }))}
+            onPay={({ partyId, ...input }) => paySupplierGlobalAction({ ...input, supplierId: partyId })}
+          />
+        )}
+        {props.canPay && mode === "facture" && (
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouveau paiement</h2><p>Choisissez la facture puis le montant versé.</p></div></header>
             <div className="card-body">

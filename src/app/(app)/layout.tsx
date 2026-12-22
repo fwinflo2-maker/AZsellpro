@@ -14,6 +14,7 @@ import { CompanySetup } from "./company-setup";
 import { isSetupPending } from "@/lib/company-setup";
 import { getAnnouncement } from "@/lib/announcement";
 import { WelcomeSound } from "@/components/welcome-sound";
+import { InvoiceDraftSync } from "@/components/invoice-draft-sync";
 import { leaveGodModeAction } from "@/app/superadmin/god-mode";
 
 export const instant = false;
@@ -114,6 +115,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* Agences réservées à l'administrateur principal : aucun lien n'y mène pour les autres. */}
       {ctx && !ctx.canManageAgencies && <style>{'a[href="/administration/agences"]{display:none!important}'}</style>}
       <WelcomeSound />
+      {ctx?.dbUser && ctx.can("sales", "create") && <InvoiceDraftSync userId={ctx.dbUser.id} />}
       {ctx?.godMode && (
         <form action={leaveGodModeAction} className="platform-banner warning" role="status" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}>
           <span><b>Mode God</b> — vous êtes dans « {company?.name} » avec tous les droits.</span>

@@ -2,7 +2,7 @@
 
 import { DocumentPreview } from "@/components/document-preview";
 import Link from "next/link";
-import { useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import {
   Barcode,
@@ -25,6 +25,7 @@ import type { SalesLineInput } from "@/lib/sales";
 import { amount, dateFr } from "@/lib/format";
 import { ComboSelect } from "@/components/combo-select";
 import { centimesOn } from "@/lib/vat-congo";
+import { loadInvoiceDrafts, removeInvoiceDraft, saveInvoiceDraft, type InvoiceDraft } from "@/lib/invoice-draft-store";
 
 const PAYMENT_METHODS = [
   { value: "cash", label: "Espèces" },
@@ -120,6 +121,8 @@ function addDays(iso: string, days: number): string {
 }
 
 export function NewInvoiceForm(props: {
+  /** Clé de la saisie gardée sur le poste. */
+  userId: string;
   initialCustomerId?: string;
   /** Proforma à facturer : client et lignes préremplis. */
   source?: {
@@ -313,8 +316,43 @@ export function NewInvoiceForm(props: {
     setNotice(`Lignes importées depuis ${doc.reference}.`);
   }
 
-  function buildPayload(): SalesDocPayload | null {
-    const payload = lines
+  // ─── Saisie conservée sur le poste ─────────────────────
+  const draftId = useRef("");
+  const flags = useRef<{ interrupted: boolean; submittedAt?: number; done: boolean }>({ interrupted: false, done: false });
+  const [ready, setReady] = useState(false);
+  const [resumed, setResumed] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [parent, setParent] = useState(props.source ? { id: props.source.id, customerId: props.source.customerId } : null);
+
+  useEffect(() => {
+    const saved = props.source ? undefined : loadInvoiceDrafts(props.userId)[0];
+    draftId.current = saved?.id ?? String(Date.now());
+    if (saved) {
+      const s = saved.form;
+      flags.current = { interrupted: saved.interrupted, submittedAt: saved.submittedAt, done: false };
+      // Retour depuis « Nouveau client » : le client demandé prime.
+      const id = props.initialCustomerId ?? s.customerId;
+      if (props.customers.some((c) => c.id === id)) setCustomerId(id);
+      if (props.agencies.some((a) => a.id === s.agencyId)) setAgencyId(s.agencyId);
+      setIssueDate(s.issueDate);
+      setDueDate(s.dueDate);
+      setDueDateTouched(s.dueDateTouched);
+      setPaymentMethod(s.paymentMethod);
+      setSalesRepId(s.salesRepId);
+      setBuyerName(s.buyerName);
+      setBuyerPhone(s.buyerPhone);
+      setAdvance(s.advance);
+      setParent(s.parent);
+      setLines(s.lines);
+      setResumed(true);
+    }
+    setReady(true);
+    // Reprise une seule fois, à l'ouverture.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function linesPayload(): SalesLineInput[] {
+    return lines
       .filter((l) => l.description.trim() && l.quantity > 0)
       .map((l) => ({
         itemId: l.itemId || null,
@@ -322,15 +360,10 @@ export function NewInvoiceForm(props: {
         quantity: l.quantity,
         unitPrice: l.unitPrice,
         discount: l.discount || 0,
-      }));
-    if (!customerId) {
-      setError("Sélectionnez un client.");
-      return null;
-    }
-    if (!payload.length) {
-      setError("Ajoutez au moins une ligne valide.");
-      return null;
-    }
+      })) as SalesLineInput[];
+  }
+
+  function toPayload(payload: SalesLineInput[]): SalesDocPayload {
     return {
       customerId,
       agencyId,
@@ -342,9 +375,57 @@ export function NewInvoiceForm(props: {
       counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,
       advanceAmount: advanceAmount || undefined,
       // Lien avec le proforma, tant que le client reste le même.
-      parentId: props.source && props.source.customerId === customerId ? props.source.id : undefined,
-      lines: payload as SalesLineInput[],
+      parentId: parent && parent.customerId === customerId ? parent.id : undefined,
+      lines: payload,
     };
+  }
+
+  function keep() {
+    if (!ready || flags.current.done) return;
+    const valid = linesPayload();
+    if (!valid.length) return removeInvoiceDraft(props.userId, draftId.current);
+    const draft: InvoiceDraft = {
+      id: draftId.current,
+      updatedAt: Date.now(),
+      interrupted: flags.current.interrupted,
+      submittedAt: flags.current.submittedAt,
+      form: { customerId, agencyId, issueDate, dueDate, dueDateTouched, paymentMethod, salesRepId, buyerName, buyerPhone, advance, parent, lines },
+      payload: toPayload(valid),
+    };
+    saveInvoiceDraft(props.userId, draft);
+  }
+
+  useEffect(keep);
+
+  useEffect(() => {
+    const down = () => { flags.current.interrupted = true; setOffline(true); };
+    const up = () => setOffline(false);
+    if (!navigator.onLine) down();
+    window.addEventListener("offline", down);
+    window.addEventListener("online", up);
+    return () => {
+      window.removeEventListener("offline", down);
+      window.removeEventListener("online", up);
+    };
+  }, []);
+
+  function clearDraft() {
+    flags.current.done = true;
+    removeInvoiceDraft(props.userId, draftId.current);
+    window.location.assign("/ventes/factures/nouvelle");
+  }
+
+  function buildPayload(): SalesDocPayload | null {
+    const payload = linesPayload();
+    if (!customerId) {
+      setError("Sélectionnez un client.");
+      return null;
+    }
+    if (!payload.length) {
+      setError("Ajoutez au moins une ligne valide.");
+      return null;
+    }
+    return toPayload(payload);
   }
 
   function submit(mode: "save" | "validate") {
@@ -370,21 +451,41 @@ export function NewInvoiceForm(props: {
       setError("Plafond de crédit dépassé : la validation est bloquée.");
       return;
     }
+    const interrupted = () => {
+      flags.current.interrupted = true;
+      keep();
+    };
+    if (!navigator.onLine) {
+      interrupted();
+      setError("Vous êtes hors ligne : la saisie est conservée. Validez au retour de la connexion.");
+      return;
+    }
+    const retryAgeMs = flags.current.submittedAt ? Date.now() - flags.current.submittedAt : undefined;
+    flags.current.submittedAt ??= Date.now();
+    keep();
     submitLock.current = true;
     setPendingAction(mode);
     startTransition(async () => {
       const res = await (mode === "validate"
-        ? createValidatedInvoiceAction(payload)
-        : createSalesDocAction({ ...payload, type: "INVOICE" })
-      ).catch(() => ({ ok: false, error: "Connexion interrompue : vérifiez la liste des factures avant de réessayer." } as { ok: boolean; error?: string; documentId?: string; warning?: string }));
+        ? createValidatedInvoiceAction({ ...payload, retryAgeMs })
+        : createSalesDocAction({ ...payload, retryAgeMs, type: "INVOICE" })
+      ).catch(() => ({ ok: false, lost: true, error: "Connexion interrompue : la saisie est conservée, vous pouvez réessayer." } as { ok: boolean; lost?: boolean; error?: string; documentId?: string; warning?: string }));
       setPendingAction(null);
       if (res.ok) {
+        flags.current.done = true;
+        removeInvoiceDraft(props.userId, draftId.current);
         if (res.warning) window.alert(res.warning);
         router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
         // Échec : le formulaire redevient utilisable (après succès, il reste
         // verrouillé pendant l'ouverture du document).
         submitLock.current = false;
+        if (("lost" in res && res.lost) || res.error === "Session expirée.") interrupted();
+        else {
+          // Refus du serveur : rien n'a été créé.
+          flags.current.submittedAt = undefined;
+          keep();
+        }
         setError(res.error ?? "Erreur inconnue.");
       }
     });
@@ -516,6 +617,13 @@ export function NewInvoiceForm(props: {
       </header>
 
       {error && <p className="form-error">{error}</p>}
+      {offline && <p className="form-error" role="status">Connexion perdue : la saisie est conservée sur ce poste. Elle sera mise en brouillon dans Documents de vente si vous quittez cet écran.</p>}
+      {resumed && (
+        <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+          Saisie non terminée reprise.{" "}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={clearDraft}>Effacer et recommencer</button>
+        </p>
+      )}
       {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
 
       <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
