@@ -31,7 +31,7 @@ interface Props {
   templates: { id: string; docType: string; name: string; headerText: string; footerText: string; legalMentions: string; showLogo: boolean; showPrices: boolean; isDefault: boolean }[];
   accounts: { id: string; code: string; label: string; class: number; parentId: string | null }[];
   defaultAccounts: Record<string, string>;
-  defaultAccountKeys: { key: string; label: string; example: string }[];
+  defaultAccountKeys: { key: string; label: string; example: string; prefix: string }[];
   backups: { id: string; kind: string; status: string; filePath: string; sizeBytes: number; startedAt: string; finishedAt: string; error: string }[];
   imports: { id: string; kind: string; fileName: string; totalRows: number; okRows: number; createdAt: string; issues: { row: number; field: string; message: string }[] }[];
   importSpecs: Record<ImportKind, { label: string; columns: string; required: string[] }>;

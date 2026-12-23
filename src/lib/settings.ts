@@ -8,17 +8,20 @@ import { logAudit } from "@/lib/audit";
 type Tx = Prisma.TransactionClient;
 
 /** Comptes SYSCOHADA révisé utilisés par les écritures automatiques. */
+/**
+ * Comptes des écritures automatiques : `example` est le compte SYSCOHADA utilisé
+ * sans réglage, `prefix` la famille du plan dans laquelle il doit être choisi.
+ */
 export const DEFAULT_ACCOUNT_KEYS = [
-  { key: "sales.revenue", label: "Compte de produit des ventes (ex. 701)", example: "701" },
-  { key: "sales.vat", label: "TVA facturée — SYSCOHADA révisé (ex. 443 / 4431)", example: "443" },
-  { key: "sales.customer", label: "Clients — factures à payer (ex. 411)", example: "411" },
-  { key: "sales.cash", label: "Caisse (ex. 571)", example: "571" },
-  { key: "sales.bank", label: "Banque (ex. 521)", example: "521" },
-  { key: "purchases.expense", label: "Achats de marchandises (ex. 601)", example: "601" },
-  { key: "purchases.vat", label: "TVA récupérable — SYSCOHADA révisé (ex. 445 / 4452)", example: "445" },
-  { key: "purchases.supplier", label: "Fournisseurs (ex. 401)", example: "401" },
-  { key: "stock.inventory", label: "Stock de marchandises (ex. 311)", example: "311" },
-  { key: "cash.variance", label: "Écarts de caisse (ex. 658)", example: "658" },
+  { key: "sales.revenue", label: "Ventes (produit)", example: "701", prefix: "70" },
+  { key: "sales.vat", label: "TVA facturée", example: "443", prefix: "44" },
+  { key: "sales.centimes", label: "Centimes additionnels (TVA facturée à défaut)", example: "443", prefix: "44" },
+  { key: "sales.customer", label: "Clients", example: "411", prefix: "41" },
+  { key: "sales.cash", label: "Caisse", example: "571", prefix: "57" },
+  { key: "purchases.expense", label: "Achats de marchandises", example: "601", prefix: "60" },
+  { key: "purchases.vat", label: "TVA récupérable", example: "445", prefix: "44" },
+  { key: "purchases.supplier", label: "Fournisseurs", example: "401", prefix: "40" },
+  { key: "stock.inventory", label: "Stock de marchandises", example: "311", prefix: "3" },
 ] as const;
 
 export async function getSetting(companyId: string, key: string) {
@@ -96,4 +99,19 @@ export async function deleteSetting(
     detail: `Paramètre « ${key} » supprimé (était : ${JSON.stringify(existing.value)})`,
   });
   return { ok: true as const };
+}
+
+/** Comptes réglés différemment des comptes usuels, pour les annoncer à l'écran. */
+export async function configuredAccounts(companyId: string): Promise<Record<string, string>> {
+  const rows = await prisma.companySetting.findMany({
+    where: { companyId, key: { in: DEFAULT_ACCOUNT_KEYS.map((k) => `account.${k.key}`) } },
+    select: { key: true, value: true },
+  });
+  const map: Record<string, string> = {};
+  for (const k of DEFAULT_ACCOUNT_KEYS) {
+    const value = rows.find((r) => r.key === `account.${k.key}`)?.value;
+    // Les centimes partagent le 443 de la TVA : ils ne doivent pas le renommer.
+    if (k.key !== "sales.centimes" && typeof value === "string" && value.trim() && value.trim() !== k.example) map[k.example] = value.trim();
+  }
+  return map;
 }

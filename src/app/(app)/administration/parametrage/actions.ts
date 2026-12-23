@@ -1,5 +1,6 @@
 "use server";
 
+import { DEFAULT_ACCOUNT_KEYS } from "@/lib/settings";
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -353,7 +354,10 @@ export async function saveDefaultAccountAction(settingKey: string, accountCode: 
   const { ctx, error } = await requireParam("edit");
   if (!ctx) return { ok: false, error };
   const code = accountCode.trim();
+  const def = DEFAULT_ACCOUNT_KEYS.find((k) => k.key === settingKey);
+  if (!def) return { ok: false, error: "Réglage inconnu." };
   if (code) {
+    if (!code.startsWith(def.prefix)) return { ok: false, error: `${def.label} : choisissez un compte SYSCOHADA commençant par ${def.prefix}.` };
     const acc = await prisma.account.findFirst({ where: { companyId: ctx.companyId!, code, isActive: true } });
     if (!acc) return { ok: false, error: `Compte SYSCOHADA révisé « ${code} » introuvable.` };
   }

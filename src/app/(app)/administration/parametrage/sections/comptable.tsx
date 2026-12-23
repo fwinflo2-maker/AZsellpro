@@ -6,11 +6,12 @@ import { useRouter } from "next/navigation";
 import { Download, FileDown, Pencil, Plus, X } from "lucide-react";
 import { importOhadaAction, saveAccountAction, saveDefaultAccountAction } from "../actions";
 import { Spinner } from "@/components/spinner";
+import { AccountSelect } from "@/components/account-select";
 import { rowEdit } from "@/components/popup";
 
 interface AccountRow { id: string; code: string; label: string; class: number; parentId: string | null }
 export interface PlanVersionStatusView { version: string; appliedAt: string; created: number; relabeled: number; warnings: string[]; errors: string[]; upToDate: boolean }
-interface DefaultKey { key: string; label: string; example: string }
+interface DefaultKey { key: string; label: string; example: string; prefix: string }
 
 const input = { width: "100%", padding: "9px 11px", borderRadius: 9, border: "1px solid var(--line)", background: "var(--surface)", font: "inherit", fontSize: 13, color: "var(--ink)" };
 const CLASSES = ["", "Capitaux", "Immobilisations", "Stocks", "Tiers", "Trésorerie", "Charges", "Produits", "H.A.O.", "Engagements"];
@@ -133,7 +134,7 @@ export function ComptableSection({ planStatus, accounts, defaultAccounts, defaul
       {/* Comptes par défaut */}
       <section className="card">
         <header className="card-head">
-          <div><h2>Comptes par défaut des écritures automatiques</h2><p>Utilisés par les moteurs ventes, achats, caisse et stock.</p></div>
+          <div><h2>Comptes par défaut des écritures automatiques</h2><p>Comptes SYSCOHADA utilisés par les ventes, les achats, la caisse et le stock. Laisser vide revient au compte par défaut.</p></div>
         </header>
         <div className="table-wrap">
           <table className="tbl">
@@ -146,9 +147,9 @@ export function ComptableSection({ planStatus, accounts, defaultAccounts, defaul
                     <td className="cell-strong" style={{ fontSize: 12.5 }}>{k.label}</td>
                     <td>
                       {defEdit === k.key ? (
-                        <input style={{ ...input, width: 140 }} value={defValue} onChange={(e) => setDefValue(e.target.value)} placeholder={k.example} autoFocus />
+                        <div style={{ minWidth: 280 }}><AccountSelect accounts={accounts.filter((a) => a.code.startsWith(k.prefix))} value={defValue} onChange={setDefValue} /></div>
                       ) : (
-                        <span className="num">{val ? `${val} — ${accounts.find((a) => a.code === val)?.label ?? "?"}` : <span className="cell-muted">défaut ({k.example})</span>}</span>
+                        <span className="num">{val ? `${val} — ${accounts.find((a) => a.code === val)?.label ?? "?"}` : <span className="cell-muted">{k.example} — {accounts.find((a) => a.code === k.example)?.label ?? "compte SYSCOHADA"} (par défaut)</span>}</span>
                       )}
                     </td>
                     <td style={{ textAlign: "right" }}>

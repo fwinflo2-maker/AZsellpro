@@ -15,6 +15,8 @@ import { isSetupPending } from "@/lib/company-setup";
 import { getAnnouncement } from "@/lib/announcement";
 import { WelcomeSound } from "@/components/welcome-sound";
 import { InvoiceDraftSync } from "@/components/invoice-draft-sync";
+import { EntryAccounts } from "@/components/entry-hint";
+import { configuredAccounts } from "@/lib/settings";
 import { leaveGodModeAction } from "@/app/superadmin/god-mode";
 
 export const instant = false;
@@ -99,6 +101,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const avatar = ctx?.companyId && ctx.dbUser ? await getAvatar(ctx.companyId, ctx.dbUser.id) : null;
 
   const announcement = ctx ? await getAnnouncement() : null;
+  const entryAccounts = ctx?.companyId ? await configuredAccounts(ctx.companyId) : {};
 
   return (
     <ClassicShell
@@ -125,7 +128,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {announcement && (
         <p className={`platform-banner ${announcement.level}`} role="status">{announcement.text}</p>
       )}
-      {children}
+      <EntryAccounts map={entryAccounts}>{children}</EntryAccounts>
     </ClassicShell>
   );
 }

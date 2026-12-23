@@ -1,4 +1,14 @@
+"use client";
+
 // Rappel de l'écriture SYSCOHADA que l'opération va passer, avant validation.
+import { createContext, useContext, type ReactNode } from "react";
+
+/** Comptes réglés par l'entreprise à la place des comptes usuels (usuel → réglé). */
+const Configured = createContext<Record<string, string>>({});
+
+export function EntryAccounts({ map, children }: { map: Record<string, string>; children: ReactNode }) {
+  return <Configured.Provider value={map}>{children}</Configured.Provider>;
+}
 
 /** Compte de trésorerie selon le mode de règlement. */
 export function moneyAccountName(method: string, received: boolean): string {
@@ -9,9 +19,11 @@ export function moneyAccountName(method: string, received: boolean): string {
 }
 
 export function EntryHint({ debit, credit, note }: { debit: string; credit: string; note?: string }) {
+  const map = useContext(Configured);
+  const own = (text: string) => text.replace(/\b\d{3,}\b/g, (code) => map[code] ?? code);
   return (
     <p style={{ margin: 0, padding: "6px 16px 8px", fontSize: 12.5, color: "var(--muted)" }}>
-      <b>Écriture SYSCOHADA</b> — débit {debit} · crédit {credit}{note ? `. ${note}` : ""}
+      <b>Écriture SYSCOHADA</b> — débit {own(debit)} · crédit {own(credit)}{note ? `. ${own(note)}` : ""}
     </p>
   );
 }
