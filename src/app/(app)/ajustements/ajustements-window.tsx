@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Save, SlidersHorizontal } from "lucide-react";
@@ -116,6 +117,7 @@ export function AjustementsWindow(props: {
                 </p>
               )}
             </div>
+<EntryHint debit="311 Marchandises (entrée) ou 6031 (sortie)" credit="6031 Variation de stock (entrée) ou 311 (sortie)" />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : <><Save size={14} /> Enregistrer l&apos;ajustement</>}

@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { RotateCcw } from "lucide-react";
@@ -84,6 +85,7 @@ export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string 
                 </>
               )}
             </div>
+<EntryHint debit="401 Fournisseurs" credit="601 Achats · 445 TVA récupérable" note="La sortie de stock passe au 6031 / 311." />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending || !order}>
                 {pending ? <><Spinner size={13} /> Validation…</> : "Valider le retour"}

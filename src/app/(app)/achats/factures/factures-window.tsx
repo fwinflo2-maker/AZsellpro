@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -59,6 +60,7 @@ export function FacturesFournisseursWindow(props: { invoices: SupplierInvoice[];
           <header className="card-head">
             <div><h2>Réceptions à facturer</h2><p>{props.toInvoice.length} commande(s) réceptionnée(s) sans facture.</p></div>
           </header>
+          <EntryHint debit="601 Achats · 445 TVA récupérable" credit="401 Fournisseurs (compte du fournisseur)" />
           <div className="table-wrap">
             <table className="tbl">
               <thead><tr><th>Commande</th><th>Fournisseur</th><th>Date</th><th className="num">Total HT commandé</th><th>Statut</th><th /></tr></thead>

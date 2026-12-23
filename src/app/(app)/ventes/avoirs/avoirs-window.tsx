@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
@@ -107,6 +108,7 @@ export function AvoirsWindow(props: {
                 </>
               )}
             </div>
+<EntryHint debit="701 Ventes · 443 TVA facturée" credit="411 Clients (compte du client)" note="Le retour en stock passe au 311 / 6031." />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending || !invoice}>
                 {pending && !pendingId ? <><Spinner size={13} /> Création…</> : "Créer l'avoir"}

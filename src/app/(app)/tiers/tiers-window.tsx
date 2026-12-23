@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { DeleteButton } from "@/components/delete-button";
 import { useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -227,6 +228,10 @@ export function TiersWindow(props: {
                         <option value="credit">{isCustomer ? "Créditeur (nous lui devons)" : "Créditeur (nous lui devons)"}</option>
                       </select>
                     </label>
+                    <div style={{ gridColumn: "1 / -1" }}><EntryHint
+                      debit={f.openingSide === "debit" ? (isCustomer ? "411 (compte du client)" : "401 (compte du fournisseur)") : "471 Compte d'attente"}
+                      credit={f.openingSide === "debit" ? "471 Compte d'attente" : isCustomer ? "411 (compte du client)" : "401 (compte du fournisseur)"}
+                      note="Passée seulement si le solde d'ouverture n'est pas nul." /></div>
                   </>
                 )}
                 {isCustomer && (

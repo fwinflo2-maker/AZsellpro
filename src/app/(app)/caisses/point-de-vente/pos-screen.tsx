@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import Link from "next/link";
 import { centimesOn } from "@/lib/vat-congo";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -952,6 +953,8 @@ export function PosScreen(props: {
                 </button>
               </div>
             ) : (
+              <>
+              <EntryHint debit={splits.length ? "571 / 521 selon les modes (411 pour le reste dû)" : `${moneyAccountName(method, true)} (411 pour le reste dû)`} credit="701 Ventes · 443 TVA facturée" />
               <button
                 className="btn btn-primary"
                 style={{ width: "100%", padding: "14px", fontSize: 15 }}
@@ -961,6 +964,7 @@ export function PosScreen(props: {
                 {pending === "checkout" ? <Spinner size={17} /> : <CheckCircle2 size={17} />}
                 {pending === "checkout" ? "Encaissement…" : `Encaisser ${fcfa(Math.round(due))} — F4`}
               </button>
+              </>
             )}
           </div>
         </aside>

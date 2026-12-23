@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { CalendarClock, Plus } from "lucide-react";
@@ -160,6 +161,10 @@ export function ImmobilisationsClient(props: {
               </select>
             </label>
           </div>
+          <EntryHint
+            debit={({ LOGICIEL: "213 Logiciels", CONSTRUCTION: "231 Bâtiments", VEHICULE: "245 Matériel de transport", INFORMATIQUE: "2442 Matériel informatique", MOBILIER: "2444 Mobilier", MATERIEL: "241 Matériel et outillage" } as Record<string, string>)[category] ?? "248 Autres matériels"}
+            credit={({ BANQUE: "521 Banque", CAISSE: "571 Caisse", APPORT: "101 Capital" } as Record<string, string>)[funding] ?? "481 Fournisseurs d'investissements"}
+            note="Chaque amortissement : débit 681 · crédit 28." />
           <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
             <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : "Créer"}</button>
             <button type="button" className="btn btn-secondary" onClick={() => setShowForm(false)}>Annuler</button>

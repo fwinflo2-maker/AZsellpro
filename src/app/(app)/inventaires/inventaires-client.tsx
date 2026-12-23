@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -493,6 +494,7 @@ function InventoryDetail(props: Parameters<typeof InventairesClient>[0] & { deta
                 </fieldset>
               )}
             </div>
+<EntryHint debit="311 Marchandises (excédent) ou 6031 (manquant)" credit="6031 Variation de stock (excédent) ou 311 (manquant)" />
             <footer className="win-form-foot">
               <button type="button" className="btn btn-secondary" onClick={() => setConfirming(false)}>Revenir au comptage</button>
               <button type="button" className="btn btn-primary" disabled={pending} onClick={validate}>

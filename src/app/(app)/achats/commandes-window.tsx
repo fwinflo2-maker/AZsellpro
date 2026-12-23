@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { DeleteButton } from "@/components/delete-button";
 import { DraftEditor } from "@/components/draft-editor";
 import { rowEdit } from "@/components/popup";
@@ -87,6 +88,7 @@ export function CommandesWindow(props: { orders: Order[]; canCreate: boolean; ca
             <input aria-label="Rechercher" style={{ ...fieldInput, width: 190, padding: "7px 10px", fontSize: 12 }} placeholder="Référence, fournisseur…" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
         </header>
+        <EntryHint debit="311 Marchandises (réception) · 601 et 445 (facturation)" credit="6031 Variation de stock (réception) · 401 Fournisseurs (facturation)" />
         <div className="table-wrap">
           <table className="tbl">
             <thead><tr><th>Référence</th><th>Fournisseur</th><th>Date</th><th>Livraison</th><th className="num">Total HT</th><th>Statut</th><th>Agence</th><th /></tr></thead>
