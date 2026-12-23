@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Lock, Save } from "lucide-react";
@@ -26,8 +27,8 @@ export function ArreterButton({ fiscalYearId, disabledReason }: { fiscalYearId: 
         className="btn btn-danger"
         disabled={pending || !!disabledReason}
         title={disabledReason ?? "Arrêter la liasse (fige les états, calcul de l’empreinte)"}
-        onClick={() => {
-          if (!confirm("Arrêter la liasse ? Les états seront figés et horodatés ; une version pro forma de l’exercice N-1 sera aussi créée.")) return;
+        onClick={async () => {
+          if (!await askConfirm("Arrêter la liasse ? Les états seront figés et horodatés ; une version pro forma de l’exercice N-1 sera aussi créée.")) return;
           setError(null);
           startTransition(async () => {
             const res = await arreterLiasseAction(fiscalYearId);

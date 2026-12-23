@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
 import type { PurgeKind } from "@/lib/purge";
@@ -50,9 +51,9 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
     });
   }
 
-  function remove() {
+  async function remove() {
     const refs = chosen.slice(0, 15).map((r) => r.reference).join(", ");
-    if (!window.confirm(`Supprimer définitivement ${chosen.length} pièce(s) ?\n${refs}${chosen.length > 15 ? "…" : ""}\n\nCette action est irréversible.`)) return;
+    if (!await askConfirm(`Supprimer définitivement ${chosen.length} pièce(s) ?\n${refs}${chosen.length > 15 ? "…" : ""}\n\nCette action est irréversible.`)) return;
     start(async () => {
       setResult(await purgeAction(chosen.map((r) => ({ kind: r.kind, id: r.id }))));
       setSelected(new Set());

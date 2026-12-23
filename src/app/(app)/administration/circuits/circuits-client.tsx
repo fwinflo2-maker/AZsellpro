@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { Plus, Save, Trash2, GitBranch, FlaskConical } from "lucide-react";
 import {
@@ -165,7 +166,7 @@ export function CircuitsClient(props: {
                     )}
                     {props.canDelete && f.requests === 0 && (
                       <button className="icon-btn" style={{ marginLeft: 6 }} aria-label="Supprimer"
-                        onClick={() => { if (window.confirm(`Supprimer le circuit « ${f.name} » ?`)) startTransition(async () => { const r = await deleteApprovalFlowAction(f.id); if (!r.ok) setError(r.error ?? "Erreur."); }); }}>
+                        onClick={async () => { if (await askConfirm(`Supprimer le circuit « ${f.name} » ?`)) startTransition(async () => { const r = await deleteApprovalFlowAction(f.id); if (!r.ok) setError(r.error ?? "Erreur."); }); }}>
                         <Trash2 size={14} />
                       </button>
                     )}
@@ -361,7 +362,7 @@ export function CircuitsClient(props: {
                   <td><span className={`pill ${d.active ? "green" : "gray"}`}><i />{d.active ? "Active" : "Terminée"}</span></td>
                   <td style={{ textAlign: "right" }}>
                     {props.canDelete && (
-                      <button className="icon-btn" aria-label="Supprimer" onClick={() => { if (window.confirm("Supprimer cette délégation ?")) startTransition(async () => { await deleteDelegationAction(d.id); }); }}>
+                      <button className="icon-btn" aria-label="Supprimer" onClick={async () => { if (await askConfirm("Supprimer cette délégation ?")) startTransition(async () => { await deleteDelegationAction(d.id); }); }}>
                         <Trash2 size={13} />
                       </button>
                     )}

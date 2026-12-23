@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, tell } from "@/lib/dialogs";
 import { useEffect, useState, useTransition, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Save, Trash2 } from "lucide-react";
@@ -51,7 +52,7 @@ function RecordDialog({ kind, id, onClose }: { kind: RecordKind; id: string; onC
       if (!res.ok) return setError(res.message);
       router.refresh();
       onClose();
-      window.alert(res.message);
+      tell(res.message);
     });
   }
 
@@ -94,7 +95,7 @@ function RecordDialog({ kind, id, onClose }: { kind: RecordKind; id: string; onC
         <footer className="win-form-foot">
           {form?.canDelete && (
             <button type="button" className="btn btn-secondary" style={{ color: "var(--red)", marginRight: "auto" }} disabled={pending}
-              onClick={() => { if (window.confirm(`Supprimer « ${form.title} » ?`)) finish(() => deleteRecordAction(kind, id)); }}>
+              onClick={async () => { if (await askConfirm(`Supprimer « ${form.title} » ?`)) finish(() => deleteRecordAction(kind, id)); }}>
               <Trash2 size={14} /> Supprimer
             </button>
           )}

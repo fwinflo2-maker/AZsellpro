@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -46,8 +47,8 @@ export function ComptableSection({ planStatus, accounts, defaultAccounts, defaul
     });
   }
 
-  function runOhada() {
-    if (!window.confirm("Importer la nomenclature SYSCOHADA révisé ? Les comptes existants ne sont pas écrasés.")) return;
+  async function runOhada() {
+    if (!await askConfirm("Importer la nomenclature SYSCOHADA révisé ? Les comptes existants ne sont pas écrasés.")) return;
     setError(null); setNotice(null);
     startTransition(async () => {
       const res = await importOhadaAction();

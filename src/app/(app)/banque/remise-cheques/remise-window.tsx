@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -51,8 +52,8 @@ export function RemiseChequesWindow(props: {
     run(() => depositChecksAction({ accountId, paymentIds: selected.map((c) => c.paymentId), date }), (ref) => `Remise ${ref} enregistrée : ${amount(total)} FCFA.`);
   }
 
-  function cancel(d: CheckDeposit) {
-    if (!window.confirm(`Annuler la remise ${d.reference} (${amount(d.total)} FCFA) ? Le solde du compte sera diminué et les chèques reviendront à remettre.`)) return;
+  async function cancel(d: CheckDeposit) {
+    if (!await askConfirm(`Annuler la remise ${d.reference} (${amount(d.total)} FCFA) ? Le solde du compte sera diminué et les chèques reviendront à remettre.`)) return;
     run(() => cancelCheckDepositAction(d.id), (ref) => `Remise ${ref} annulée.`);
   }
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type CSSProperties } from "react";
 import { Pencil, Plus, Power, Trash2, X } from "lucide-react";
 import { deleteAgencyAction, saveAgencyAction, toggleAgencyAction, updateAgencyAction } from "../../actions";
@@ -68,9 +69,9 @@ export function AgencyManager({ companyId, agencies }: { companyId: string; agen
     });
   }
 
-  function toggle(a: AgencyRow) {
+  async function toggle(a: AgencyRow) {
     if (a.isActive) {
-      const ok = window.confirm(`Désactiver l'agence ${a.code} ? Les utilisateurs rattachés perdront l'accès à ce site.`);
+      const ok = await askConfirm(`Désactiver l'agence ${a.code} ? Les utilisateurs rattachés perdront l'accès à ce site.`);
       if (!ok) return;
     }
     setError(null);
@@ -80,8 +81,8 @@ export function AgencyManager({ companyId, agencies }: { companyId: string; agen
     });
   }
 
-  function remove(a: AgencyRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'agence ${a.code} « ${a.name} » ?\n\nLa suppression n'est possible que si elle ne contient aucune donnée — sinon désactivez-la.`)) return;
+  async function remove(a: AgencyRow) {
+    if (!await askConfirm(`Supprimer DÉFINITIVEMENT l'agence ${a.code} « ${a.name} » ?\n\nLa suppression n'est possible que si elle ne contient aucune donnée — sinon désactivez-la.`)) return;
     setError(null);
     startTransition(async () => {
       const res = await deleteAgencyAction(companyId, a.id);

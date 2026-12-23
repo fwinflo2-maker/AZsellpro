@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, Trash2, X, Eye } from "lucide-react";
@@ -47,8 +48,8 @@ export function ModelesSection({ templates, companyName, canEdit, canDelete }: {
     });
   }
 
-  function remove(id: string) {
-    if (!window.confirm("Supprimer ce modèle ?")) return;
+  async function remove(id: string) {
+    if (!await askConfirm("Supprimer ce modèle ?")) return;
     startTransition(async () => {
       const res = await deleteTemplateAction(id);
       if (!res.ok) setError(res.error ?? "Erreur.");

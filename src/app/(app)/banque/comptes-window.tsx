@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -44,10 +45,10 @@ export function ComptesWindow(props: { accounts: AccountRow[]; canCreate: boolea
   const [error, setError] = useState<string | null>(null);
   const [, startTransition] = useTransition();
 
-  function remove(a: AccountRow) {
+  async function remove(a: AccountRow) {
     setError(null);
     setNotice(null);
-    if (!window.confirm(`Supprimer le compte « ${a.name} » ?`)) return;
+    if (!await askConfirm(`Supprimer le compte « ${a.name} » ?`)) return;
     startTransition(async () => {
       const res = await removeAccountAction(a.id);
       if (!res.ok) return setError(res.error ?? "Erreur.");

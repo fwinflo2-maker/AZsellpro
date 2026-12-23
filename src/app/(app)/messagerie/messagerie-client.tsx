@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { Check, LogOut, MessageSquarePlus, MessagesSquare, Send, UserPlus, Users, X } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
@@ -148,7 +149,7 @@ export function MessagerieClient({ meId, people, initialRooms, initialRoomId }: 
                   <div style={{ display: "flex", gap: 6 }}>
                     <button className="btn btn-secondary btn-sm" onClick={() => setShowMembers((v) => !v)} aria-expanded={showMembers}><Users size={13} /> Membres</button>
                     <button className="btn btn-secondary btn-sm" onClick={() => setPanel("invite")}><UserPlus size={13} /> Inviter</button>
-                    <button className="btn btn-secondary btn-sm" disabled={pending} onClick={() => { if (window.confirm("Quitter ce groupe ?")) act(() => leaveAction(room.id), () => { setRoomId(null); setRoom(null); }); }}><LogOut size={13} /> Quitter</button>
+                    <button className="btn btn-secondary btn-sm" disabled={pending} onClick={async () => { if (await askConfirm("Quitter ce groupe ?")) act(() => leaveAction(room.id), () => { setRoomId(null); setRoom(null); }); }}><LogOut size={13} /> Quitter</button>
                   </div>
                 )}
               </header>

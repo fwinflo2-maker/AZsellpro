@@ -1,5 +1,6 @@
 "use client";
 
+import { askText } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
@@ -94,17 +95,17 @@ export function ValidationClient(props: {
     });
   }
 
-  function decide(item: ApprovalItem, decision: "APPROUVE" | "REFUSE") {
+  async function decide(item: ApprovalItem, decision: "APPROUVE" | "REFUSE") {
     setError(null);
     setNotice(null);
     let comment: string | undefined;
     if (decision === "REFUSE") {
-      const c = window.prompt("Motif du refus (obligatoire) :");
+      const c = await askText("Motif du refus (obligatoire) :");
       if (c === null) return;
       if (!c.trim()) { setError("Le motif de refus est obligatoire."); return; }
       comment = c.trim();
     } else {
-      comment = window.prompt("Commentaire (optionnel) :") ?? undefined;
+      comment = await askText("Commentaire (optionnel) :") ?? undefined;
     }
     setPendingId(item.id);
     startTransition(async () => {

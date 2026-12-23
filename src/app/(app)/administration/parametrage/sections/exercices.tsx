@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Lock, Unlock, Pencil, X } from "lucide-react";
@@ -77,14 +78,14 @@ export function ExercicesSection({ years, canEdit, canClose, canReopen }: {
                   )}
                   {canClose && f.status === "OPEN" && (
                     <button className="btn btn-secondary btn-sm" disabled={pending}
-                      onClick={() => { if (window.confirm(`Clôturer l'exercice ${f.label} ? Les écritures seront refusées ensuite.`)) act(() => closeFiscalYearAction(f.id)); }}>
+                      onClick={async () => { if (await askConfirm(`Clôturer l'exercice ${f.label} ? Les écritures seront refusées ensuite.`)) act(() => closeFiscalYearAction(f.id)); }}>
                       {pending ? <Spinner size={13} /> : <Lock size={13} />} Clôturer
                     </button>
                   )}
                   {canReopen && f.status === "CLOSED" && (
                     <button className="btn btn-secondary btn-sm" disabled={pending}
-                      onClick={() => {
-                        const reason = window.prompt(`Motif de réouverture de l'exercice ${f.label} (obligatoire) :`);
+                      onClick={async () => {
+                        const reason = await askText(`Motif de réouverture de l'exercice ${f.label} (obligatoire) :`);
                         if (!reason?.trim()) return;
                         act(() => reopenFiscalYearAction(f.id, reason.trim()));
                       }}>

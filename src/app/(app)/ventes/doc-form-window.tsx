@@ -1,5 +1,6 @@
 "use client";
 
+import { tell } from "@/lib/dialogs";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { centimesOn } from "@/lib/vat-congo";
 import Link from "next/link";
@@ -87,9 +88,9 @@ export function DocFormWindow(props: {
       // Commande et livraison : la facture est générée et ouverte tout de suite.
       if (props.docType !== "QUOTE") {
         const invoiced = await invoiceSalesDocAction(res.documentId);
-        if (invoiced.warning) window.alert(invoiced.warning);
+        if (invoiced.warning) tell(invoiced.warning);
         if (invoiced.ok && invoiced.documentId) return router.push(`/documents/${invoiced.documentId}`);
-        window.alert(`${res.reference ?? "Document"} enregistré, mais la facture n'a pas été générée : ${invoiced.error ?? "erreur"}`);
+        tell(`${res.reference ?? "Document"} enregistré, mais la facture n'a pas été générée : ${invoiced.error ?? "erreur"}`);
       }
       router.push(`/documents/${res.documentId}`);
     });

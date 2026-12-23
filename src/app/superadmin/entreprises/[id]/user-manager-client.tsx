@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText, tell } from "@/lib/dialogs";
 import { useState, useTransition, type CSSProperties } from "react";
 import { KeyRound, Pencil, Power, Trash2, X } from "lucide-react";
 import { Spinner } from "@/components/spinner";
@@ -66,13 +67,13 @@ export function UserManager({
     });
   }
 
-  function toggleActive(u: UserRow) {
+  async function toggleActive(u: UserRow) {
     if (!u.isActive) {
       // Réactivation : passer par l'édition pour choisir profil/agences.
       openEdit(u);
       return;
     }
-    if (!window.confirm(`Désactiver le compte ${u.email} ? Ses sessions seront fermées.`)) return;
+    if (!await askConfirm(`Désactiver le compte ${u.email} ? Ses sessions seront fermées.`)) return;
     setError(null);
     startTransition(async () => {
       const res = await updateCompanyUserAction(companyId, u.id, {
@@ -82,8 +83,8 @@ export function UserManager({
     });
   }
 
-  function remove(u: UserRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT le compte ${u.email} ?\n\nImpossible si le compte a produit des documents ou gère des agences — désactivez-le alors.`)) return;
+  async function remove(u: UserRow) {
+    if (!await askConfirm(`Supprimer DÉFINITIVEMENT le compte ${u.email} ?\n\nImpossible si le compte a produit des documents ou gère des agences — désactivez-le alors.`)) return;
     setError(null);
     startTransition(async () => {
       const res = await deleteCompanyUserAction(companyId, u.id);
@@ -91,14 +92,14 @@ export function UserManager({
     });
   }
 
-  function resetPassword(u: UserRow) {
-    const pwd = window.prompt(`Nouveau mot de passe pour ${u.email} (8 caractères min.) :`);
+  async function resetPassword(u: UserRow) {
+    const pwd = await askText(`Nouveau mot de passe pour ${u.email} (8 caractères min.) :`);
     if (pwd === null) return;
     setError(null);
     startTransition(async () => {
       const res = await resetCompanyUserPasswordAction(companyId, u.id, pwd);
       if (!res.ok) setError(res.error ?? "Erreur.");
-      else window.alert("Mot de passe réinitialisé — l'utilisateur devra le changer à la prochaine connexion.");
+      else tell("Mot de passe réinitialisé — l'utilisateur devra le changer à la prochaine connexion.");
     });
   }
 

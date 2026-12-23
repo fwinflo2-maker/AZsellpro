@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,13 +43,13 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
 
   const refunds = props.refunds ?? [];
 
-  function refund(r: PendingRefund) {
+  async function refund(r: PendingRefund) {
     setError(null);
     setNotice(null);
     // La caisse choisie si elle est de l'agence du retour, sinon la première ouverte de cette agence.
     const from = session?.agencyId === r.agencyId ? session : props.openSessions.find((s) => s.agencyId === r.agencyId);
     if (!from) return setError(`Ouvrez une caisse dans l'agence du retour ${r.reference} pour le rembourser.`);
-    if (!window.confirm(`Rendre ${amount(r.amount)} FCFA à ${r.buyer} depuis ${from.register} ?`)) return;
+    if (!await askConfirm(`Rendre ${amount(r.amount)} FCFA à ${r.buyer} depuis ${from.register} ?`)) return;
     startTransition(async () => {
       const res = await refundReturnAction({ creditNoteId: r.id, sessionId: from.id });
       if (!res.ok) return setError(res.error ?? "Erreur.");

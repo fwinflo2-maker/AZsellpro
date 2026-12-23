@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, tell } from "@/lib/dialogs";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Trash2 } from "lucide-react";
@@ -17,12 +18,12 @@ export function DeleteButton({ kind, id, name }: { kind: RemovalKind; id: string
       aria-label={`Supprimer ${name}`}
       disabled={pending}
       style={{ color: "var(--red)" }}
-      onClick={(e) => {
+      onClick={async (e) => {
         e.stopPropagation();
-        if (!window.confirm(`Supprimer « ${name} » ?`)) return;
+        if (!await askConfirm(`Supprimer « ${name} » ?`)) return;
         startTransition(async () => {
           const res = await removeRecordAction(kind, id);
-          window.alert(res.message);
+          tell(res.message);
           if (res.ok) router.refresh();
         });
       }}

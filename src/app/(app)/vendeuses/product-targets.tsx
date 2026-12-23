@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Save, Trash2 } from "lucide-react";
@@ -91,7 +92,7 @@ export function ProductTargets({ results, reps, items, from, to }: {
                 <td style={{ color: TONE[r.status], fontWeight: 650 }}>{r.status}</td>
                 <td className="no-print">
                   <button type="button" className="icon-btn" aria-label={`Supprimer l'objectif ${r.label} de ${r.repName}`} disabled={pending}
-                    onClick={() => window.confirm(`Supprimer l'objectif « ${r.label} » de ${r.repName} ?`) && run(() => deleteProductTargetAction(r.id))}>
+                    onClick={async () => await askConfirm(`Supprimer l'objectif « ${r.label} » de ${r.repName} ?`) && run(() => deleteProductTargetAction(r.id))}>
                     <Trash2 size={14} />
                   </button>
                 </td>

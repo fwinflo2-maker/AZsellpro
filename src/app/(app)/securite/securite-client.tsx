@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, KeyRound, MonitorSmartphone, ShieldCheck, ShieldOff, Trash2 } from "lucide-react";
@@ -128,8 +129,8 @@ export function SecuriteClient(props: Props) {
               </p>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                 <button className="btn btn-secondary btn-sm" disabled={pending}
-                  onClick={() => {
-                    const c = window.prompt("Code 2FA pour régénérer les codes de secours :");
+                  onClick={async () => {
+                    const c = await askText("Code 2FA pour régénérer les codes de secours :");
                     if (!c) return;
                     run(() => regenerateBackupCodesAction(c), (d) => setBackupCodes((d?.backupCodes as string[]) ?? null));
                   }}>
@@ -181,7 +182,7 @@ export function SecuriteClient(props: Props) {
           </div>
           {activeSessions.length > 1 && (
             <button className="btn btn-secondary btn-sm" disabled={pending}
-              onClick={() => { if (window.confirm("Révoquer toutes vos autres sessions ?")) run(() => revokeOtherSessionsAction()); }}>
+              onClick={async () => { if (await askConfirm("Révoquer toutes vos autres sessions ?")) run(() => revokeOtherSessionsAction()); }}>
               {pending ? <Spinner size={13} /> : "Tout révoquer sauf celle-ci"}
             </button>
           )}

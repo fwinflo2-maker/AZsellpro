@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText } from "@/lib/dialogs";
 import Link from "next/link";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -58,11 +59,11 @@ export function CategoriesWindow(props: {
     });
   }
 
-  function remove(r: Row) {
+  async function remove(r: Row) {
     let target: string | null = null;
     if (r.items > 0) {
       const others = sorted.filter((x) => x.id !== r.id);
-      const answer = window.prompt(
+      const answer = await askText(
         `« ${r.name} » contient ${r.items} article(s).\n\nTapez le nom de la catégorie qui doit les recevoir, ou laissez vide pour les laisser sans catégorie :\n\n${others.slice(0, 30).map((x) => `• ${x.path}`).join("\n")}`,
         "",
       );
@@ -72,7 +73,7 @@ export function CategoriesWindow(props: {
         if (!found) { setError(`Catégorie « ${answer.trim()} » introuvable.`); return; }
         target = found.id;
       }
-    } else if (!window.confirm(`Supprimer la catégorie « ${r.name} » ?`)) return;
+    } else if (!await askConfirm(`Supprimer la catégorie « ${r.name} » ?`)) return;
     setError(null); setNotice(null);
     startTransition(async () => {
       const res = await deleteCategoryAction(r.id, target);

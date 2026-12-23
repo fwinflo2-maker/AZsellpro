@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
@@ -22,8 +23,8 @@ export function ConfirmButton(props: { id: string; question: string; label: stri
   return (
     <>
       <button type="button" className="btn btn-primary btn-sm" disabled={pending}
-        onClick={() => {
-          if (!window.confirm(props.question)) return;
+        onClick={async () => {
+          if (!await askConfirm(props.question)) return;
           setError(null);
           startTransition(async () => {
             const res = await coffreConfirmAction(props.id);

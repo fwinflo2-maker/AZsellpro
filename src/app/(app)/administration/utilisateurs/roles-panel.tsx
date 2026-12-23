@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText } from "@/lib/dialogs";
 import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -25,8 +26,8 @@ export function RolesPanel({ roles, perms }: { roles: RoleRow[]; perms: AdminPer
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function duplicate(r: RoleRow) {
-    const name = window.prompt(`Nom du nouveau profil (copie de « ${r.name} ») :`, `${r.name} (copie)`);
+  async function duplicate(r: RoleRow) {
+    const name = await askText(`Nom du nouveau profil (copie de « ${r.name} ») :`, `${r.name} (copie)`);
     if (name === null) return;
     setError(null);
     startTransition(async () => {
@@ -36,12 +37,12 @@ export function RolesPanel({ roles, perms }: { roles: RoleRow[]; perms: AdminPer
     });
   }
 
-  function remove(r: RoleRow) {
+  async function remove(r: RoleRow) {
     const used = r.users + r.agencyAssignments;
     const msg = used > 0
       ? `« ${r.name} » est encore utilisé (${used} rattachement(s)). Supprimer quand même ?`
       : `Supprimer définitivement le profil « ${r.name} » ?`;
-    if (!window.confirm(msg)) return;
+    if (!await askConfirm(msg)) return;
     setError(null);
     startTransition(async () => {
       const res = await deleteRoleAction(r.id);

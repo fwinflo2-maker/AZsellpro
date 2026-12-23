@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, askText } from "@/lib/dialogs";
 import Link from "next/link";
 import { useMemo, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
@@ -159,10 +160,10 @@ export function RevisionClient(props: {
     }).finally(() => setBusy(false));
   }
 
-  function findingAction(f: Finding, status: "OPEN" | "JUSTIFIED" | "RESOLVED") {
+  async function findingAction(f: Finding, status: "OPEN" | "JUSTIFIED" | "RESOLVED") {
     let comment: string | undefined;
     if (status !== "OPEN") {
-      comment = window.prompt(status === "JUSTIFIED" ? "Motif de la justification :" : "Commentaire de résolution :") ?? undefined;
+      comment = await askText(status === "JUSTIFIED" ? "Motif de la justification :" : "Commentaire de résolution :") ?? undefined;
       if (!comment?.trim()) return;
     }
     toast(() => setFindingStatusAction(f.id, status, comment), "Statut mis à jour");
@@ -525,8 +526,8 @@ export function RevisionClient(props: {
               <button
                 className="btn btn-danger"
                 disabled={busy || closedSet.has(`${cYear}-${cMonth}`)}
-                onClick={() => {
-                  if (!window.confirm(`Clôturer le mois ${String(cMonth).padStart(2, "0")}/${cYear} ?`)) return;
+                onClick={async () => {
+                  if (!await askConfirm(`Clôturer le mois ${String(cMonth).padStart(2, "0")}/${cYear} ?`)) return;
                   toast(() => closeMonthAction(cYear, cMonth), "Mois clôturé");
                 }}
               >{busy ? <><Spinner size={13} /> Clôture…</> : "Clôturer le mois"}</button>

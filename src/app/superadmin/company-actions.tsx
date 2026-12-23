@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type CSSProperties } from "react";
 import { CalendarClock, Copy, KeyRound, Pencil, Power, X } from "lucide-react";
 import { regenerateAdminPasswordAction, saveSubscriptionAction, toggleCompanyAction, updateCompanyAction } from "./actions";
@@ -21,8 +22,8 @@ export function CompanyActions({ company: c }: { company: CompanyOverview }) {
   const [form, setForm] = useState({ name: "", legalForm: "", taxId: "", email: "", phone: "" });
   const [credentials, setCredentials] = useState<{ login: string; password: string } | null>(null);
 
-  function toggle() {
-    const ok = window.confirm(c.isActive
+  async function toggle() {
+    const ok = await askConfirm(c.isActive
       ? `Suspendre « ${c.name} » ? Les utilisateurs perdront l'accès à l'ERP.`
       : `Réactiver « ${c.name} » ?`);
     if (!ok) return;
@@ -33,8 +34,8 @@ export function CompanyActions({ company: c }: { company: CompanyOverview }) {
     });
   }
 
-  function newPassword() {
-    if (!window.confirm(`Générer un nouveau mot de passe pour ${c.adminName} ? Ses sessions ouvertes seront fermées.`)) return;
+  async function newPassword() {
+    if (!await askConfirm(`Générer un nouveau mot de passe pour ${c.adminName} ? Ses sessions ouvertes seront fermées.`)) return;
     setError(null);
     setCredentials(null);
     startTransition(async () => {

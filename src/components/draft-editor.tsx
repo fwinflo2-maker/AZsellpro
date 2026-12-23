@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, tell } from "@/lib/dialogs";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, Save, Trash2 } from "lucide-react";
@@ -55,19 +56,19 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
       if (!res.ok) return setError(res.message);
       router.refresh();
       onClose();
-      window.alert(res.message);
+      tell(res.message);
     });
   }
 
-  function cancel() {
-    if (!form || !window.confirm(`Annuler « ${form.title} » ? Le stock et la comptabilité seront contre-passés.`)) return;
+  async function cancel() {
+    if (!form || !await askConfirm(`Annuler « ${form.title} » ? Le stock et la comptabilité seront contre-passés.`)) return;
     setError(null);
     startTransition(async () => {
       const res = await cancelDocumentAction(id);
       if (!res.ok) return setError(res.message);
       router.refresh();
       onClose();
-      window.alert(res.message);
+      tell(res.message);
     });
   }
 

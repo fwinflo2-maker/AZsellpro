@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
@@ -95,10 +96,10 @@ export function UserSheet({
     });
   }
 
-  function toggleStatus() {
+  async function toggleStatus() {
     if (!user) return;
     const action = user.isActive ? "désactiver" : "réactiver";
-    if (!window.confirm(`Confirmer : ${action} le compte de ${user.name} (${user.email}) ?`)) return;
+    if (!await askConfirm(`Confirmer : ${action} le compte de ${user.name} (${user.email}) ?`)) return;
     setError(null);
     startTransition(async () => {
       const res = await toggleUserAction(user.id, !user.isActive);
@@ -107,9 +108,9 @@ export function UserSheet({
     });
   }
 
-  function removeUser() {
+  async function removeUser() {
     if (!user) return;
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'employé ${user.name} (${user.email}) ?\n\nCette action est irréversible.`)) return;
+    if (!await askConfirm(`Supprimer DÉFINITIVEMENT l'employé ${user.name} (${user.email}) ?\n\nCette action est irréversible.`)) return;
     setError(null);
     startTransition(async () => {
       const res = await deleteUserAction(user.id);

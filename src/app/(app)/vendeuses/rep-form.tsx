@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -77,7 +78,7 @@ export function RepForm({ agencies, rep, today, newHref }: { agencies: { id: str
         <footer className="win-form-foot">
           {rep && (
             <button type="button" className="btn btn-secondary" disabled={pending}
-              onClick={() => window.confirm(`Supprimer « ${rep.name} » ? Si elle a déjà des ventes, elle sera seulement désactivée.`) && run(() => deleteSalesRepAction(rep.id), () => router.push(newHref))}>
+              onClick={async () => await askConfirm(`Supprimer « ${rep.name} » ? Si elle a déjà des ventes, elle sera seulement désactivée.`) && run(() => deleteSalesRepAction(rep.id), () => router.push(newHref))}>
               <Trash2 size={14} /> Supprimer
             </button>
           )}

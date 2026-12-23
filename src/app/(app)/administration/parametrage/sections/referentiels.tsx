@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -50,10 +51,10 @@ export function ReferentielsSection({ currencies, taxRates, canEdit }: {
       else { setCurForm(null); setNotice(res.message ?? "OK."); router.refresh(); }
     });
   }
-  function submitTax(e: React.FormEvent) {
+  async function submitTax(e: React.FormEvent) {
     e.preventDefault(); setError(null);
     // Modification sensible (taxes) : confirmation explicite exigée (PROMPT E).
-    if (!window.confirm(`Confirmer l'enregistrement de la taxe ${tax.code} à ${tax.rate} % ? Ce taux sera appliqué aux prochaines écritures.`)) return;
+    if (!await askConfirm(`Confirmer l'enregistrement de la taxe ${tax.code} à ${tax.rate} % ? Ce taux sera appliqué aux prochaines écritures.`)) return;
     const editing = taxForm !== "new" && taxForm ? taxForm : null;
     startTransition(async () => {
       const res = await saveTaxRateAction({

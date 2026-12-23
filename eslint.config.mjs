@@ -5,6 +5,8 @@ import nextTs from "eslint-config-next/typescript";
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  // Boîtes système interdites : elles bloquent la saisie dans l'application de bureau (src/lib/dialogs.ts).
+  { files: ["src/**/*.{ts,tsx}"], rules: { "no-alert": "error" } },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, tell } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { Zap } from "lucide-react";
 import { Spinner } from "@/components/spinner";
@@ -9,16 +10,16 @@ export function GodModeButton({ companyId, companyName, compact, to = "/espace",
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function enter() {
+  async function enter() {
     const msg = userId
       ? `Entrer dans « ${companyName} » avec le compte ${userLabel ?? ""} (mode God, 2 h) ?`
       : `Entrer dans « ${companyName} » avec tous les droits (mode God, 2 h) ?`;
-    if (!window.confirm(msg)) return;
+    if (!await askConfirm(msg)) return;
     setError(null);
     startTransition(async () => {
       const res = await enterGodModeAction(companyId, userId);
       if (res.ok) window.location.assign(to);
-      else if (compact) window.alert(res.error ?? "Erreur.");
+      else if (compact) tell(res.error ?? "Erreur.");
       else setError(res.error ?? "Erreur.");
     });
   }

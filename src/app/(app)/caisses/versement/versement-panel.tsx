@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
@@ -162,12 +163,12 @@ export function VersementPanel(props: {
                             </select>
                           )}
                           <button type="button" className="btn btn-primary btn-sm" disabled={pending}
-                            onClick={() => window.confirm(`Confirmer la réception de ${amount(t.amount)} FCFA (${t.reference}) ?`) && run(() => verifyTransferAction({ id: t.id, receivingSessionId: receiving[t.id] || undefined }), (ref) => `Versement ${ref} vérifié.`)}>
+                            onClick={async () => await askConfirm(`Confirmer la réception de ${amount(t.amount)} FCFA (${t.reference}) ?`) && run(() => verifyTransferAction({ id: t.id, receivingSessionId: receiving[t.id] || undefined }), (ref) => `Versement ${ref} vérifié.`)}>
                             Confirmer la réception
                           </button>
                           {props.canVerify && (
                             <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
-                              onClick={() => window.confirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
+                              onClick={async () => await askConfirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
                               Annuler
                             </button>
                           )}

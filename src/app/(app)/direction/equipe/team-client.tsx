@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition } from "react";
 import { Plus, Power, UserRound } from "lucide-react";
@@ -33,9 +34,9 @@ export function AgencyTeamClient({ agencyName, currentUserId, roles, users, acti
     });
   }
 
-  function toggle(user: TeamUser) {
+  async function toggle(user: TeamUser) {
     const next = !user.active;
-    if (!window.confirm(`${next ? "Activer" : "Désactiver"} le compte de ${user.name} ?`)) return;
+    if (!await askConfirm(`${next ? "Activer" : "Désactiver"} le compte de ${user.name} ?`)) return;
     setError(""); setSuccess("");
     startTransition(async () => {
       const result = await toggleAgencyUserAction(user.id, next);

@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { MonitorSmartphone, Users } from "lucide-react";
@@ -61,11 +62,11 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
     });
   }
 
-  function toggle2fa(roleId: string, required: boolean) {
+  async function toggle2fa(roleId: string, required: boolean) {
     const msg = required
       ? "Rendre la 2FA obligatoire pour ce profil ? Les comptes concernés devront la configurer à leur prochaine connexion."
       : "Rendre la 2FA optionnelle pour ce profil ?";
-    if (!window.confirm(msg)) return;
+    if (!await askConfirm(msg)) return;
     setError(null);
     startTransition(async () => {
       const res = await toggleRoleTwoFactorAction(roleId, required);
@@ -74,8 +75,8 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
     });
   }
 
-  function revokeUserSessions(userId: string, userLabel: string) {
-    if (!window.confirm(`Révoquer toutes les sessions actives de ${userLabel} ?`)) return;
+  async function revokeUserSessions(userId: string, userLabel: string) {
+    if (!await askConfirm(`Révoquer toutes les sessions actives de ${userLabel} ?`)) return;
     setError(null);
     startTransition(async () => {
       const res = await adminRevokeUserSessionsAction(userId);
@@ -84,11 +85,11 @@ export function SecuriteAdminClient({ canEdit, policy, roles, sessions, devices 
     });
   }
 
-  function toggleDeviceRevoke(d: DeviceRow) {
+  async function toggleDeviceRevoke(d: DeviceRow) {
     const msg = d.revoked
       ? `Réactiver le poste « ${d.name} » ?`
       : `Révoquer le poste « ${d.name} » ? La prochaine requête desktop bloquera l'accès et effacera le cache local.`;
-    if (!window.confirm(msg)) return;
+    if (!await askConfirm(msg)) return;
     setError(null);
     startTransition(async () => {
       const res = d.revoked ? await reactivateDeviceAction(d.id) : await revokeDeviceAction(d.id);

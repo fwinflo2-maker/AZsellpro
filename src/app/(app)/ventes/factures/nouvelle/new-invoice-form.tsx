@@ -1,5 +1,6 @@
 "use client";
 
+import { tell } from "@/lib/dialogs";
 import { DocumentPreview } from "@/components/document-preview";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
@@ -565,7 +566,7 @@ function InvoiceForm(props: InvoiceFormProps & {
       setPendingAction(null);
       if (res.ok) {
         await forget();
-        if (res.warning) window.alert(res.warning);
+        if (res.warning) tell(res.warning);
         router.push(res.documentId ? `/documents/${res.documentId}` : "/ventes");
       } else {
         // Échec : le formulaire redevient utilisable (après succès, il reste

@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { UserAvatar } from "@/components/user-avatar";
 import { useMemo, useState, useTransition } from "react";
 import { ChevronLeft, ChevronRight, Download, Pencil, Plus, Power, Search, Trash2 } from "lucide-react";
@@ -50,9 +51,9 @@ export function UsersTable({
   const safePage = Math.min(page, pageCount - 1);
   const pageRows = filtered.slice(safePage * PAGE_SIZE, safePage * PAGE_SIZE + PAGE_SIZE);
 
-  function toggleStatus(u: UserRow) {
+  async function toggleStatus(u: UserRow) {
     const action = u.isActive ? "désactiver" : "réactiver";
-    if (!window.confirm(`Confirmer : ${action} le compte de ${u.name} (${u.email}) ?`)) return;
+    if (!await askConfirm(`Confirmer : ${action} le compte de ${u.name} (${u.email}) ?`)) return;
     onError(null);
     startTransition(async () => {
       const res = await toggleUserAction(u.id, !u.isActive);
@@ -61,8 +62,8 @@ export function UsersTable({
     });
   }
 
-  function removeUser(u: UserRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT l'employé ${u.name} (${u.email}) ?\n\nCette action est irréversible.`)) return;
+  async function removeUser(u: UserRow) {
+    if (!await askConfirm(`Supprimer DÉFINITIVEMENT l'employé ${u.name} (${u.email}) ?\n\nCette action est irréversible.`)) return;
     onError(null);
     startTransition(async () => {
       const res = await deleteUserAction(u.id);

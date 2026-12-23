@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -33,10 +34,10 @@ export function SfecWindow(props: {
   const [busy, setBusy] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function saveConfig(e: FormEvent) {
+  async function saveConfig(e: FormEvent) {
     e.preventDefault();
     setError(null); setNotice(null);
-    if (env === "production" && !confirm("Passer en PRODUCTION : chaque facture validée sera transmise à la DGID avec valeur fiscale. Confirmer ?")) return;
+    if (env === "production" && !await askConfirm("Passer en PRODUCTION : chaque facture validée sera transmise à la DGID avec valeur fiscale. Confirmer ?")) return;
     startTransition(async () => {
       const res = await saveSfecConfigAction({ enabled, env, autoCertify: auto, apiKey: apiKey || undefined });
       if (!res.ok) return setError(res.error ?? "Erreur.");

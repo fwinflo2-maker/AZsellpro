@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm, tell } from "@/lib/dialogs";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,11 +23,11 @@ export function PendingInvoices({ userId, server }: { userId: string; server: { 
   }, [userId, server]);
 
   async function remove(id: string) {
-    if (!window.confirm("Supprimer cette saisie en cours ?")) return;
+    if (!await askConfirm("Supprimer cette saisie en cours ?")) return;
     try {
       await removeWipAction(id, true);
     } catch {
-      return window.alert("Connexion indisponible : réessayez.");
+      return tell("Connexion indisponible : réessayez.");
     }
     removeInvoiceDraft(userId, id);
     setDrafts((list) => list.filter((d) => d.id !== id));

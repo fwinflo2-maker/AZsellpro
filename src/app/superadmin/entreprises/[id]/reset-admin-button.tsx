@@ -1,5 +1,6 @@
 "use client";
 
+import { askText, tell } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { KeyRound } from "lucide-react";
 import { Spinner } from "@/components/spinner";
@@ -9,14 +10,14 @@ export function ResetAdminPasswordButton({ companyId, adminEmail }: { companyId:
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
-  function reset() {
-    const pwd = window.prompt(`Nouveau mot de passe pour le compte administrateur ${adminEmail} (8 caractères min.) :`);
+  async function reset() {
+    const pwd = await askText(`Nouveau mot de passe pour le compte administrateur ${adminEmail} (8 caractères min.) :`);
     if (pwd === null) return;
     setError(null);
     startTransition(async () => {
       const res = await resetCompanyAdminPasswordAction(companyId, pwd);
       if (res.ok) {
-        window.alert(`Mot de passe de ${adminEmail} réinitialisé — l'utilisateur devra le changer à la prochaine connexion.`);
+        tell(`Mot de passe de ${adminEmail} réinitialisé — l'utilisateur devra le changer à la prochaine connexion.`);
       } else {
         setError(res.error ?? "Erreur.");
       }

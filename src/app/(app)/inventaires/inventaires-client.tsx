@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent } from "react";
@@ -314,7 +315,7 @@ function InventoryDetail(props: Parameters<typeof InventairesClient>[0] & { deta
           <span className={`pill ${STATUS_TONE[d.status] ?? "gray"}`}><i />{d.statusLabel}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => print("fiche")}><Printer size={14} /> Fiche de comptage</button>
           {d.status === "VALIDATED" && <button className="btn btn-secondary btn-sm" onClick={() => print("pv")}><Printer size={14} /> PV d&apos;inventaire</button>}
-          <button className="btn btn-secondary btn-sm" onClick={() => { if (!dirty || confirm("Des quantités ne sont pas enregistrées. Quitter quand même ?")) router.push("/inventaires"); }}>
+          <button className="btn btn-secondary btn-sm" onClick={async () => { if (!dirty || await askConfirm("Des quantités ne sont pas enregistrées. Quitter quand même ?")) router.push("/inventaires"); }}>
             <ArrowLeft size={14} /> Liste
           </button>
         </>
@@ -459,7 +460,7 @@ function InventoryDetail(props: Parameters<typeof InventairesClient>[0] & { deta
                 {dirty && <span className="cell-muted" style={{ fontSize: 12 }}>Modifications non enregistrées</span>}
                 {props.canCancel && (
                   <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
-                    onClick={() => { if (confirm(`Annuler l'inventaire ${d.reference} ? Le stock ne sera pas modifié.`)) run(() => cancelInventoryAction(d.id), "Inventaire annulé."); }}>
+                    onClick={async () => { if (await askConfirm(`Annuler l'inventaire ${d.reference} ? Le stock ne sera pas modifié.`)) run(() => cancelInventoryAction(d.id), "Inventaire annulé."); }}>
                     <XCircle size={14} /> Annuler l&apos;inventaire
                   </button>
                 )}

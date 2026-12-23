@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { PasswordInput } from "@/components/password-input";
 import { useState, useTransition, type CSSProperties } from "react";
 import { KeyRound, Pencil, Power, Plus, ShieldCheck, Trash2, X } from "lucide-react";
@@ -163,13 +164,13 @@ function AdminsSection({ admins, currentId }: { admins: SuperAdminRow[]; current
     }, "Compte superadmin modifié.");
   }
 
-  function remove(a: SuperAdminRow) {
-    if (!window.confirm(`Supprimer DÉFINITIVEMENT le compte superadmin ${a.email} ? Ses sessions seront perdues.`)) return;
+  async function remove(a: SuperAdminRow) {
+    if (!await askConfirm(`Supprimer DÉFINITIVEMENT le compte superadmin ${a.email} ? Ses sessions seront perdues.`)) return;
     run(() => deleteSuperAdminAction(a.id), "Compte superadmin supprimé.");
   }
 
-  function toggle(a: SuperAdminRow) {
-    if (a.isActive && !window.confirm(`Désactiver le compte ${a.email} ? Ses sessions seront révoquées.`)) return;
+  async function toggle(a: SuperAdminRow) {
+    if (a.isActive && !await askConfirm(`Désactiver le compte ${a.email} ? Ses sessions seront révoquées.`)) return;
     run(() => toggleSuperAdminAction(a.id, !a.isActive), a.isActive ? "Compte désactivé." : "Compte réactivé.");
   }
 
@@ -378,9 +379,9 @@ function PasswordSection() {
 function SessionsSection({ sessions }: { sessions: SessionRow[] }) {
   const { pending, message, run } = useAction();
 
-  function revoke(s: SessionRow) {
+  async function revoke(s: SessionRow) {
     if (s.isCurrent) return;
-    if (!window.confirm(`Révoquer la session de ${s.adminEmail} (${s.ip}) ?`)) return;
+    if (!await askConfirm(`Révoquer la session de ${s.adminEmail} (${s.ip}) ?`)) return;
     run(() => revokeSuperAdminSessionAction(s.id), "Session révoquée.");
   }
 

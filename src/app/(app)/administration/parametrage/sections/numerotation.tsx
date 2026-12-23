@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Pencil, X } from "lucide-react";
@@ -39,10 +40,10 @@ export function NumerotationSection({ sequences, agencies, canEdit }: {
     setError(null);
   }
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault(); setError(null);
     // Numérotation = paramètre sensible : confirmation explicite (PROMPT E).
-    if (!window.confirm(`Confirmer la numérotation ${form.docType} → prochain n° ${form.nextNumber} (${form.pattern}) ?`)) return;
+    if (!await askConfirm(`Confirmer la numérotation ${form.docType} → prochain n° ${form.nextNumber} (${form.pattern}) ?`)) return;
     startTransition(async () => {
       const res = await saveSequenceAction({
         docType: form.docType, agencyId: form.agencyId || null,

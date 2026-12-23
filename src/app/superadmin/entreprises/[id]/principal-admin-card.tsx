@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { ShieldCheck } from "lucide-react";
@@ -13,9 +14,9 @@ export function PrincipalAdminCard({ companyId, login }: { companyId: string; lo
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  function submit(e: FormEvent) {
+  async function submit(e: FormEvent) {
     e.preventDefault();
-    if (!window.confirm("Créer l'administrateur principal ? La gestion des agences lui sera alors réservée : le directeur général ne l'aura plus.")) return;
+    if (!await askConfirm("Créer l'administrateur principal ? La gestion des agences lui sera alors réservée : le directeur général ne l'aura plus.")) return;
     setError(null);
     startTransition(async () => {
       const res = await createPrincipalAdminAction(companyId, value);

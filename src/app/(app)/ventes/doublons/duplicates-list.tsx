@@ -1,5 +1,6 @@
 "use client";
 
+import { askConfirm } from "@/lib/dialogs";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
@@ -27,8 +28,8 @@ export function DuplicatesList({ rows }: { rows: DuplicateRow[] }) {
     });
   }
 
-  function remove() {
-    if (!window.confirm(`Supprimer définitivement ${selected.size} facture(s) en double ? Les originaux sont conservés.`)) return;
+  async function remove() {
+    if (!await askConfirm(`Supprimer définitivement ${selected.size} facture(s) en double ? Les originaux sont conservés.`)) return;
     start(async () => {
       setResult(await removeDuplicatesAction([...selected], removePayments));
       setSelected(new Set());
