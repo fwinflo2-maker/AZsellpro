@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import Form from "next/form";
-import { ArrowDownToLine, ArrowUpFromLine, FileDown, Search, ShoppingBag, Wallet } from "lucide-react";
+import { ArrowDownToLine, FileDown, Search, ShoppingBag, Wallet } from "lucide-react";
 import { Window, Stat, StatRow, fieldInput } from "@/components/window";
 import { amount, dateFr } from "@/lib/format";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
@@ -13,7 +13,7 @@ import { canInterrogateCash } from "@/lib/classic-home";
 import {
   CUSTOMER_FAMILY_LABELS,
   loadCashBalance,
-  loadCashMovements,
+  loadCashLedger,
   loadSalesQuery,
   resolvePeriod,
   SALES_GROUPS,
@@ -51,7 +51,7 @@ export default async function CashInterrogationPage({
   const sp = await searchParams;
   const get = (key: string) => firstValue(sp[key]);
   const { from, to, adjusted, range } = resolvePeriod(get("du"), get("au"));
-  const view = get("vue") === "caisse" ? "caisse" : get("vue") === "synthese" ? "synthese" : "ventes";
+  const view = get("vue") === "ventes" ? "ventes" : get("vue") === "synthese" ? "synthese" : "caisse";
   const allAgencyIds = scopeAgencyIds(ctx);
   const [agencies, allRegisters, reps, categories, items, customers] = await Promise.all([
     prisma.agency.findMany({
@@ -102,6 +102,8 @@ export default async function CashInterrogationPage({
   const rawDirection = get("sens");
   const direction = DIRECTIONS.some((d) => d.value === rawDirection) ? rawDirection as "" | "IN" | "OUT" : "";
 
+  const accountCode = /^\d{2,12}$/.test(get("compte")) ? get("compte") : "";
+
   const query = view === "ventes"
     ? await loadSalesQuery({
         companyId: ctx.companyId,
@@ -112,12 +114,13 @@ export default async function CashInterrogationPage({
       })
     : null;
   const cash = view === "caisse"
-    ? await loadCashMovements({
+    ? await loadCashLedger({
         companyId: ctx.companyId,
         agencyIds,
         range,
         registerId,
         direction,
+        accountCode,
       })
     : null;
 
@@ -150,6 +153,7 @@ export default async function CashInterrogationPage({
   } else {
     if (registerId) pdfParams.set("caisse", registerId);
     if (direction) pdfParams.set("sens", direction);
+    if (accountCode) pdfParams.set("compte", accountCode);
   }
   const pdfHref = `/api/caisses/interrogation/pdf?${pdfParams.toString()}`;
   const viewHref = (nextView: "ventes" | "caisse" | "synthese") => {
@@ -169,22 +173,29 @@ export default async function CashInterrogationPage({
     return `/caisses/interrogation?${params.toString()}`;
   };
 
+  const canReadLedger = ctx.can("accounting", "view");
+  const accountCell = (account: { id: string | null; code: string; label: string } | null) =>
+    !account ? <span className="cell-muted">Non comptabilisé</span>
+      : canReadLedger && account.id
+        ? <Link href={`/comptabilite/grand-livre?compte=${account.id}`} style={{ color: "var(--accent-strong)" }}>{account.code} — {account.label}</Link>
+        : `${account.code} — ${account.label}`;
+
   return (
     <Window
       domain="caisses"
       eyebrow="Ventes & trésorerie"
-      title="Journal de ventes"
-      subtitle="Analysez les ventes validées et les mouvements de caisse par période, agence, article, famille de clients et autres critères."
+      title="Interrogation de caisse"
+      subtitle="Solde de départ, chaque opération avec son compte SYSCOHADA, son auteur et le solde progressif ; synthèse et ventes de la période."
       icon={Search}
       actions={<><a className="btn btn-primary btn-sm no-print" href={pdfHref}><FileDown size={14} /> PDF / Imprimer</a><Link className="btn btn-secondary btn-sm" href="/caisses"><Wallet size={14} /> Sessions de caisse</Link></>}
     >
       <style>{"@media print { @page { size: A4 landscape; margin: 8mm; } .rpt-table thead { display: table-header-group; } .rpt-table tr { break-inside: avoid-page; } }"}</style>
       <nav className="no-print" aria-label="Consultation des ventes et de la caisse" style={{ display: "flex", gap: 8, marginBottom: 14 }}>
+        <Link className={`btn btn-sm ${view === "caisse" ? "btn-primary" : "btn-secondary"}`} href={viewHref("caisse")}>
+          <ArrowDownToLine size={14} /> Brouillard de caisse
+        </Link>
         <Link className={`btn btn-sm ${view === "ventes" ? "btn-primary" : "btn-secondary"}`} href={viewHref("ventes")}>
           <ShoppingBag size={14} /> Ventes
-        </Link>
-        <Link className={`btn btn-sm ${view === "caisse" ? "btn-primary" : "btn-secondary"}`} href={viewHref("caisse")}>
-          <ArrowDownToLine size={14} /> Mouvements de caisse
         </Link>
         <Link className={`btn btn-sm ${view === "synthese" ? "btn-primary" : "btn-secondary"}`} href={viewHref("synthese")}>
           <Wallet size={14} /> Synthèse complète
@@ -255,6 +266,12 @@ export default async function CashInterrogationPage({
                 {registers.map((r) => <option key={r.id} value={r.id}>{r.code} — {r.name} ({r.agency.name})</option>)}
               </select>
             </label>
+            {cash && <label className="field rpt-wide"><span>Compte SYSCOHADA</span>
+              <select style={fieldInput} name="compte" defaultValue={accountCode}>
+                <option value="">Tous les comptes</option>
+                {cash.byAccount.flatMap((t) => t.account ? [<option key={t.account.code} value={t.account.code}>{t.account.code} — {t.account.label}</option>] : [])}
+              </select>
+            </label>}
             {view === "caisse" && <label className="field"><span>Sens du mouvement</span>
               <select style={fieldInput} name="sens" defaultValue={direction}>
                 {DIRECTIONS.map((d) => <option key={d.value || "all"} value={d.value}>{d.label}</option>)}
@@ -337,36 +354,56 @@ export default async function CashInterrogationPage({
         <div className="rpt-main">
           <p className="print-only rpt-print-meta">Période : {dateFr(from)} au {dateFr(to)} · {agencyLabel}{registerId ? ` · Caisse : ${registers.find((r) => r.id === registerId)?.name ?? "sélectionnée"}` : ""}</p>
           <StatRow>
-            {balanceStat}
-            <Stat label="Mouvements" value={cash.totalCount.toLocaleString("fr-FR")} />
+            <Stat label="Solde de départ" value={`${amount(cash.opening)} FCFA`} hint={`Au ${dateFr(from)} à l'ouverture`} />
             <Stat label="Entrées" value={`${amount(cash.totalIn)} FCFA`} tone="green" />
             <Stat label="Sorties" value={`${amount(cash.totalOut)} FCFA`} tone="red" />
-            <Stat label="Net de la période" value={`${amount(cash.totalIn - cash.totalOut)} FCFA`} tone="accent" />
+            <Stat label="Solde final" value={`${amount(cash.closing)} FCFA`} hint={`Au ${dateFr(to)}`} tone="accent" />
           </StatRow>
           <section className="card rpt-sheet">
-            <header className="card-head"><div><h2>Mouvements de caisse</h2><p>Entrées et sorties · {agencyLabel} · du {dateFr(from)} au {dateFr(to)}.</p></div></header>
-            {cash.truncated && <p className="rpt-note">Affichage limité aux 5 000 mouvements les plus récents : réduisez la période ou sélectionnez une caisse.</p>}
+            <header className="card-head"><div><h2>Brouillard de caisse</h2><p>{cash.totalCount.toLocaleString("fr-FR")} opération(s) · {agencyLabel} · du {dateFr(from)} au {dateFr(to)}.{(direction || accountCode) && " Le solde progressif tient compte de toutes les opérations."}</p></div></header>
+            {cash.truncated && <p className="rpt-note">Affichage limité aux 5 000 opérations les plus récentes : réduisez la période ou sélectionnez une caisse.</p>}
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Date / heure</th><th>Agence</th><th>Caisse</th><th>Session</th><th>Mouvement</th><th>Motif</th><th>Référence</th><th>Opérateur</th><th className="num">Montant</th><th className="num">Solde après</th></tr></thead>
+                <thead><tr><th>Date et heure</th><th>Caisse</th><th>Pièce</th><th>Libellé</th><th>Compte SYSCOHADA</th><th>Effectué par</th><th className="num">Entrée</th><th className="num">Sortie</th><th className="num">Solde</th></tr></thead>
                 <tbody>
+                  <tr><td colSpan={8} className="cell-strong">Solde de départ</td><td className="num cell-strong">{amount(cash.opening)}</td></tr>
                   {cash.rows.map((row) => (
                     <tr key={row.id}>
                       <td className="cell-muted">{row.date}</td>
-                      <td>{row.agency}</td>
-                      <td>{row.register}</td>
-                      <td>{row.session}</td>
-                      <td style={{ color: row.direction === "IN" ? "var(--green)" : "var(--red)", fontWeight: 650 }}>
-                        {row.direction === "IN" ? <><ArrowDownToLine size={13} /> Entrée</> : <><ArrowUpFromLine size={13} /> Sortie</>}
+                      <td>{row.register}{!registerId && agencies.length > 1 && <div className="cell-muted">{row.agency}</div>}</td>
+                      <td>
+                        {row.reference}
+                        {row.movementId && <div className="no-print"><a href={`/api/pieces/${row.movementId}/pdf?source=mouvement`}>Bon</a></div>}
                       </td>
-                      <td>{row.reason}{isAdmin && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={row.id}>Modifier</EditName></span>}</td>
-                      <td>{row.reference}</td>
+                      <td className="cell-wrap">{row.reason}{isAdmin && row.movementId && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={row.movementId}>Modifier</EditName></span>}</td>
+                      <td className="cell-wrap">{accountCell(row.account)}</td>
                       <td>{row.operator}</td>
-                      <td className="num">{amount(row.amount)}</td>
+                      <td className="num" style={{ color: "var(--green)" }}>{row.direction === "IN" ? amount(row.amount) : ""}</td>
+                      <td className="num" style={{ color: "var(--red)" }}>{row.direction === "OUT" ? amount(row.amount) : ""}</td>
                       <td className="num cell-strong">{amount(row.balanceAfter)}</td>
                     </tr>
                   ))}
-                  {cash.rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement de caisse pour ces critères.</td></tr>}
+                  {cash.rows.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération pour ces critères.</td></tr>}
+                  <tr><td colSpan={6} className="cell-strong">Totaux de la période · solde final</td><td className="num cell-strong">{amount(cash.totalIn)}</td><td className="num cell-strong">{amount(cash.totalOut)}</td><td className="num cell-strong">{amount(cash.closing)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <section className="card rpt-sheet">
+            <header className="card-head"><div><h2>Récapitulatif par compte</h2><p>À rapprocher du grand livre{canReadLedger ? " : cliquez un compte pour l'ouvrir" : ""}.</p></div></header>
+            <div className="table-wrap">
+              <table className="tbl tbl-compact rpt-table">
+                <thead><tr><th>Compte SYSCOHADA</th><th className="num">Opérations</th><th className="num">Entrées</th><th className="num">Sorties</th></tr></thead>
+                <tbody>
+                  {cash.byAccount.map((t) => (
+                    <tr key={t.account?.code ?? "none"}>
+                      <td>{accountCell(t.account)}</td>
+                      <td className="num">{t.count.toLocaleString("fr-FR")}</td>
+                      <td className="num">{amount(t.in)}</td>
+                      <td className="num">{amount(t.out)}</td>
+                    </tr>
+                  ))}
+                  {cash.byAccount.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération sur la période.</td></tr>}
                 </tbody>
               </table>
             </div>

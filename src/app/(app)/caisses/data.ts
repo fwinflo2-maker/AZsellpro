@@ -5,8 +5,13 @@ import { connection } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { getSessionContext, scopeAgencyIds, type SessionContext } from "@/lib/session";
 import { listRegisters, listSessions } from "@/lib/cash";
+import { movementAccounts, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
-export interface CashMovement { id: string; time: string; direction: string; amount: number; reason: string | null; reference: string | null }
+export interface CashMovement {
+  id: string; time: string; direction: string; amount: number; reason: string | null; reference: string | null;
+  /** « 6053 — Carburant… » et nom de la personne qui a saisi. */
+  account: string; by: string;
+}
 export interface CashSession {
   id: string; register: string; registerId: string; agency: string; agencyId: string;
   openedAt: string; closedAt: string | null;
@@ -27,7 +32,7 @@ export async function requireCash(): Promise<SessionContext> {
 
 type SessionPayload = Prisma.CashSessionGetPayload<{ include: { register: { include: { agency: true } }; movements: true } }>;
 
-function serialize(s: SessionPayload): CashSession {
+function serialize(s: SessionPayload, accounts: Map<string, AccountRef>, names: Map<string, string>): CashSession {
   const ins = s.movements.filter((m) => m.direction === "IN").reduce((a, m) => a + Number(m.amount), 0);
   const outs = s.movements.filter((m) => m.direction === "OUT").reduce((a, m) => a + Number(m.amount), 0);
   // À la clôture, le versement sort de la caisse après le calcul du théorique (conservé sur la session).
@@ -57,6 +62,8 @@ function serialize(s: SessionPayload): CashSession {
       amount: Number(m.amount),
       reason: m.reason,
       reference: m.reference,
+      account: accounts.has(m.id) ? `${accounts.get(m.id)!.code} — ${accounts.get(m.id)!.label}` : "",
+      by: (m.createdById && names.get(m.createdById)) || "",
     })),
   };
 }
@@ -64,8 +71,13 @@ function serialize(s: SessionPayload): CashSession {
 export async function loadCash(ctx: SessionContext): Promise<{ sessions: CashSession[]; registers: CashRegister[] }> {
   const agencyIds = scopeAgencyIds(ctx);
   const [registers, sessions] = await Promise.all([listRegisters(ctx.companyId!, agencyIds), listSessions(agencyIds, 50)]);
+  const movements = sessions.flatMap((s) => s.movements);
+  const [accounts, names] = await Promise.all([
+    movementAccounts(ctx.companyId!, movements),
+    operatorNames(movements.map((m) => m.createdById)),
+  ]);
   return {
-    sessions: sessions.map(serialize),
+    sessions: sessions.map((s) => serialize(s, accounts, names)),
     registers: registers.map((r) => ({ id: r.id, name: r.name, agency: r.agency.name })),
   };
 }

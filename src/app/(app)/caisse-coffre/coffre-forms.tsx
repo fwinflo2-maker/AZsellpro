@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 import { Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
-import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt } from "@/lib/expense-accounts";
+import { detectExpense } from "@/lib/expense-accounts";
+import { AccountSelect } from "@/components/account-select";
+import type { AccountChoice } from "@/lib/cash-accounts";
 import {
   coffreConfirmAction, coffreMovementAction, coffreSupplierAction, coffreTransferAction, coffreWithdrawalAction,
   type CoffreResult,
@@ -36,6 +38,7 @@ export function ConfirmButton(props: { id: string; question: string; label: stri
 }
 
 export interface CoffreFormData {
+  accounts: AccountChoice[];
   balance: number;
   banks: { id: string; label: string; balance: number }[];
   agencies: { id: string; name: string }[];
@@ -57,10 +60,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   const [pending, startTransition] = useTransition();
 
   const out = operation === "depense";
-  const accounts = out ? EXPENSE_ACCOUNTS : RECEIPT_ACCOUNTS;
-  const detected = (out ? detectExpense : detectReceipt)(label);
-  // Le motif propose le code ; le choix à l'écran l'emporte.
-  const code = chosenCode || (detected.account?.code ?? "");
+  const code = chosenCode;
 
   function action(a: number): Promise<CoffreResult> | string {
     switch (operation) {
@@ -147,12 +147,9 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
               <label className="field" style={{ gridColumn: "1 / -1" }}><span>{out ? "Motif de la dépense *" : "Motif de l'entrée"}</span>
                 <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={out ? "Facture d'électricité, loyer, carburant…" : "Apport, emprunt…"} autoFocus />
               </label>
-              <label className="field" style={{ gridColumn: "1 / -1" }}><span>Code SYSCOHADA *</span>
-                <select style={fieldInput} value={code} onChange={(e) => setCode(e.target.value)}>
-                  <option value="">— Choisir —</option>
-                  {accounts.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.label}</option>)}
-                </select>
-              </label>
+              <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
+                <AccountSelect accounts={data.accounts} value={code} onChange={setCode} />
+              </div>
             </>
           )}
           <label className="field"><span>Montant (FCFA) *</span>
@@ -169,7 +166,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
             </label>
           )}
         </div>
-        {out && detected.elsewhere && !chosenCode && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detected.elsewhere}</p>}
+        {out && detectExpense(label).elsewhere && !chosenCode && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detectExpense(label).elsewhere}</p>}
       </div>
       <footer className="win-form-foot">
         <Link className="btn btn-secondary" href="/caisse-coffre">Retour au coffre</Link>

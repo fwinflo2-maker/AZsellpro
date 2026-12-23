@@ -5,7 +5,7 @@ import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { ensureAccount } from "@/lib/cash";
-import { expenseAccount, receiptAccount } from "@/lib/expense-accounts";
+import { resolveCounterpart } from "@/lib/cash-accounts";
 import { cashCode, openSession } from "@/lib/cash-transfers";
 import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
 
@@ -238,9 +238,9 @@ export async function bankOperation(
   const amount = Number(input.amount);
   if (!(amount > 0)) throw new Error("Montant invalide.");
   if (!["receipt", "expense", "withdrawal", "transfer", "fee"].includes(input.type)) throw new Error("Opération inconnue.");
-  const receipt = input.type === "receipt" ? receiptAccount(input.counterpart ?? "") : null;
+  const receipt = input.type === "receipt" ? await resolveCounterpart(scope.companyId, input.counterpart ?? "", false) : null;
   if (input.type === "receipt" && !receipt) throw new Error("Choisissez la nature de l'entrée.");
-  const expense = input.type === "expense" ? expenseAccount(input.counterpart ?? "") : null;
+  const expense = input.type === "expense" ? await resolveCounterpart(scope.companyId, input.counterpart ?? "", true) : null;
   if (input.type === "expense" && !expense) throw new Error("Choisissez la nature de la charge.");
   if (input.type === "withdrawal" && !input.sessionId) throw new Error("Choisissez la caisse ouverte qui reçoit les espèces.");
 

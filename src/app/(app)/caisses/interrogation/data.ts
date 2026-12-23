@@ -4,6 +4,7 @@ import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
+import { accountRefs, movementAccounts, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
 export type CustomerFamily = RecipientType | "counter";
@@ -300,26 +301,39 @@ export async function loadSalesQuery(input: {
   };
 }
 
-export interface CashMovementQueryRow {
+export interface CashLedgerRow {
   id: string;
+  /** Mouvement réel (modifiable) ; les lignes d'ouverture et d'écart sont calculées. */
+  movementId: string | null;
   date: string;
   agency: string;
   register: string;
-  session: string;
   direction: "IN" | "OUT";
   reason: string;
   reference: string;
+  account: AccountRef | null;
   operator: string;
   amount: number;
-  /** Solde de la caisse juste après ce mouvement. */
+  /** Solde du périmètre juste après cette ligne. */
   balanceAfter: number;
 }
 
-export interface CashMovementQueryResult {
-  rows: CashMovementQueryRow[];
-  totalCount: number;
+export interface CashAccountTotal {
+  account: AccountRef | null;
+  count: number;
+  in: number;
+  out: number;
+}
+
+export interface CashLedger {
+  opening: number;
+  closing: number;
   totalIn: number;
   totalOut: number;
+  /** Lignes retenues par les filtres « sens » et « compte ». */
+  rows: CashLedgerRow[];
+  byAccount: CashAccountTotal[];
+  totalCount: number;
   truncated: boolean;
 }
 
@@ -352,105 +366,108 @@ export async function loadCashBalance(input: {
     total + num(s.openingAmount) + s.movements.reduce((sum, m) => sum + (m.direction === "IN" ? 1 : -1) * num(m.amount), 0), 0));
 }
 
-export async function loadCashMovements(input: {
+const rowLimit = 5000;
+
+/**
+ * Interrogation de caisse, présentée comme une interrogation de compte : solde
+ * de départ, puis chaque opération avec sa contrepartie et le solde progressif.
+ */
+export async function loadCashLedger(input: {
   companyId: string;
   agencyIds: string[];
   range: { gte: Date; lt: Date };
   registerId: string;
   direction: "" | "IN" | "OUT";
-}): Promise<CashMovementQueryResult> {
-  if (!input.agencyIds.length) return { rows: [], totalCount: 0, totalIn: 0, totalOut: 0, truncated: false };
-
-  const where = {
-    createdAt: localDays(input.range),
-    ...(input.direction ? { direction: input.direction } : {}),
-    session: {
-      register: {
-        agencyId: { in: input.agencyIds },
-        agency: { companyId: input.companyId },
-        ...(input.registerId ? { id: input.registerId } : {}),
-      },
-    },
+  accountCode: string;
+}): Promise<CashLedger> {
+  const empty: CashLedger = { opening: 0, closing: 0, totalIn: 0, totalOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
+  if (!input.agencyIds.length) return empty;
+  const period = localDays(input.range);
+  const register = {
+    agencyId: { in: input.agencyIds },
+    agency: { companyId: input.companyId },
+    ...(input.registerId ? { id: input.registerId } : {}),
   };
-  const [movements, totals, totalCount] = await Promise.all([
-    prisma.cashMovement.findMany({
-      where,
-      select: {
-        id: true,
-        sessionId: true,
-        createdAt: true,
-        direction: true,
-        amount: true,
-        reason: true,
-        reference: true,
-        createdById: true,
-        session: {
-          select: {
-            status: true,
-            register: {
-              select: {
-                code: true,
-                name: true,
-                agency: { select: { code: true, name: true } },
-              },
-            },
-          },
-        },
+  const [opening, sessions] = await Promise.all([
+    loadCashBalance({ ...input, range: { gte: input.range.gte, lt: input.range.gte } }),
+    prisma.cashSession.findMany({
+      where: { register, openedAt: { lt: period.lt }, OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }] },
+      include: {
+        register: { select: { code: true, name: true, agency: { select: { code: true, name: true } } } },
+        movements: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       },
-      orderBy: { createdAt: "desc" },
-      take: 5000,
     }),
-    prisma.cashMovement.groupBy({
-      by: ["direction"],
-      where,
-      _sum: { amount: true },
-    }),
-    prisma.cashMovement.count({ where }),
   ]);
+  const inPeriod = (d: Date) => d >= period.gte && d < period.lt;
+  const moved = sessions.flatMap((s) => s.movements.filter((m) => inPeriod(m.createdAt)));
+  const [accounts, names] = await Promise.all([
+    movementAccounts(input.companyId, moved),
+    operatorNames([...moved.map((m) => m.createdById), ...sessions.flatMap((s) => [s.openedById, s.closedById])]),
+  ]);
+  const fixed = await accountRefs(input.companyId, ["571", "658", "758"]);
 
-  const userIds = [...new Set(movements.flatMap((m) => m.createdById ? [m.createdById] : []))];
-  const users = userIds.length
-    ? await prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } })
-    : [];
-  const userNames = new Map(users.map((u) => [u.id, u.name]));
-  // Cumul par session depuis son fond d'ouverture, tous sens confondus.
-  const sessions = await prisma.cashSession.findMany({
-    where: { id: { in: [...new Set(movements.map((m) => m.sessionId))] } },
-    select: { openingAmount: true, movements: { select: { id: true, direction: true, amount: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] } },
-  });
-  const after = new Map<string, number>();
-  for (const session of sessions) {
-    let running = num(session.openingAmount);
-    for (const m of session.movements) {
-      running = round(running + (m.direction === "IN" ? 1 : -1) * num(m.amount));
-      after.set(m.id, running);
+  type Line = Omit<CashLedgerRow, "date" | "balanceAfter"> & { at: Date };
+  const lines: Line[] = [];
+  for (const s of sessions) {
+    const where = {
+      agency: `${s.register.agency.code} — ${s.register.agency.name}`,
+      register: `${s.register.code} — ${s.register.name}`,
+    };
+    const computed = (id: string, at: Date, signed: number, reason: string, account: AccountRef | null, userId: string | null) => {
+      if (Math.abs(signed) < 0.005 || !inPeriod(at)) return;
+      lines.push({
+        ...where, id, movementId: null, at, direction: signed > 0 ? "IN" : "OUT", amount: round(Math.abs(signed)),
+        reason, reference: "—", account, operator: (userId && names.get(userId)) || "—",
+      });
+    };
+    computed(`open:${s.id}`, s.openedAt, num(s.openingAmount), "Fond de caisse à l'ouverture", fixed.get("571")!, s.openedById);
+    if (s.closedAt) {
+      const variance = num(s.variance);
+      computed(`gap:${s.id}`, s.closedAt, variance, variance < 0 ? "Écart de clôture (manquant)" : "Écart de clôture (excédent)",
+        fixed.get(variance < 0 ? "658" : "758")!, s.closedById);
+      // Anciennes clôtures sans versement : ce qui restait ne compte plus en caisse.
+      const left = s.movements.reduce((t, m) => t + (m.direction === "IN" ? 1 : -1) * num(m.amount), num(s.openingAmount)) + variance;
+      computed(`end:${s.id}`, new Date(s.closedAt.getTime() + 1000), -round(left), "Montant retiré à la clôture", null, s.closedById);
+    }
+    for (const m of s.movements) {
+      if (!inPeriod(m.createdAt)) continue;
+      lines.push({
+        ...where, id: m.id, movementId: m.id, at: m.createdAt, direction: m.direction === "IN" ? "IN" : "OUT", amount: num(m.amount),
+        reason: m.reason ?? "—", reference: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—",
+        account: accounts.get(m.id) ?? null, operator: (m.createdById && names.get(m.createdById)) || "—",
+      });
     }
   }
-  const rows = movements.map((movement) => {
-    const amount = num(movement.amount);
-    const direction: "IN" | "OUT" = movement.direction === "IN" ? "IN" : "OUT";
-    return {
-      id: movement.id,
-      date: movementTime.format(movement.createdAt),
-      agency: `${movement.session.register.agency.code} — ${movement.session.register.agency.name}`,
-      register: `${movement.session.register.code} — ${movement.session.register.name}`,
-      session: movement.session.status === "OPEN" ? "Ouverte" : "Clôturée",
-      direction,
-      reason: movement.reason ?? "—",
-      reference: movement.reference ?? "—",
-      operator: movement.createdById ? userNames.get(movement.createdById) ?? "—" : "—",
-      amount,
-      balanceAfter: after.get(movement.id) ?? 0,
-    };
-  });
+  lines.sort((a, b) => a.at.getTime() - b.at.getTime());
 
-  const totalIn = totals.find((row) => row.direction === "IN")?._sum.amount;
-  const totalOut = totals.find((row) => row.direction === "OUT")?._sum.amount;
+  let running = opening;
+  let totalIn = 0;
+  let totalOut = 0;
+  const totals = new Map<string, CashAccountTotal>();
+  const all: CashLedgerRow[] = lines.map(({ at, ...line }) => {
+    const signed = line.direction === "IN" ? line.amount : -line.amount;
+    running = round(running + signed);
+    if (signed > 0) totalIn += line.amount;
+    else totalOut += line.amount;
+    const key = line.account?.code ?? "";
+    const total = totals.get(key) ?? { account: line.account, count: 0, in: 0, out: 0 };
+    total.count += 1;
+    if (signed > 0) total.in = round(total.in + line.amount);
+    else total.out = round(total.out + line.amount);
+    totals.set(key, total);
+    return { ...line, date: movementTime.format(at), balanceAfter: running };
+  });
+  const rows = all.filter((r) =>
+    (!input.direction || r.direction === input.direction) &&
+    (!input.accountCode || r.account?.code === input.accountCode));
   return {
-    rows,
-    totalCount,
-    totalIn: round(num(totalIn)),
-    totalOut: round(num(totalOut)),
-    truncated: totalCount > 5000,
+    opening,
+    closing: running,
+    totalIn: round(totalIn),
+    totalOut: round(totalOut),
+    rows: rows.slice(-rowLimit),
+    byAccount: [...totals.values()].sort((a, b) => (a.account?.code ?? "~").localeCompare(b.account?.code ?? "~")),
+    totalCount: rows.length,
+    truncated: rows.length > rowLimit,
   };
 }

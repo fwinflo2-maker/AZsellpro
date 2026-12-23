@@ -97,7 +97,7 @@ const CASHIER_HIDDEN_TILES = new Set([
 ]);
 /** Entrées de menu retirées du profil caissière (dans les menus conservés). */
 const CASHIER_HIDDEN_ITEMS = new Set([
-  "pos", "sales-duplicates", "cash-query", "rec-clients", "st-client", "relances", "sfec",
+  "pos", "sales-duplicates", "cash-query", "cash-ledger", "rec-clients", "st-client", "relances", "sfec",
   "sales-all", "t-st-client", "t-st-supplier", "st-bank", "t-pieces", "st-cash", "st-safe", "st-transfers",
   "my-security", "notifications", "sale-delivery",
 ]);
@@ -211,12 +211,12 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
       L("sale-delivery", "Nouveau bon de livraison", "delivery", need("sales", "/ventes/livraisons/nouvelle", "create")),
     ],
   },
-  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("sales-duplicates", "Factures en double", "salesDocs", (ctx) => (["admin", "dg"].includes(getWorkspaceHome(ctx).role) ? "/ventes/doublons" : null)), L("cash-query", "Journal de ventes", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
+  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("sales-duplicates", "Factures en double", "salesDocs", (ctx) => (["admin", "dg"].includes(getWorkspaceHome(ctx).role) ? "/ventes/doublons" : null)), L("cash-query", "Journal de ventes", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation?vue=ventes" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
   { label: "Retours ventes", items: [T("sale-return")] },
   {
     label: "Trésorerie",
     items: [
-      T("cash-safe"), L("cash-sessions", "Sessions de caisse", "cashSessions", need("cash", "/caisses")), T("cash-received"), T("cash-advance"), T("cash-payment"), T("cash-transfer"), "sep",
+      T("cash-safe"), L("cash-sessions", "Sessions de caisse", "cashSessions", need("cash", "/caisses")), L("cash-ledger", "Interrogation de caisse", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation" : null)), T("cash-received"), T("cash-advance"), T("cash-payment"), T("cash-transfer"), "sep",
       L("bank-receipt", "Autre entrée en banque", "bankIn", need("bank", "/banque/encaissement", "create")), T("bank-payment"), L("bank-checks", "Remise de chèques", "bankIn", need("bank", "/banque/remise-cheques")), L("bank-transfer", "Virement entre comptes", "bankTransfer", need("bank", "/banque/virement", "create")),
       L("bank-accounts", "Comptes bancaires & rapprochement", "bankAccounts", need("bank", "/banque")), "sep",
       L("t-st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)),

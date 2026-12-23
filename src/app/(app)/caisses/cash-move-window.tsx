@@ -9,26 +9,26 @@ import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
 import { addMovementAction, refundReturnAction } from "./actions";
 import type { PendingRefund } from "@/lib/counter-refunds";
-import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt, expenseAccount, receiptAccount } from "@/lib/expense-accounts";
+import { detectExpense, detectReceipt } from "@/lib/expense-accounts";
+import { AccountSelect } from "@/components/account-select";
+import type { AccountChoice } from "@/lib/cash-accounts";
 import type { CashSession } from "./data";
 import { EncaissementTabs } from "./encaissement-tabs";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 
-// Formatage déterministe (pas de fuseau navigateur → pas d'écart serveur / client).
-const time = (iso: string) => iso.slice(11, 16);
+// Fuseau fixe (Brazzaville) : pas d'écart serveur / client.
+const time = (iso: string) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Brazzaville", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
-export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number; capital?: { capital: number; paid: number; remaining: number } }) {
+export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: AccountChoice[]; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number; capital?: { capital: number; paid: number; remaining: number } }) {
   const isIn = props.direction === "IN";
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [reason, setReason] = useState("");
-  // "" = compte détecté automatiquement à partir du motif.
   const [chosen, setChosen] = useState("");
-  const accounts = isIn ? RECEIPT_ACCOUNTS : EXPENSE_ACCOUNTS;
-  const accountOf = isIn ? receiptAccount : expenseAccount;
-  const detected = (isIn ? detectReceipt : detectExpense)(reason);
-  const account = chosen ? accountOf(chosen) : detected.account;
+  const account = props.accounts.find((a) => a.code === chosen) ?? null;
+  // Le motif ne choisit plus le compte ; il signale seulement une autre fenêtre.
+  const elsewhere = (isIn ? detectReceipt : detectExpense)(reason).elsewhere;
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,7 +61,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (!isIn && !reason.trim()) return setError("Le motif est obligatoire pour un décaissement.");
-    if (!account) return setError(detected.elsewhere ?? "Motif non reconnu : choisissez le compte SYSCOHADA.");
+    if (!account) return setError("Choisissez le compte SYSCOHADA dans la liste.");
     if (!isIn && a > session.theoretical) return setError(`Montant supérieur au solde de la caisse (${amount(session.theoretical)} FCFA).`);
     startTransition(async () => {
       const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code });
@@ -162,20 +162,13 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
                   <label className="field"><span>Motif{isIn ? "" : " *"}</span>
                     <input style={fieldInput} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={isIn ? "Apport, prestation, recette diverse…" : "Carburant, loyer, électricité, taxi…"} />
                   </label>
-                  {(
-                    <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
-                      <select style={fieldInput} value={chosen} onChange={(e) => setChosen(e.target.value)}>
-                        <option value="">{detected.account ? `Détecté : ${detected.account.code} — ${detected.account.label}` : "Automatique (selon le motif)"}</option>
-                        {accounts.map((a) => <option key={a.code} value={a.code}>{a.code} — {a.label}</option>)}
-                      </select>
-                    </label>
-                  )}
+                  <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
+                    <AccountSelect accounts={props.accounts} value={chosen} onChange={setChosen} />
+                  </div>
                 </div>
-                {reason.trim() && (
-                  <p role="status" style={{ margin: "0 0 6px", fontSize: 12.5, fontWeight: 600, color: account ? "var(--green)" : "var(--red)" }}>
-                    {account
-                      ? isIn ? `Écriture : débit caisse / crédit ${account.code} ${account.label}` : `Écriture : débit ${account.code} ${account.label} / crédit caisse`
-                      : detected.elsewhere ?? "Motif non reconnu : choisissez le compte dans la liste."}
+                {(account || elsewhere) && (
+                  <p role="status" style={{ margin: "0 0 6px", fontSize: 12.5, fontWeight: 600, color: elsewhere ? "var(--red)" : "var(--green)" }}>
+                    {elsewhere ?? (isIn ? `Écriture : débit caisse / crédit ${account!.code} ${account!.label}` : `Écriture : débit ${account!.code} ${account!.label} / crédit caisse`)}
                   </p>
                 )}
                 {session && <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>Solde actuel de {session.register} : <b className="num">{amount(session.theoretical)} FCFA</b></p>}
@@ -191,20 +184,21 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; openSessions: C
             <header className="card-head"><div><h2>{isIn ? "Encaissements" : "Décaissements"} de la session</h2><p>{session ? `${session.register} — ouverte le ${dateFr(session.openedAt)}` : ""}</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Heure</th><th>Motif</th><th>Compte</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
+                <thead><tr><th>Date et heure</th><th>Motif</th><th>Compte</th><th>Effectué par</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
                 <tbody>
                   {moves.map((m) => (
                     <tr key={m.id}>
-                      <td className="cell-muted">{time(m.time)}</td>
+                      <td className="cell-muted">{dateFr(m.time)} {time(m.time)}</td>
                       <td>{m.reason ?? m.reference ?? "—"}</td>
                       <td className="cell-muted">
-                        {m.reference?.startsWith("Cpte ") ? `${m.reference.slice(5)} — ${accountOf(m.reference.slice(5))?.label ?? ""}` : m.reference ?? "—"}
+                        {m.account || "—"}
                       </td>
+                      <td>{m.by || "—"}</td>
                       <td className="num cell-strong" style={{ color: isIn ? "var(--green)" : "var(--red)" }}>{isIn ? "+" : "−"}{amount(m.amount)}</td>
                       <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={isIn ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {moves.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
+                  {moves.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
                 </tbody>
               </table>
             </div>

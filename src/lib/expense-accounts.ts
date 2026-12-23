@@ -1,6 +1,6 @@
-// Reconnaissance SYSCOHADA des dépenses de caisse : le motif saisi (« carburant »,
-// « loyer »…) désigne le compte à débiter. Module pur, utilisé à l'écran
-// (aperçu pendant la saisie) et côté serveur (écriture comptable).
+// Comptes SYSCOHADA usuels de la trésorerie. Le compte se choisit toujours dans
+// la liste ; le motif sert seulement à renvoyer vers la bonne fenêtre (retour
+// client, versement en banque…). Module pur, utilisé à l'écran et côté serveur.
 
 export interface ExpenseAccount {
   code: string;
@@ -43,6 +43,16 @@ export const EXPENSE_ACCOUNTS: ExpenseAccount[] = [
   { code: "664", label: "Charges sociales", keywords: ["cnss", "charges sociales", "frais medicaux", "pharmacie", "medicament", "soins"] },
   { code: "421", label: "Avance au personnel (hors charges)", keywords: ["avance sur salaire", "avance salaire", "acompte sur salaire", "acompte salaire", "avance au personnel"] },
 ];
+
+// Trésorerie et tiers ont leurs propres fenêtres : les choisir ici fausserait
+// les soldes des banques, des caisses, des clients et des fournisseurs.
+const OWN_WINDOW = ["401", "408", "409", "411", "418", "419", "52", "53", "55", "57", "58"];
+
+/** Un compte du plan peut-il être la contrepartie d'une sortie (ou d'une entrée) d'espèces ? */
+export function allowedCounterpart(code: string, out: boolean): boolean {
+  if (code.length < 3 || OWN_WINDOW.some((p) => code.startsWith(p))) return false;
+  return (out ? /^[1246]/ : /^[1247]/).test(code);
+}
 
 /** Opérations qui ont leur propre fenêtre : elles ne sont pas des charges. */
 const ELSEWHERE: { keywords: string[]; message: string }[] = [

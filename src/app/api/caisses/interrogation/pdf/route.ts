@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import {
   CUSTOMER_FAMILY_LABELS,
   loadCashBalance,
-  loadCashMovements,
+  loadCashLedger,
   loadSalesQuery,
   resolvePeriod,
   SALES_GROUPS,
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
   const rawAgencyId = params.get("agence") ?? "";
   const agencyId = allowedAgencyIds.includes(rawAgencyId) ? rawAgencyId : "";
   const agencyIds = agencyId ? [agencyId] : allowedAgencyIds;
-  const view = params.get("vue") === "caisse" ? "caisse" : params.get("vue") === "synthese" ? "synthese" : "ventes";
+  const view = params.get("vue") === "ventes" ? "ventes" : params.get("vue") === "synthese" ? "synthese" : "caisse";
   const rawGroup = params.get("groupe") ?? "";
   const groupBy: SalesGroupBy = SALES_GROUPS_BY_VALUE.has(rawGroup) ? rawGroup as SalesGroupBy : "article";
   const rawFamily = params.get("famille") ?? "";
@@ -161,45 +161,63 @@ export async function GET(request: Request) {
   } else {
     const rawDirection = params.get("sens") ?? "";
     const direction: "" | "IN" | "OUT" = rawDirection === "IN" || rawDirection === "OUT" ? rawDirection : "";
-    const movements = await loadCashMovements({
+    const rawAccount = params.get("compte") ?? "";
+    const ledger = await loadCashLedger({
       companyId: ctx.companyId,
       agencyIds,
       range,
       registerId: params.get("caisse") ?? "",
       direction,
+      accountCode: /^\d{2,12}$/.test(rawAccount) ? rawAccount : "",
     });
-    title = "Mouvements de caisse";
-    meta.push(["Mouvements", `${movements.totalCount.toLocaleString("fr-FR")} mouvement(s)`]);
+    title = "Brouillard de caisse";
+    const account = (a: { code: string; label: string } | null) => (a ? `${a.code} — ${a.label}` : "Non comptabilisé");
+    meta.push(["Opérations", `${ledger.totalCount.toLocaleString("fr-FR")}`]);
     kpis.push(
-      { label: "Entrées", value: `${amount(movements.totalIn)} FCFA` },
-      { label: "Sorties", value: `${amount(movements.totalOut)} FCFA` },
-      { label: "Net", value: `${amount(movements.totalIn - movements.totalOut)} FCFA` },
-      { label: "Mouvements", value: movements.totalCount.toLocaleString("fr-FR") },
+      { label: "Solde de départ", value: `${amount(ledger.opening)} FCFA` },
+      { label: "Entrées", value: `${amount(ledger.totalIn)} FCFA` },
+      { label: "Sorties", value: `${amount(ledger.totalOut)} FCFA` },
+      { label: "Solde final", value: `${amount(ledger.closing)} FCFA` },
     );
-    blocks.push({
-      type: "table",
-      title: "Mouvements de caisse",
-      subtitle: `${movements.rows.length} ligne(s) affichée(s) sur ${movements.totalCount}.`,
-      headers: ["Date / heure", "Agence", "Caisse", "Session", "Sens", "Motif", "Référence", "Opérateur", "Montant", "Solde après"],
-      rows: movements.rows.length
-        ? movements.rows.map((row) => [
-            row.date,
-            row.agency,
-            row.register,
-            row.session,
-            row.direction === "IN" ? "Entrée" : "Sortie",
-            row.reason,
-            row.reference,
-            row.operator,
-            amount(row.amount),
-            amount(row.balanceAfter),
-          ])
-        : [["Aucun mouvement pour ces critères.", "", "", "", "", "", "", "", "", ""]],
-      numericCols: [8, 9],
-      widths: [1.1, 1.2, 1.3, 0.75, 0.65, 1.7, 1, 1, 1, 1],
-      footnote: movements.truncated ? "Détail limité aux 5 000 mouvements les plus récents. Les totaux portent sur toute la période." : undefined,
-    });
-    auditDetail = `PDF mouvements de caisse (${from} → ${to})`;
+    const body = [
+      ["", "", "", "Solde de départ", "", "", "", "", amount(ledger.opening)],
+      ...ledger.rows.map((row) => [
+        row.date,
+        row.register,
+        row.reference,
+        row.reason,
+        account(row.account),
+        row.operator,
+        row.direction === "IN" ? amount(row.amount) : "",
+        row.direction === "OUT" ? amount(row.amount) : "",
+        amount(row.balanceAfter),
+      ]),
+      ["", "", "", "Totaux de la période · solde final", "", "", amount(ledger.totalIn), amount(ledger.totalOut), amount(ledger.closing)],
+    ];
+    blocks.push(
+      {
+        type: "table",
+        title: "Brouillard de caisse",
+        subtitle: "Montants en FCFA",
+        headers: ["Date / heure", "Caisse", "Pièce", "Libellé", "Compte SYSCOHADA", "Effectué par", "Entrée", "Sortie", "Solde"],
+        rows: body,
+        rowStyles: body.map((_, i) => (i === 0 ? "opening" as const : i === body.length - 1 ? "total" as const : "normal" as const)),
+        numericCols: [6, 7, 8],
+        widths: [1.1, 1.1, 0.9, 1.7, 1.6, 1, 0.9, 0.9, 1],
+        footnote: ledger.truncated ? "Détail limité aux 5 000 opérations les plus récentes. Les totaux portent sur toute la période." : undefined,
+      },
+      {
+        type: "table",
+        title: "Récapitulatif par compte",
+        headers: ["Compte SYSCOHADA", "Opérations", "Entrées", "Sorties"],
+        rows: ledger.byAccount.length
+          ? ledger.byAccount.map((t) => [account(t.account), t.count, amount(t.in), amount(t.out)])
+          : [["Aucune opération sur la période.", "", "", ""]],
+        numericCols: [1, 2, 3],
+        widths: [3, 1, 1.4, 1.4],
+      },
+    );
+    auditDetail = `PDF brouillard de caisse (${from} → ${to})`;
   }
 
   const buffer = await generateExecutiveReportPdf({
@@ -214,7 +232,7 @@ export async function GET(request: Request) {
       logoUrl: company.logoUrl,
     },
     title: title.toUpperCase(),
-    subtitle: "Journal de ventes — AZsellpro+",
+    subtitle: `${title} — AZsellpro+`,
     badge: `${dateFr(from)} → ${dateFr(to)}`,
     meta,
     orientation: "landscape",

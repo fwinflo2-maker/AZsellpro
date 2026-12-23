@@ -7,6 +7,7 @@
 // Banque : opérations du compte. Caisse : mouvements des sessions.
 
 import { prisma } from "@/lib/prisma";
+import { movementAccounts, operatorNames } from "@/lib/cash-accounts";
 import { attributedLines } from "@/lib/tiers-ledger";
 import { canSeeTiersBalance } from "@/lib/tiers-balance";
 import { documentBuyerMap } from "@/lib/counter-buyers";
@@ -259,10 +260,23 @@ function entry(at: Date, type: string, label: string, signed: number, number = "
   return { date: dayFmt.format(at), time: timeFmt.format(at), type, number, ref: "", label, detail: [], debit: signed > 0 ? signed : 0, credit: signed < 0 ? -signed : 0 };
 }
 
-function cashEntry(at: Date, reason: string | null, signed: number, number: string): Entry {
+function cashEntry(at: Date, reason: string | null, signed: number, number: string, extra: string[] = []): Entry {
   const known = reason ? CASH_REASONS[reason] : undefined;
   const fallback = signed > 0 ? "Encaissement" : "Décaissement";
-  return entry(at, known?.type ?? fallback, known?.label ?? reason ?? fallback, signed, number);
+  return { ...entry(at, known?.type ?? fallback, known?.label ?? reason ?? fallback, signed, number), detail: extra };
+}
+
+/** Compte SYSCOHADA et auteur de chaque mouvement, sous la désignation. */
+async function movementDetail(companyId: string, movements: { id: string; reason: string | null; reference: string | null; createdById: string | null }[]) {
+  const [accounts, names] = await Promise.all([
+    movementAccounts(companyId, movements),
+    operatorNames(movements.map((m) => m.createdById)),
+  ]);
+  return (m: { id: string; createdById: string | null }) => {
+    const account = accounts.get(m.id);
+    const by = m.createdById ? names.get(m.createdById) : undefined;
+    return [...(account ? [`Compte ${account.code} — ${account.label}`] : []), ...(by ? [`Effectué par ${by}`] : [])];
+  };
 }
 
 async function cashStatement(ctx: SessionContext, id: string, from: string, until: string, coffre = false): Promise<Statement | null> {
@@ -282,6 +296,7 @@ async function cashStatement(ctx: SessionContext, id: string, from: string, unti
     orderBy: { openedAt: "asc" },
   });
 
+  const detailOf = await movementDetail(companyId, sessions.flatMap((s) => s.movements));
   // Chronologie complète de la caisse : le fond d'ouverture de chaque session
   // remet le solde au montant déclaré ; l'écart de clôture est une ligne à part.
   type Move = Entry & { at: Date };
@@ -296,7 +311,7 @@ async function cashStatement(ctx: SessionContext, id: string, from: string, unti
     if (Math.abs(fund) > 0.005) push(s.openedAt, entry(s.openedAt, "Ouverture", `Fond de caisse à l'ouverture : ${amount(Number(s.openingAmount))}`, fund));
     for (const m of s.movements) {
       const signed = (m.direction === "IN" ? 1 : -1) * Number(m.amount);
-      push(m.createdAt, cashEntry(m.createdAt, m.reason, signed, m.reference ?? ""));
+      push(m.createdAt, cashEntry(m.createdAt, m.reason, signed, m.reference ?? "", detailOf(m)));
     }
     if (s.closedAt && s.variance != null && Math.abs(Number(s.variance)) > 0.005) {
       push(s.closedAt, entry(s.closedAt, "Écart", Number(s.variance) < 0 ? "Écart de clôture (manquant)" : "Écart de clôture (excédent)", Number(s.variance)));
@@ -313,7 +328,7 @@ async function cashStatement(ctx: SessionContext, id: string, from: string, unti
     `${register.agency.code} / ${register.code}`,
     opening,
     // Comme sur un grand livre de caisse : n° de pièce seul, détail du client et des articles à côté.
-    period.map((m) => ({ ...m, number: docRef(m.number), detail: sales.byRef.get(docRef(m.number)) ?? [] })),
+    period.map((m) => ({ ...m, number: docRef(m.number), detail: [...m.detail, ...(sales.byRef.get(docRef(m.number)) ?? [])] })),
     register.agency.code,
   );
 }
@@ -435,9 +450,10 @@ export async function buildSessionStatement(ctx: SessionContext, sessionId: stri
   if (!session) return null;
   const closed = session.status === "CLOSED" && !!session.closedAt;
   const closedAt = session.closedAt ?? new Date();
+  const detailOf = await movementDetail(ctx.companyId, session.movements);
   const entries: Entry[] = session.movements.map((m) => {
     const signed = (m.direction === "IN" ? 1 : -1) * Number(m.amount);
-    return cashEntry(m.createdAt, m.reason, signed, m.reference ?? "");
+    return cashEntry(m.createdAt, m.reason, signed, m.reference ?? "", detailOf(m));
   });
   const variance = Number(session.variance ?? 0);
   if (Math.abs(variance) > 0.005) {
@@ -452,7 +468,7 @@ export async function buildSessionStatement(ctx: SessionContext, sessionId: stri
     `Caisse ${session.register.name} — ${session.register.agency.name}`,
     `${session.register.agency.code} / ${session.register.code}`,
     Number(session.openingAmount),
-    entries.map((e) => ({ ...e, number: docRef(e.number), detail: sales.byRef.get(docRef(e.number)) ?? [] })),
+    entries.map((e) => ({ ...e, number: docRef(e.number), detail: [...e.detail, ...(sales.byRef.get(docRef(e.number)) ?? [])] })),
     session.register.agency.code,
   );
   const moment = (d: Date) => `${dayFmt.format(d)} ${timeFmt.format(d)}`;

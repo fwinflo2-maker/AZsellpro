@@ -4,7 +4,7 @@ import { lockRow } from "@/lib/row-lock";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
-import { detectExpense, detectReceipt, expenseAccount, receiptAccount, type ExpenseAccount } from "@/lib/expense-accounts";
+import { resolveCounterpart } from "@/lib/cash-accounts";
 import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
 import { COFFRE_CODE, ensureCoffre, notCoffre, type Coffre } from "@/lib/coffre";
 
@@ -171,7 +171,7 @@ export async function addCashMovement(
     amount: number;
     reason?: string;
     reference?: string;
-    /** Compte SYSCOHADA choisi à l'écran ; à défaut, déduit du motif. */
+    /** Compte SYSCOHADA choisi dans la liste. */
     accountCode?: string;
     /** Opération saisie depuis la fenêtre de la caisse coffre (droit déjà contrôlé). */
     coffre?: boolean;
@@ -183,9 +183,8 @@ export async function addCashMovement(
   }
   // Tout mouvement manuel est comptabilisé : le compte SYSCOHADA est obligatoire.
   const out = input.direction === "OUT";
-  const detected = (out ? detectExpense : detectReceipt)(input.reason ?? "");
-  const account: ExpenseAccount | null = input.accountCode ? (out ? expenseAccount : receiptAccount)(input.accountCode) : detected.account;
-  if (!account) throw new Error(detected.elsewhere ?? "Motif non reconnu : choisissez le compte SYSCOHADA.");
+  const account = input.accountCode ? await resolveCounterpart(ctx.companyId, input.accountCode, out) : null;
+  if (!account) throw new Error("Choisissez le compte SYSCOHADA dans la liste.");
 
   return prisma.$transaction(async (tx) => {
     await lockRow(tx, "cash_sessions", input.sessionId);

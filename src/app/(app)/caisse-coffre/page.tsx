@@ -102,18 +102,20 @@ export default async function CaisseCoffrePage() {
         <header className="card-head"><div><h2>Derniers mouvements du coffre</h2><p>Historique complet et PDF dans le relevé du coffre.</p></div></header>
         <div className="table-wrap">
           <table className="tbl">
-            <thead><tr><th>Date</th><th>Libellé</th><th>Référence</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
+            <thead><tr><th>Date</th><th>Libellé</th><th>Compte</th><th>Effectué par</th><th>Référence</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
             <tbody>
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="cell-muted">{dateFr(m.at)}</td>
                   <td className="cell-wrap">{m.reason ?? (m.direction === "IN" ? "Entrée" : "Sortie")}</td>
+                  <td className="cell-muted">{m.account}</td>
+                  <td>{m.by}</td>
                   <td className="cell-muted">{m.reference ?? "—"}</td>
                   <td className="num cell-strong" style={{ color: m.direction === "OUT" ? "var(--red)" : "var(--green)" }}>{m.direction === "IN" ? "+" : "−"}{amount(m.amount)}</td>
                   <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={m.direction === "IN" ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                 </tr>
               ))}
-              {movements.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement. Le coffre démarre à zéro : utilisez « Retrait banque » ou « Autre entrée au coffre » pour l&apos;approvisionner.</td></tr>}
+              {movements.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement. Le coffre démarre à zéro : utilisez « Retrait banque » ou « Autre entrée au coffre » pour l&apos;approvisionner.</td></tr>}
             </tbody>
           </table>
         </div>

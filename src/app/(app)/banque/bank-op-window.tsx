@@ -7,7 +7,9 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
-import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS, detectExpense, detectReceipt } from "@/lib/expense-accounts";
+import { detectExpense } from "@/lib/expense-accounts";
+import { AccountSelect } from "@/components/account-select";
+import type { AccountChoice } from "@/lib/cash-accounts";
 import { bankOpAction } from "./actions";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { TX_LABEL, TX_SIGN, type AccountRow } from "./types";
@@ -18,7 +20,7 @@ const META = {
   transfer: { title: "Virement entre comptes", sub: "Transfert de fonds d'un compte bancaire à un autre.", icon: ArrowLeftRight, types: ["TRANSFER_IN", "TRANSFER_OUT"], cta: "Enregistrer le virement" },
 } as const;
 
-export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer"; accounts: AccountRow[]; canCreate: boolean; cashSessions?: { id: string; label: string }[] }) {
+export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer"; accounts: AccountRow[]; canCreate: boolean; cashSessions?: { id: string; label: string }[]; natures?: AccountChoice[] }) {
   const meta = META[props.mode];
   const router = useRouter();
   const [chosenId, setAccountId] = useState(props.accounts[0]?.id ?? "");
@@ -28,11 +30,9 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
   const [amountV, setAmountV] = useState("");
   const [label, setLabel] = useState("");
   const [chosenNature, setNature] = useState("");
-  // Le libellé propose la nature ; le choix à l'écran l'emporte.
   const paying = props.mode === "withdrawal" && debit === "expense";
-  const natures = paying ? EXPENSE_ACCOUNTS : RECEIPT_ACCOUNTS;
-  const detected = paying ? detectExpense(label) : detectReceipt(label);
-  const nature = chosenNature || (detected.account?.code ?? "");
+  const natures = props.natures ?? [];
+  const nature = chosenNature;
   const cashSessions = props.cashSessions ?? [];
   const sessionId = cashSessions.find((s) => s.id === sessionChoice)?.id ?? cashSessions[0]?.id ?? "";
   const toCash = props.mode === "withdrawal" && debit === "withdrawal";
@@ -112,12 +112,9 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
                     </label>
                   )}
                   {(props.mode === "receipt" || paying) && (
-                    <label className="field"><span>{paying ? "Nature de la charge *" : "Nature de l'entrée *"}</span>
-                      <select style={fieldInput} value={nature} onChange={(e) => setNature(e.target.value)}>
-                        <option value="">— Choisir —</option>
-                        {natures.map((r) => <option key={r.code} value={r.code}>{r.code} — {r.label}</option>)}
-                      </select>
-                    </label>
+                    <div className="field"><span>{paying ? "Compte de la charge *" : "Compte de l'entrée *"}</span>
+                      <AccountSelect accounts={natures} value={nature} onChange={setNature} />
+                    </div>
                   )}
                   {toCash && (
                     <label className="field"><span>Caisse qui reçoit *</span>
@@ -134,7 +131,7 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
                     <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Motif de l'opération" />
                   </label>
                 </div>
-                {paying && detected.elsewhere && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detected.elsewhere}</p>}
+                {paying && detectExpense(label).elsewhere && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detectExpense(label).elsewhere}</p>}
                 {account && <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>Solde de {account.name} : <b className="num">{amount(account.balance)} FCFA</b></p>}
               </div>
               <footer className="win-form-foot">

@@ -10,7 +10,7 @@ import { logAudit } from "@/lib/audit";
 import { postJournalEntry, type EntryLineInput } from "@/lib/accounting";
 import { auxAccountCode } from "@/lib/tiers-accounts";
 import { ensureAccount, recordCashPayout, recordCashReceipt } from "@/lib/cash";
-import { EXPENSE_ACCOUNTS, RECEIPT_ACCOUNTS } from "@/lib/expense-accounts";
+import { counterpartChoices, resolveCounterpart } from "@/lib/cash-accounts";
 import { resolvePurchaseAccounts } from "@/lib/purchases";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
@@ -109,7 +109,7 @@ export const cashMovementDef: RecordDef = {
     const out = m.direction === "OUT";
     const cash = await cashAccount(prisma, ctx.companyId!);
     const current = [...entry.net].find(([code, v]) => code !== cash && Math.abs(v) >= 0.005)?.[0] ?? "";
-    const list = out ? EXPENSE_ACCOUNTS : RECEIPT_ACCOUNTS;
+    const list = await counterpartChoices(ctx.companyId!, out ? "OUT" : "IN");
     return {
       title: `${out ? "Décaissement" : "Encaissement"} — ${m.session.register.name}`,
       hint: "La date, le montant, le motif et le compte sont corrigés en comptabilité.",
@@ -136,7 +136,7 @@ export const cashMovementDef: RecordDef = {
     if (!reason) throw new Error("Le motif est obligatoire.");
     const date = chosenDate(text(v, "date"), m.createdAt);
     const code = text(v, "account");
-    const account = (out ? EXPENSE_ACCOUNTS : RECEIPT_ACCOUNTS).find((a) => a.code === code);
+    const account = await resolveCounterpart(companyId, code, out);
     const delta = round((out ? -1 : 1) * (amount - Number(m.amount)));
     await prisma.$transaction(async (tx) => {
       if (account) await ensureAccount(tx, companyId, account.code, account.label);

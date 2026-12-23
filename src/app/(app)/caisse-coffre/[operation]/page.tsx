@@ -8,6 +8,7 @@ import { amount } from "@/lib/format";
 import { listDestinationAgencies } from "@/lib/cash-transfers";
 import { loadCoffre } from "../data";
 import { CoffreForm, type CoffreOperation } from "../coffre-forms";
+import { counterpartChoices } from "@/lib/cash-accounts";
 
 export const instant = false;
 
@@ -43,6 +44,7 @@ export default async function CoffreOperationPage({ params }: { params: Promise<
         key={op}
         operation={op}
         data={{
+          accounts: op === "depense" || op === "entree" ? await counterpartChoices(companyId, op === "depense" ? "OUT" : "IN") : [],
           balance,
           banks: banks.map((b) => ({ id: b.id, label: [b.name, b.bankName].filter(Boolean).join(" — "), balance: Number(b.balance) })),
           agencies,

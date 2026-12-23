@@ -5,6 +5,7 @@ import { listCashTransfers, listDestinationAgencies, listDestinationBanks } from
 import { scopeAgencyIds } from "@/lib/session";
 import { VersementPanel } from "../versement/versement-panel";
 import { canVerifyTransfers } from "../versement/rights";
+import { counterpartChoices } from "@/lib/cash-accounts";
 
 export const instant = false;
 
@@ -12,18 +13,20 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
   const versement = (await searchParams).type === "versement";
   const ctx = await requireCash();
   const agencyIds = scopeAgencyIds(ctx);
-  const [{ sessions }, refunds, transfers, banks, agencies] = await Promise.all([
+  const [{ sessions }, refunds, transfers, banks, agencies, accounts] = await Promise.all([
     loadCash(ctx),
     listPendingRefunds(ctx.companyId!, agencyIds),
     listCashTransfers(ctx.companyId!, agencyIds),
     listDestinationBanks(ctx.companyId!),
     listDestinationAgencies(ctx.companyId!),
+    counterpartChoices(ctx.companyId!, "OUT"),
   ]);
   const openSessions = sessions.filter((s) => s.status === "OPEN");
   const canCreate = ctx.can("cash", "create");
   return (
     <CashMoveWindow
       direction="OUT"
+      accounts={accounts}
       refunds={refunds}
       openSessions={openSessions}
       canCreate={canCreate}
