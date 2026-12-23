@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -89,6 +90,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                   </label>
                 </div>
               </div>
+              <EntryHint debit="571 Caisse (fond d'ouverture)" credit="571 Caisse coffre" note="La part non couverte par le coffre va au 471. À la clôture, la recette passe au coffre par le 585 et l'écart au 658 ou au 758." />
               <footer className="win-form-foot">
                 <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Ouverture…</> : <><Unlock size={14} /> Ouvrir la caisse</>}</button>
               </footer>

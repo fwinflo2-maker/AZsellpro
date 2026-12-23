@@ -1,12 +1,13 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
-import { detectExpense } from "@/lib/expense-accounts";
+import { detectExpense, suggestAccount } from "@/lib/expense-accounts";
 import { AccountSelect } from "@/components/account-select";
 import type { AccountChoice } from "@/lib/cash-accounts";
 import {
@@ -62,7 +63,8 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   const [pending, startTransition] = useTransition();
 
   const out = operation === "depense";
-  const code = chosenCode;
+  // Le motif remplit le compte ; un choix dans la liste l'emporte.
+  const code = chosenCode || (operation === "depense" || operation === "entree" ? suggestAccount(label, out, data.accounts) : "");
 
   function action(a: number): Promise<CoffreResult> | string {
     switch (operation) {
@@ -179,6 +181,11 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
         </div>
         {out && detectExpense(label).elsewhere && !chosenCode && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detectExpense(label).elsewhere}</p>}
       </div>
+      <EntryHint
+        debit={operation === "transfert-agence" || operation === "versement-banque" ? "585 Virements de fonds" : operation === "retrait-banque" || operation === "entree" ? "571 Caisse coffre" : operation === "fournisseur" ? "401 Fournisseurs" : code || "compte choisi"}
+        credit={operation === "retrait-banque" ? "521 Banque" : operation === "entree" ? code || "compte choisi" : "571 Caisse coffre"}
+        note={operation === "versement-banque" ? "À la réception : débit 521 · crédit 585." : operation === "transfert-agence" ? "À la réception : débit 571 · crédit 585." : undefined}
+      />
       <footer className="win-form-foot">
         <Link className="btn btn-secondary" href="/caisse-coffre">Retour au coffre</Link>
         <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer"}</button>

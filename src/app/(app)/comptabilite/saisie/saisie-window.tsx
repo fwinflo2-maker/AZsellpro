@@ -1,5 +1,6 @@
 "use client";
 
+import { allowedCounterpart, suggestAccount } from "@/lib/expense-accounts";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -42,6 +43,10 @@ export function SaisieWindow(props: {
   const totD = lines.reduce((s, l) => s + (Number(l.debit) || 0), 0);
   const totC = lines.reduce((s, l) => s + (Number(l.credit) || 0), 0);
   const gap = Math.round((totD - totC) * 100) / 100;
+
+  // Proposition d'après le libellé, placée sur la première ligne encore sans compte.
+  const suggested = suggestAccount(label, true, props.accounts.filter((a) => allowedCounterpart(a.code, true)));
+  const free = lines.findIndex((l) => !l.accountCode.trim());
 
   const setLine = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   /** Ligne suivante pré-remplie avec le montant qui équilibre la pièce (comme Sage). */
@@ -100,6 +105,12 @@ export function SaisieWindow(props: {
             <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Ex. Reprise solde client, régularisation…" />
           </label>
         </div>
+        {suggested && free >= 0 && !lines.some((l) => l.accountCode.trim() === suggested) && (
+          <p style={{ margin: 0, padding: "0 16px 8px", fontSize: 12.5, color: "var(--muted)" }}>
+            Compte proposé d&apos;après le libellé : <b>{suggested} {accountLabel.get(suggested)}</b>{" "}
+            <button type="button" className="link-btn" onClick={() => setLine(free, { accountCode: suggested, partyId: "" })}>Utiliser</button>
+          </p>
+        )}
         <div className="table-wrap">
           <table className="tbl">
             <thead><tr><th style={{ width: 130 }}>Compte</th><th>Intitulé / tiers</th><th className="num" style={{ width: 150 }}>Débit</th><th className="num" style={{ width: 150 }}>Crédit</th><th style={{ width: 40 }} /></tr></thead>

@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -129,6 +130,7 @@ export function VersementPanel(props: {
                 </>
               )}
             </div>
+            <EntryHint debit="585 Virements de fonds" credit="571 Caisse" note={`À la réception : débit ${destination === "bank" ? "521 Banque" : "571 Caisse"} · crédit 585.`} />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending || !session || (destination === "bank" && !selectedBankId)}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le versement"}

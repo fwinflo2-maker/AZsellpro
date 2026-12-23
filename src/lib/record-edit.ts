@@ -20,6 +20,8 @@ export interface RecordField {
   value: string | boolean;
   required?: boolean;
   options?: { value: string; label: string }[];
+  /** Compte proposé d'après un autre champ (le motif), tant qu'il n'est pas choisi à la main. */
+  suggest?: { from: string; out: boolean };
 }
 export interface RecordForm { title: string; hint: string; fields: RecordField[]; canEdit: boolean; canDelete: boolean }
 export type RecordValues = Record<string, string | boolean>;

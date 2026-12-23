@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Landmark } from "lucide-react";
@@ -74,6 +75,7 @@ export function RemiseChequesWindow(props: {
               </label>
               <p style={{ margin: 0, fontSize: 13 }}>{selected.length} chèque(s) coché(s) — <strong>{amount(total)} FCFA</strong></p>
             </div>
+            <EntryHint debit="521 Banque" credit="513 Chèques à encaisser (511 à défaut)" />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer la remise"}

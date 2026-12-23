@@ -4,6 +4,7 @@ import { useEffect, useState, useTransition, type CSSProperties, type FormEvent,
 import { useRouter } from "next/navigation";
 import { Save, Trash2 } from "lucide-react";
 import type { RecordForm, RecordKind, RecordValues } from "@/lib/record-edit";
+import { suggestAccount } from "@/lib/expense-accounts";
 import { Popup, rowEdit } from "./popup";
 import { Spinner } from "./spinner";
 import { fieldInput } from "./window";
@@ -15,6 +16,22 @@ function RecordDialog({ kind, id, onClose }: { kind: RecordKind; id: string; onC
   const [values, setValues] = useState<RecordValues>({});
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  /** Comptes choisis à la main : la suggestion ne les remplace plus. */
+  const [picked, setPicked] = useState<string[]>([]);
+
+  /** Saisie d'un champ : les comptes qui en dépendent suivent. */
+  function type(name: string, value: string) {
+    setValues((v) => {
+      const next = { ...v, [name]: value };
+      for (const f of form?.fields ?? []) {
+        if (f.suggest?.from !== name || picked.includes(f.name)) continue;
+        const choices = (f.options ?? []).map((o) => ({ code: o.value, label: o.label.replace(/^\d+ — /, "") }));
+        const code = suggestAccount(value, f.suggest.out, choices);
+        if (code) next[f.name] = code;
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     let live = true;
@@ -61,12 +78,12 @@ function RecordDialog({ kind, id, onClose }: { kind: RecordKind; id: string; onC
                 <label key={f.name} className="field">
                   <span>{f.label}{f.required ? " *" : ""}</span>
                   {f.type === "select" ? (
-                    <select style={fieldInput} disabled={!form.canEdit} value={String(values[f.name] ?? "")} onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}>
+                    <select style={fieldInput} disabled={!form.canEdit} value={String(values[f.name] ?? "")} onChange={(e) => { setPicked((p) => [...p, f.name]); setValues((v) => ({ ...v, [f.name]: e.target.value })); }}>
                       {f.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                     </select>
                   ) : (
                     <input style={fieldInput} type={f.type} step={f.type === "number" ? "any" : undefined} min={f.type === "number" ? 0 : undefined} autoFocus={n === 0}
-                      required={f.required} readOnly={!form.canEdit} value={String(values[f.name] ?? "")} onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))} />
+                      required={f.required} readOnly={!form.canEdit} value={String(values[f.name] ?? "")} onChange={(e) => type(f.name, e.target.value)} />
                   )}
                 </label>
               ))}

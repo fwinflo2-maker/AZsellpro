@@ -126,7 +126,7 @@ export const cashMovementDef: RecordDef = {
           { name: "partyPhone", label: "Numéro de téléphone", type: "text" as const, value: party?.phone ?? "" },
         ] : []),
         {
-          name: "account", label: "Compte SYSCOHADA", type: "select", value: current,
+          name: "account", label: "Compte SYSCOHADA", type: "select", value: current, suggest: { from: "reason", out },
           options: [...(list.some((a) => a.code === current) ? [] : [{ value: current, label: current }]), ...list.map((a) => ({ value: a.code, label: `${a.code} — ${a.label}` }))],
         },
       ],

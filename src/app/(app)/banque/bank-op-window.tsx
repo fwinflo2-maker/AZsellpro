@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -7,7 +8,7 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine } from "lucide-react";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
-import { detectExpense } from "@/lib/expense-accounts";
+import { detectExpense, suggestAccount } from "@/lib/expense-accounts";
 import { AccountSelect } from "@/components/account-select";
 import type { AccountChoice } from "@/lib/cash-accounts";
 import { bankOpAction } from "./actions";
@@ -32,7 +33,8 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
   const [chosenNature, setNature] = useState("");
   const paying = props.mode === "withdrawal" && debit === "expense";
   const natures = props.natures ?? [];
-  const nature = chosenNature;
+  // Le libellé remplit le compte ; un choix dans la liste l'emporte.
+  const nature = chosenNature || (props.mode === "receipt" || paying ? suggestAccount(label, paying, natures) : "");
   const cashSessions = props.cashSessions ?? [];
   const sessionId = cashSessions.find((s) => s.id === sessionChoice)?.id ?? cashSessions[0]?.id ?? "";
   const toCash = props.mode === "withdrawal" && debit === "withdrawal";
@@ -134,6 +136,9 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
                 {paying && detectExpense(label).elsewhere && <p role="alert" style={{ margin: 0, fontSize: 12.5, color: "var(--red)" }}>{detectExpense(label).elsewhere}</p>}
                 {account && <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>Solde de {account.name} : <b className="num">{amount(account.balance)} FCFA</b></p>}
               </div>
+              {props.mode === "transfer" && <EntryHint debit="521 Banque (compte destinataire)" credit="521 Banque (compte d'origine)" />}
+              {props.mode === "receipt" && <EntryHint debit="521 Banque" credit={nature || "compte choisi"} />}
+              {props.mode === "withdrawal" && <EntryHint debit={debit === "fee" ? "631 Frais bancaires" : debit === "withdrawal" ? "571 Caisse" : nature || "compte choisi"} credit="521 Banque" />}
               <footer className="win-form-foot">
                 <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Enregistrement…</> : meta.cta}</button>
               </footer>

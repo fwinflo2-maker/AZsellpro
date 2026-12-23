@@ -9,7 +9,7 @@ import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
 import { addMovementAction, refundReturnAction } from "./actions";
 import type { PendingRefund } from "@/lib/counter-refunds";
-import { detectExpense, detectReceipt } from "@/lib/expense-accounts";
+import { detectExpense, detectReceipt, suggestAccount } from "@/lib/expense-accounts";
 import { AccountSelect } from "@/components/account-select";
 import { EditName } from "@/components/record-editor";
 import type { AccountChoice } from "@/lib/cash-accounts";
@@ -29,8 +29,9 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
   const [chosen, setChosen] = useState("");
   const [partyName, setPartyName] = useState("");
   const [partyPhone, setPartyPhone] = useState("");
-  const account = props.accounts.find((a) => a.code === chosen) ?? null;
-  // Le motif ne choisit plus le compte ; il signale seulement une autre fenêtre.
+  // Le motif remplit le compte ; un choix dans la liste l'emporte.
+  const code = chosen || suggestAccount(reason, !isIn, props.accounts);
+  const account = props.accounts.find((a) => a.code === code) ?? null;
   const elsewhere = (isIn ? detectReceipt : detectExpense)(reason).elsewhere;
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -64,7 +65,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (!isIn && !reason.trim()) return setError("Le motif est obligatoire pour un décaissement.");
-    if (!account) return setError("Choisissez le compte SYSCOHADA dans la liste.");
+    if (!account) return setError("Motif non reconnu : choisissez le compte SYSCOHADA dans la liste.");
     if (!isIn && !partyName.trim()) return setError("Saisissez le nom et le prénom du bénéficiaire.");
     if (!isIn && a > session.theoretical) return setError(`Montant supérieur au solde de la caisse (${amount(session.theoretical)} FCFA).`);
     startTransition(async () => {
@@ -177,7 +178,8 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
                     </label>
                   </>}
                   <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
-                    <AccountSelect accounts={props.accounts} value={chosen} onChange={setChosen} />
+                    <AccountSelect accounts={props.accounts} value={code} onChange={setChosen} />
+                    {!chosen && reason.trim() && !elsewhere && <small style={{ color: account ? "var(--green)" : "var(--red)" }}>{account ? "Détecté d'après le motif ; changez-le dans la liste si besoin." : "Motif non reconnu : choisissez le compte dans la liste."}</small>}
                   </div>
                 </div>
                 {(account || elsewhere) && (

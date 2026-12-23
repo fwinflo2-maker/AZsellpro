@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { HandCoins } from "lucide-react";
@@ -129,6 +130,7 @@ export function AdvanceWindow(props: {
               </div>
               {method === "cash" && <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>Les espèces entrent dans la caisse ouverte de l&apos;agence.</p>}
             </div>
+            <EntryHint debit={moneyAccountName(method, true)} credit="411 Clients (compte du client)" />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Encaisser l'avance"}

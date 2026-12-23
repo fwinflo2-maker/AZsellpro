@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Wallet } from "lucide-react";
@@ -110,6 +111,7 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
                 )}
               </div>
             </div>
+            <EntryHint debit="401 Fournisseurs (compte du fournisseur)" credit={moneyAccountName(method, false)} />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
                 {pending ? <><Spinner size={13} /> Paiement…</> : "Enregistrer le paiement"}

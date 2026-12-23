@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fieldInput } from "@/components/window";
@@ -137,6 +138,7 @@ export function BulkPaymentForm(props: {
           </table>
         )}
       </div>
+      <EntryHint debit={props.partyLabel === "Client" ? moneyAccountName(method, true) : "401 Fournisseurs"} credit={props.partyLabel === "Client" ? "411 Clients" : moneyAccountName(method, false)} />
       <footer className="win-form-foot">
         <button type="submit" className="btn btn-primary" disabled={pending}>
           {pending ? <><Spinner size={13} /> Enregistrement…</> : props.submitLabel}

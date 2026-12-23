@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -130,6 +131,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
                 </label>
               </div>
             </div>
+            <EntryHint debit={moneyAccountName(method, true)} credit="411 Clients (compte du client)" />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending}>
                 {pending ? <><Spinner size={13} /> Encaissement…</> : props.direct ? "Valider et comptabiliser" : "Enregistrer l'encaissement"}

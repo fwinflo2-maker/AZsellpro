@@ -1,5 +1,6 @@
 "use client";
 
+import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Landmark, Plus } from "lucide-react";
@@ -60,6 +61,7 @@ export function NouveauCompteWindow(props: { accounts: AccountRow[]; agencies: {
               <label className="field"><span>Solde d&apos;ouverture (FCFA)</span><input style={fieldInput} type="number" min={0} value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" /></label>
             </div>
           </div>
+          <EntryHint debit="521 Banque" credit="101 Capital" note="Passée seulement s'il y a un solde d'ouverture." />
           <footer className="win-form-foot">
             <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Création…</> : <><Plus size={14} /> Créer le compte</>}</button>
           </footer>
