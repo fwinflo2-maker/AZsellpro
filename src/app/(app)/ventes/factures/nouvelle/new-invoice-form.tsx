@@ -121,7 +121,12 @@ function addDays(iso: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-export function NewInvoiceForm(props: {
+/** Saisies terminées depuis ce poste (les données serveur déjà chargées peuvent encore les contenir). */
+const forgotten = new Set<string>();
+/** Saisie à retrouver au retour d'un détour (nouveau client, nouvelle vendeuse). */
+let resumeOnReturn: string | undefined;
+
+type InvoiceFormProps = {
   /** Clé de la saisie gardée sur le poste. */
   userId: string;
   /** Saisies en cours gardées sur le serveur. */
@@ -159,6 +164,31 @@ export function NewInvoiceForm(props: {
   salesReps?: { id: string; name: string; agencyId: string | null }[];
   /** Acheteurs comptoir déjà connus (autocomplétion du nom). */
   counterBuyers?: { id: string; name: string; phone: string | null }[];
+};
+
+/** Après impression de l'aperçu, le formulaire repart à vide ; la saisie reste reprenable. */
+export function NewInvoiceForm(props: InvoiceFormProps) {
+  const [cleared, setCleared] = useState<{ count: number; printedId?: string; resumeId?: string }>({ count: 0 });
+  const restart = cleared.count
+    ? { source: undefined, initialCustomerId: undefined, resumeId: cleared.resumeId ?? "new" }
+    : {};
+  return (
+    <InvoiceForm
+      key={cleared.count}
+      {...props}
+      {...restart}
+      printedId={cleared.printedId}
+      onPrinted={(id) => setCleared((c) => ({ count: c.count + 1, printedId: id }))}
+      onRestore={(id) => setCleared((c) => ({ count: c.count + 1, resumeId: id }))}
+    />
+  );
+}
+
+function InvoiceForm(props: InvoiceFormProps & {
+  /** Saisie dont l'aperçu vient d'être imprimé. */
+  printedId?: string;
+  onPrinted: (id: string) => void;
+  onRestore: (id: string) => void;
 }) {
   const router = useRouter();
   const [pendingAction, setPendingAction] = useState<"save" | "validate" | null>(null);
@@ -326,13 +356,21 @@ export function NewInvoiceForm(props: {
   const flags = useRef<{ interrupted: boolean; submittedAt?: number; done: boolean }>({ interrupted: false, done: false });
   const [ready, setReady] = useState(false);
   const [resumed, setResumed] = useState(false);
+  /** Dernière saisie non terminée, proposée sans être rechargée d'office. */
+  const [unfinished, setUnfinished] = useState<string | null>(null);
+  const printed = useRef(false);
   const [offline, setOffline] = useState(false);
   const [parent, setParent] = useState(props.source ? { id: props.source.id, customerId: props.source.customerId } : null);
 
   useEffect(() => {
-    const all = mergeServerDrafts(props.userId, props.wip);
+    const all = mergeServerDrafts(props.userId, props.wip).filter((d) => !forgotten.has(d.id));
+    const back = resumeOnReturn;
+    resumeOnReturn = undefined;
+    // Un formulaire neuf reste vide : seuls un détour ou une coupure rechargent la saisie.
     const saved = props.source || props.resumeId === "new" ? undefined
-      : props.resumeId ? all.find((d) => d.id === props.resumeId) : all[0];
+      : props.resumeId ? all.find((d) => d.id === props.resumeId)
+      : all.find((d) => d.id === back || d.interrupted || d.submittedAt);
+    if (!saved && !props.source) setUnfinished(all.find((d) => d.id !== props.printedId)?.id ?? null);
     draftId.current = saved?.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     if (saved) {
       const s = saved.form;
@@ -400,6 +438,7 @@ export function NewInvoiceForm(props: {
   /** Saisie terminée ou abandonnée : oubliée ici et sur les autres postes. */
   async function forget() {
     flags.current.done = true;
+    forgotten.add(draftId.current);
     clearTimeout(push.current.timer);
     push.current.draft = undefined;
     removeInvoiceDraft(props.userId, draftId.current);
@@ -457,6 +496,16 @@ export function NewInvoiceForm(props: {
     await sendNow();
     window.location.assign("/ventes/factures/nouvelle?saisie=new");
   }
+
+  function closePreview() {
+    setShowPreview(false);
+    if (!printed.current) return;
+    keep();
+    void sendNow();
+    props.onPrinted(linesPayload().length ? draftId.current : "");
+  }
+
+  const keepForReturn = () => { resumeOnReturn = draftId.current; };
 
   function buildPayload(): SalesDocPayload | null {
     const payload = linesPayload();
@@ -667,6 +716,18 @@ export function NewInvoiceForm(props: {
           <button type="button" className="btn btn-secondary btn-sm" onClick={startOther}>Garder et en saisir une autre</button>
         </p>
       )}
+      {props.printedId && (
+        <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }} role="status">
+          Aperçu imprimé : le formulaire a été vidé.{" "}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => props.onRestore(props.printedId!)}>Reprendre cette saisie</button>
+        </p>
+      )}
+      {unfinished && !props.printedId && (
+        <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+          Une saisie précédente n&apos;a pas été terminée.{" "}
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => props.onRestore(unfinished)}>La reprendre</button>
+        </p>
+      )}
       {notice && <p style={{ margin: 0, color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
 
       <DocumentPreview doc={preview} onClose={() => setPreview(null)} />
@@ -706,7 +767,7 @@ export function NewInvoiceForm(props: {
                 >
                   Client enregistré (crédit possible)
                 </button>
-                <Link href="/clients" className="btn btn-sm btn-secondary">+ Nouveau client</Link>
+                <Link href="/clients" className="btn btn-sm btn-secondary" onClick={keepForReturn}>+ Nouveau client</Link>
               </div>
               <div className="form-grid-2">
                 {!isCounter && (
@@ -867,7 +928,7 @@ export function NewInvoiceForm(props: {
                       </select>
                     ) : (
                       <small className="rep-counter-empty">
-                        Aucune vendeuse déclarée pour cette agence. <Link href="/vendeuses">Ajouter une vendeuse</Link>
+                        Aucune vendeuse déclarée pour cette agence. <Link href="/vendeuses" onClick={keepForReturn}>Ajouter une vendeuse</Link>
                       </small>
                     )}
                   </div>
@@ -1227,7 +1288,7 @@ export function NewInvoiceForm(props: {
     </div>
 
     {showPreview && (
-      <div className="modal-backdrop no-print" onClick={() => setShowPreview(false)}>
+      <div className="modal-backdrop no-print" onClick={closePreview}>
         <div className="modal-card" style={{ maxWidth: 880, width: "95vw", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
           <header className="modal-head">
             <div>
@@ -1237,10 +1298,10 @@ export function NewInvoiceForm(props: {
             <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap" }}>
               <button type="button" className={`btn btn-sm ${previewFormat === "a4" ? "btn-primary" : "btn-secondary"}`} aria-pressed={previewFormat === "a4"} onClick={() => setPreviewFormat("a4")}>A4</button>
               <button type="button" className={`btn btn-sm ${previewFormat === "thermal" ? "btn-primary" : "btn-secondary"}`} aria-pressed={previewFormat === "thermal"} onClick={() => setPreviewFormat("thermal")}>Thermique 80 mm</button>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { printed.current = true; window.print(); }}>
                 <Printer size={14} /> Imprimer
               </button>
-              <button type="button" className="icon-btn" onClick={() => setShowPreview(false)} aria-label="Fermer"><X size={16} /></button>
+              <button type="button" className="icon-btn" onClick={closePreview} aria-label="Fermer"><X size={16} /></button>
             </div>
           </header>
           <div className="modal-body" style={{ background: "#eef2f6", padding: 18 }}>

@@ -8,6 +8,7 @@ import { peekReference } from "@/lib/refs";
 import { prisma } from "@/lib/prisma";
 import { isCashier } from "@/lib/classic-home";
 import { NewInvoiceForm } from "./new-invoice-form";
+import { FreshOnReturn } from "@/components/fresh-on-return";
 
 export const instant = false;
 
@@ -147,6 +148,7 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
   const wip = ctx.dbUser ? await readWip(companyId, ctx.dbUser.id) : { drafts: [], done: [] };
 
   return (
+    <FreshOnReturn>
     <NewInvoiceForm
       key={source?.id ?? saisie ?? "new"}
       wip={wip}
@@ -218,5 +220,6 @@ export default async function NouvelleFacturePage({ searchParams }: { searchPara
         })),
       }))}
     />
+    </FreshOnReturn>
   );
 }
