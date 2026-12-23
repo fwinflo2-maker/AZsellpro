@@ -41,14 +41,14 @@ const transferScope = (ctx: SessionContext) => ({
 });
 
 /** Dépense payée par le coffre (compte de charge SYSCOHADA) ou autre entrée d'espèces. */
-export async function coffreMovementAction(input: { direction: "IN" | "OUT"; accountCode: string; amount: number; reason: string }): Promise<CoffreResult> {
+export async function coffreMovementAction(input: { direction: "IN" | "OUT"; accountCode: string; amount: number; reason: string; beneficiaryName?: string; beneficiaryPhone?: string }): Promise<CoffreResult> {
   return run(async (ctx, coffre) => {
     if (!ctx.can("cash", "create") && !ctx.can("accounting", "create")) throw new Error("Permission « créer » refusée.");
     if (!input.accountCode) throw new Error("Choisissez le code SYSCOHADA.");
     const direction = input.direction === "IN" ? "IN" as const : "OUT" as const;
     await addCashMovement(
       { companyId: ctx.companyId!, agencyId: coffre.agencyId, userId: ctx.dbUser?.id ?? null },
-      { sessionId: coffre.sessionId, direction, amount: Number(input.amount), reason: input.reason.trim() || undefined, accountCode: input.accountCode, coffre: true },
+      { sessionId: coffre.sessionId, direction, amount: Number(input.amount), reason: input.reason.trim() || undefined, accountCode: input.accountCode, beneficiaryName: input.beneficiaryName, beneficiaryPhone: input.beneficiaryPhone, coffre: true },
     );
     return direction === "OUT" ? "Dépense enregistrée et comptabilisée." : "Entrée enregistrée et comptabilisée.";
   });

@@ -8,12 +8,15 @@ import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { amount, dateFr } from "@/lib/format";
 import { todayIso } from "@/lib/account-statement";
 import { loadCoffre } from "./data";
+import { EditName } from "@/components/record-editor";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { ConfirmButton } from "./coffre-forms";
 
 export const instant = false;
 
 export default async function CaisseCoffrePage() {
-  const { coffre, balance, movements, incoming, outgoing } = await loadCoffre();
+  const { ctx, coffre, balance, movements, incoming, outgoing } = await loadCoffre();
+  const isAdmin = canEditValidated(ctx);
   const sum = (rows: { amount: number }[]) => rows.reduce((s, t) => s + t.amount, 0);
   const today = todayIso();
   const statement = `type=coffre&id=${coffre.registerId}&du=${today.slice(0, 4)}-01-01&au=${today}`;
@@ -107,7 +110,7 @@ export default async function CaisseCoffrePage() {
               {movements.map((m) => (
                 <tr key={m.id}>
                   <td className="cell-muted">{dateFr(m.at)}</td>
-                  <td className="cell-wrap">{m.reason ?? (m.direction === "IN" ? "Entrée" : "Sortie")}</td>
+                  <td className="cell-wrap">{m.reason ?? (m.direction === "IN" ? "Entrée" : "Sortie")}{m.party && <div className="cell-muted">Bénéficiaire : {m.party}</div>}{isAdmin && <div><EditName kind="cashMovement" id={m.id}>Modifier / supprimer</EditName></div>}</td>
                   <td className="cell-muted">{m.account}</td>
                   <td>{m.by}</td>
                   <td className="cell-muted">{m.reference ?? "—"}</td>

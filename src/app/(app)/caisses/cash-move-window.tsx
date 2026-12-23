@@ -11,6 +11,7 @@ import { addMovementAction, refundReturnAction } from "./actions";
 import type { PendingRefund } from "@/lib/counter-refunds";
 import { detectExpense, detectReceipt } from "@/lib/expense-accounts";
 import { AccountSelect } from "@/components/account-select";
+import { EditName } from "@/components/record-editor";
 import type { AccountChoice } from "@/lib/cash-accounts";
 import type { CashSession } from "./data";
 import { EncaissementTabs } from "./encaissement-tabs";
@@ -19,13 +20,15 @@ import { PdfPreviewButton } from "@/components/pdf-preview-button";
 // Fuseau fixe (Brazzaville) : pas d'écart serveur / client.
 const time = (iso: string) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Brazzaville", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
-export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: AccountChoice[]; openSessions: CashSession[]; canCreate: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number; capital?: { capital: number; paid: number; remaining: number } }) {
+export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: AccountChoice[]; openSessions: CashSession[]; canCreate: boolean; isAdmin?: boolean; refunds?: PendingRefund[]; transfer?: ReactNode; showTransfer?: boolean; pendingTransfers?: number; capital?: { capital: number; paid: number; remaining: number } }) {
   const isIn = props.direction === "IN";
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [reason, setReason] = useState("");
   const [chosen, setChosen] = useState("");
+  const [partyName, setPartyName] = useState("");
+  const [partyPhone, setPartyPhone] = useState("");
   const account = props.accounts.find((a) => a.code === chosen) ?? null;
   // Le motif ne choisit plus le compte ; il signale seulement une autre fenêtre.
   const elsewhere = (isIn ? detectReceipt : detectExpense)(reason).elsewhere;
@@ -62,13 +65,16 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (!isIn && !reason.trim()) return setError("Le motif est obligatoire pour un décaissement.");
     if (!account) return setError("Choisissez le compte SYSCOHADA dans la liste.");
+    if (!isIn && !partyName.trim()) return setError("Saisissez le nom et le prénom du bénéficiaire.");
     if (!isIn && a > session.theoretical) return setError(`Montant supérieur au solde de la caisse (${amount(session.theoretical)} FCFA).`);
     startTransition(async () => {
-      const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code });
+      const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code, ...(isIn ? {} : { beneficiaryName: partyName, beneficiaryPhone: partyPhone }) });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(`${isIn ? "Encaissement" : "Décaissement"} de ${amount(a)} FCFA enregistré au compte ${account.code} — ${account.label}.`);
       if (res.reference) setReceipt(`/api/pieces/${res.reference}/pdf?source=mouvement`);
       setChosen("");
+      setPartyName("");
+      setPartyPhone("");
       setAmountV("");
       setReason("");
       router.refresh();
@@ -162,6 +168,14 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
                   <label className="field"><span>Motif{isIn ? "" : " *"}</span>
                     <input style={fieldInput} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={isIn ? "Apport, prestation, recette diverse…" : "Carburant, loyer, électricité, taxi…"} />
                   </label>
+                  {!isIn && <>
+                    <label className="field"><span>Nom et prénom du bénéficiaire *</span>
+                      <input style={fieldInput} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+                    </label>
+                    <label className="field"><span>Numéro de téléphone</span>
+                      <input style={fieldInput} type="tel" value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} />
+                    </label>
+                  </>}
                   <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
                     <AccountSelect accounts={props.accounts} value={chosen} onChange={setChosen} />
                   </div>
@@ -184,21 +198,22 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
             <header className="card-head"><div><h2>{isIn ? "Encaissements" : "Décaissements"} de la session</h2><p>{session ? `${session.register} — ouverte le ${dateFr(session.openedAt)}` : ""}</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Date et heure</th><th>Motif</th><th>Compte</th><th>Effectué par</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
+                <thead><tr><th>Date et heure</th><th>Motif</th><th>Compte</th>{!isIn && <th>Bénéficiaire</th>}<th>Effectué par</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
                 <tbody>
                   {moves.map((m) => (
                     <tr key={m.id}>
                       <td className="cell-muted">{dateFr(m.time)} {time(m.time)}</td>
-                      <td>{m.reason ?? m.reference ?? "—"}</td>
+                      <td>{m.reason ?? m.reference ?? "—"}{props.isAdmin && m.reference?.startsWith("Cpte ") && <div><EditName kind="cashMovement" id={m.id}>Modifier / supprimer</EditName></div>}</td>
                       <td className="cell-muted">
                         {m.account || "—"}
                       </td>
+                      {!isIn && <td>{m.party || "—"}</td>}
                       <td>{m.by || "—"}</td>
                       <td className="num cell-strong" style={{ color: isIn ? "var(--green)" : "var(--red)" }}>{isIn ? "+" : "−"}{amount(m.amount)}</td>
                       <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={isIn ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {moves.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
+                  {moves.length === 0 && <tr><td colSpan={isIn ? 6 : 7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
                 </tbody>
               </table>
             </div>

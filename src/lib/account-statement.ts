@@ -7,7 +7,7 @@
 // Banque : opérations du compte. Caisse : mouvements des sessions.
 
 import { prisma } from "@/lib/prisma";
-import { movementAccounts, operatorNames } from "@/lib/cash-accounts";
+import { movementAccounts, movementParties, operatorNames } from "@/lib/cash-accounts";
 import { attributedLines } from "@/lib/tiers-ledger";
 import { canSeeTiersBalance } from "@/lib/tiers-balance";
 import { documentBuyerMap } from "@/lib/counter-buyers";
@@ -268,14 +268,16 @@ function cashEntry(at: Date, reason: string | null, signed: number, number: stri
 
 /** Compte SYSCOHADA et auteur de chaque mouvement, sous la désignation. */
 async function movementDetail(companyId: string, movements: { id: string; reason: string | null; reference: string | null; createdById: string | null }[]) {
-  const [accounts, names] = await Promise.all([
+  const [accounts, names, parties] = await Promise.all([
     movementAccounts(companyId, movements),
     operatorNames(movements.map((m) => m.createdById)),
+    movementParties(companyId, movements.map((m) => m.id)),
   ]);
   return (m: { id: string; createdById: string | null }) => {
     const account = accounts.get(m.id);
     const by = m.createdById ? names.get(m.createdById) : undefined;
-    return [...(account ? [`Compte ${account.code} — ${account.label}`] : []), ...(by ? [`Effectué par ${by}`] : [])];
+    const party = parties.get(m.id);
+    return [...(party ? [`Bénéficiaire : ${party}`] : []), ...(account ? [`Compte ${account.code} — ${account.label}`] : []), ...(by ? [`Effectué par ${by}`] : [])];
   };
 }
 

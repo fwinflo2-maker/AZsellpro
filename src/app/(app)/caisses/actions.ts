@@ -44,6 +44,8 @@ export async function addMovementAction(input: {
   amount: number;
   reason?: string;
   accountCode?: string;
+  beneficiaryName?: string;
+  beneficiaryPhone?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };

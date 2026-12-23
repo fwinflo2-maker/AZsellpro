@@ -4,6 +4,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { movementParties } from "@/lib/cash-accounts";
 import { amount, dateFr } from "@/lib/format";
 import { generateExecutiveReportPdf, type ReportBlock, type ReportRowStyle } from "@/lib/pdf/report-pdf";
 import { COFFRE_CODE, canUseCoffre } from "@/lib/coffre";
@@ -104,6 +105,7 @@ export async function cashMovementPiece(ctx: SessionContext, id: string): Promis
       ["Caisse", register.name],
       ["Agence", register.agency.name],
       ["Motif", m.reason ?? "—"],
+      ...(out ? [["Bénéficiaire", (await movementParties(companyId, [m.id])).get(m.id) ?? "—"] as [string, string]] : []),
       ["Saisi par", author?.name ?? "—"],
     ],
     kpis: [{ label: out ? "Montant décaissé" : "Montant encaissé", value: `${amount(Number(m.amount))} FCFA` }],

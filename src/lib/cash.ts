@@ -4,7 +4,7 @@ import { lockRow } from "@/lib/row-lock";
 import { notify } from "@/lib/notifications";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
-import { resolveCounterpart } from "@/lib/cash-accounts";
+import { cleanParty, partyKey, resolveCounterpart } from "@/lib/cash-accounts";
 import { CAPITAL_ACCOUNT, assertCapitalContribution } from "@/lib/capital";
 import { COFFRE_CODE, ensureCoffre, notCoffre, type Coffre } from "@/lib/coffre";
 
@@ -173,6 +173,9 @@ export async function addCashMovement(
     reference?: string;
     /** Compte SYSCOHADA choisi dans la liste. */
     accountCode?: string;
+    /** Personne qui reçoit les espèces (obligatoire pour un décaissement manuel). */
+    beneficiaryName?: string;
+    beneficiaryPhone?: string;
     /** Opération saisie depuis la fenêtre de la caisse coffre (droit déjà contrôlé). */
     coffre?: boolean;
   },
@@ -185,6 +188,8 @@ export async function addCashMovement(
   const out = input.direction === "OUT";
   const account = input.accountCode ? await resolveCounterpart(ctx.companyId, input.accountCode, out) : null;
   if (!account) throw new Error("Choisissez le compte SYSCOHADA dans la liste.");
+  const party = cleanParty(input.beneficiaryName, input.beneficiaryPhone);
+  if (out && !party.name) throw new Error("Saisissez le nom et le prénom du bénéficiaire.");
 
   return prisma.$transaction(async (tx) => {
     await lockRow(tx, "cash_sessions", input.sessionId);
@@ -214,6 +219,7 @@ export async function addCashMovement(
         createdById: ctx.userId ?? null,
       },
     });
+    if (out) await tx.companySetting.create({ data: { companyId: ctx.companyId, key: partyKey(movement.id), value: party } });
     await postCashEntry(tx, ctx, {
       direction: input.direction, account, amount: input.amount, sourceId: movement.id,
       sourceType: out ? "cash_expense" : "cash_receipt",

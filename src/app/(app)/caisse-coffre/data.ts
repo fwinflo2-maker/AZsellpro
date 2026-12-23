@@ -6,7 +6,7 @@ import { getSessionContext } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { canUseCoffre, ensureCoffre } from "@/lib/coffre";
 import { listCashTransfers } from "@/lib/cash-transfers";
-import { movementAccounts, operatorNames } from "@/lib/cash-accounts";
+import { movementAccounts, movementParties, operatorNames } from "@/lib/cash-accounts";
 
 export async function loadCoffre() {
   await connection();
@@ -24,9 +24,10 @@ export async function loadCoffre() {
   ]);
   const total = (direction: string) => Number(sums.find((s) => s.direction === direction)?._sum.amount ?? 0);
   const pending = allTransfers.filter((t) => t.status === "pending");
-  const [accounts, names] = await Promise.all([
+  const [accounts, names, parties] = await Promise.all([
     movementAccounts(ctx.companyId, movements),
     operatorNames(movements.map((m) => m.createdById)),
+    movementParties(ctx.companyId, movements.map((m) => m.id)),
   ]);
   return {
     ctx,
@@ -35,6 +36,7 @@ export async function loadCoffre() {
     movements: movements.map((m) => ({ id: m.id, at: m.createdAt.toISOString(), direction: m.direction, amount: Number(m.amount), reason: m.reason, reference: m.reference,
       account: accounts.has(m.id) ? `${accounts.get(m.id)!.code} — ${accounts.get(m.id)!.label}` : "—",
       by: (m.createdById && names.get(m.createdById)) || "—",
+      party: parties.get(m.id) ?? "",
     })),
     /** Recettes des agences en route vers le coffre. */
     incoming: pending.filter((t) => t.destination === "head_office"),

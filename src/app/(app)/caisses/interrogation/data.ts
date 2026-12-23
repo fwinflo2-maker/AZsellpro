@@ -4,7 +4,7 @@ import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
-import { accountRefs, movementAccounts, operatorNames, type AccountRef } from "@/lib/cash-accounts";
+import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
 export type CustomerFamily = RecipientType | "counter";
@@ -313,6 +313,8 @@ export interface CashLedgerRow {
   reference: string;
   account: AccountRef | null;
   operator: string;
+  /** « Nom · téléphone » du bénéficiaire d'un décaissement. */
+  party: string;
   amount: number;
   /** Solde du périmètre juste après cette ligne. */
   balanceAfter: number;
@@ -400,9 +402,10 @@ export async function loadCashLedger(input: {
   ]);
   const inPeriod = (d: Date) => d >= period.gte && d < period.lt;
   const moved = sessions.flatMap((s) => s.movements.filter((m) => inPeriod(m.createdAt)));
-  const [accounts, names] = await Promise.all([
+  const [accounts, names, parties] = await Promise.all([
     movementAccounts(input.companyId, moved),
     operatorNames([...moved.map((m) => m.createdById), ...sessions.flatMap((s) => [s.openedById, s.closedById])]),
+    movementParties(input.companyId, moved.map((m) => m.id)),
   ]);
   const fixed = await accountRefs(input.companyId, ["571", "658", "758"]);
 
@@ -417,7 +420,7 @@ export async function loadCashLedger(input: {
       if (Math.abs(signed) < 0.005 || !inPeriod(at)) return;
       lines.push({
         ...where, id, movementId: null, at, direction: signed > 0 ? "IN" : "OUT", amount: round(Math.abs(signed)),
-        reason, reference: "—", account, operator: (userId && names.get(userId)) || "—",
+        reason, reference: "—", account, operator: (userId && names.get(userId)) || "—", party: "",
       });
     };
     computed(`open:${s.id}`, s.openedAt, num(s.openingAmount), "Fond de caisse à l'ouverture", fixed.get("571")!, s.openedById);
@@ -434,7 +437,7 @@ export async function loadCashLedger(input: {
       lines.push({
         ...where, id: m.id, movementId: m.id, at: m.createdAt, direction: m.direction === "IN" ? "IN" : "OUT", amount: num(m.amount),
         reason: m.reason ?? "—", reference: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—",
-        account: accounts.get(m.id) ?? null, operator: (m.createdById && names.get(m.createdById)) || "—",
+        account: accounts.get(m.id) ?? null, operator: (m.createdById && names.get(m.createdById)) || "—", party: parties.get(m.id) ?? "",
       });
     }
   }

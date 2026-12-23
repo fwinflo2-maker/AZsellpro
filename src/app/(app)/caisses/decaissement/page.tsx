@@ -6,6 +6,7 @@ import { scopeAgencyIds } from "@/lib/session";
 import { VersementPanel } from "../versement/versement-panel";
 import { canVerifyTransfers } from "../versement/rights";
 import { counterpartChoices } from "@/lib/cash-accounts";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 
 export const instant = false;
 
@@ -26,6 +27,7 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
   return (
     <CashMoveWindow
       direction="OUT"
+      isAdmin={canEditValidated(ctx)}
       accounts={accounts}
       refunds={refunds}
       openSessions={openSessions}

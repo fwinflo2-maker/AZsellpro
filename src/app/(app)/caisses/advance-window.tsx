@@ -10,6 +10,7 @@ import { registerAdvanceAction } from "../ventes/actions";
 import { EncaissementTabs } from "./encaissement-tabs";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import type { Advance } from "@/lib/advances";
+import { EditName } from "@/components/record-editor";
 
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const METHOD: Record<string, string> = { cash: "Espèces", bank: "Virement", mobile_money: "Mobile Money", check: "Chèque" };
@@ -20,6 +21,7 @@ export function AdvanceWindow(props: {
   agencies: { id: string; name: string }[];
   advances: Advance[];
   canCreate: boolean;
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const [kind, setKind] = useState<"confirmed" | "counter">("confirmed");
@@ -145,7 +147,7 @@ export function AdvanceWindow(props: {
               <tbody>
                 {rows.map((a) => (
                   <tr key={a.id}>
-                    <td className="cell-muted">{dateFr(a.date)}</td>
+                    <td className="cell-muted">{dateFr(a.date)}{props.isAdmin && <div><EditName kind="customerPayment" id={a.id}>Modifier / supprimer</EditName></div>}</td>
                     <td>{a.customer}{a.reference ? <small style={{ display: "block", color: "var(--muted)" }}>{a.reference}</small> : null}</td>
                     <td className="cell-muted">{METHOD[a.method] ?? a.method}</td>
                     <td className="num">{amount(a.amount)}</td>

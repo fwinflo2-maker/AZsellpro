@@ -10,7 +10,7 @@ import { logAudit } from "@/lib/audit";
 import { postJournalEntry, type EntryLineInput } from "@/lib/accounting";
 import { auxAccountCode } from "@/lib/tiers-accounts";
 import { ensureAccount, recordCashPayout, recordCashReceipt } from "@/lib/cash";
-import { counterpartChoices, resolveCounterpart } from "@/lib/cash-accounts";
+import { cleanParty, counterpartChoices, partyKey, resolveCounterpart } from "@/lib/cash-accounts";
 import { resolvePurchaseAccounts } from "@/lib/purchases";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
@@ -110,15 +110,21 @@ export const cashMovementDef: RecordDef = {
     const cash = await cashAccount(prisma, ctx.companyId!);
     const current = [...entry.net].find(([code, v]) => code !== cash && Math.abs(v) >= 0.005)?.[0] ?? "";
     const list = await counterpartChoices(ctx.companyId!, out ? "OUT" : "IN");
+    const stored = out ? await prisma.companySetting.findFirst({ where: { companyId: ctx.companyId!, key: partyKey(m.id) }, select: { value: true } }) : null;
+    const party = stored?.value as { name?: string; phone?: string } | null | undefined;
     return {
       title: `${out ? "Décaissement" : "Encaissement"} — ${m.session.register.name}`,
       hint: "La date, le montant, le motif et le compte sont corrigés en comptabilité.",
       canEdit: true,
-      canDelete: ctx.godMode,
+      canDelete: true,
       fields: [
         { name: "date", label: "Date", type: "date", value: dayOf(m.createdAt), required: true },
         { name: "amount", label: "Montant (FCFA)", type: "number", value: String(Number(m.amount)), required: true },
         { name: "reason", label: "Motif", type: "text", value: m.reason ?? "", required: true },
+        ...(out ? [
+          { name: "partyName", label: "Nom et prénom du bénéficiaire", type: "text" as const, value: party?.name ?? "" },
+          { name: "partyPhone", label: "Numéro de téléphone", type: "text" as const, value: party?.phone ?? "" },
+        ] : []),
         {
           name: "account", label: "Compte SYSCOHADA", type: "select", value: current,
           options: [...(list.some((a) => a.code === current) ? [] : [{ value: current, label: current }]), ...list.map((a) => ({ value: a.code, label: `${a.code} — ${a.label}` }))],
@@ -148,6 +154,14 @@ export const cashMovementDef: RecordDef = {
         lines: [{ accountCode: out ? code : cash, debit: amount }, { accountCode: out ? cash : code, credit: amount }],
       });
       await adjustClosedSession(tx, { companyId, userId }, m.sessionId, delta);
+      if (out) {
+        const party = cleanParty(text(v, "partyName"), text(v, "partyPhone"));
+        await tx.companySetting.upsert({
+          where: { companyId_key: { companyId, key: partyKey(m.id) } },
+          create: { companyId, key: partyKey(m.id), value: party },
+          update: { value: party },
+        });
+      }
       await logAudit({
         companyId, userId, agencyId: m.session.register.agencyId, action: "update", entity: "cash_movement", entityId: m.id,
         detail: `Mouvement corrigé : ${dayOf(m.createdAt)} / ${Number(m.amount)} FCFA → ${dayOf(date)} / ${amount} FCFA — ${reason}`,
@@ -241,7 +255,7 @@ export const customerPaymentDef: RecordDef = {
       title: `Règlement ${p.customer.name}${p.document ? ` — ${p.document.reference}` : ""}`,
       hint: "La facture, la caisse, la banque et la comptabilité sont mises à jour.",
       canEdit: true,
-      canDelete: ctx.godMode,
+      canDelete: true,
       fields: [...paymentFields(p), ...(await bankField(ctx.companyId!, p.id))],
     };
   },
@@ -335,7 +349,7 @@ export const supplierPaymentDef: RecordDef = {
       title: `Paiement ${p.supplier.name}${p.invoice ? ` — ${p.invoice.reference}` : ""}`,
       hint: "La facture fournisseur, la banque et la comptabilité sont mises à jour.",
       canEdit: true,
-      canDelete: ctx.godMode,
+      canDelete: true,
       fields: [...paymentFields(p), ...(await bankField(ctx.companyId!, p.id))],
     };
   },

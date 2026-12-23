@@ -35,7 +35,7 @@ export async function PaymentHistory({ ctx, kind, editable = false }: { ctx: Ses
   );
   return (
     <section className="card">
-      <header className="card-head"><div><h2>Règlements enregistrés</h2><p>{editable ? "Aperçu et impression du reçu ; cliquer sur une ligne pour la modifier, date comprise (administrateur)." : "Aperçu et impression du reçu de chaque règlement."}</p></div></header>
+      <header className="card-head"><div><h2>Règlements enregistrés</h2><p>{editable ? "Aperçu et impression du reçu ; cliquer sur une ligne pour la modifier (date comprise) ou la supprimer (administrateur)." : "Aperçu et impression du reçu de chaque règlement."}</p></div></header>
       <div className="table-wrap">
         <table className="tbl">
           <thead><tr><th>Date</th><th>{customer ? "Client" : "Fournisseur"}</th><th>Facture</th><th>Mode</th><th className="num">Montant</th><th>Reçu</th></tr></thead>

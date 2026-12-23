@@ -145,3 +145,23 @@ export async function operatorNames(ids: (string | null)[]): Promise<Map<string,
   const users = unique.length ? await prisma.user.findMany({ where: { id: { in: unique } }, select: { id: true, name: true } }) : [];
   return new Map(users.map((u) => [u.id, u.name]));
 }
+
+/** Bénéficiaire d'un décaissement (réglage `cash.party.<mouvement>`). */
+export const partyKey = (movementId: string) => `cash.party.${movementId}`;
+export const cleanParty = (name?: string | null, phone?: string | null) => ({
+  name: (name ?? "").replace(/\s+/g, " ").trim().slice(0, 120),
+  phone: (phone ?? "").replace(/[^\d+ ]/g, "").trim().slice(0, 40),
+});
+
+/** « Nom · téléphone » de chaque mouvement qui a un bénéficiaire. */
+export async function movementParties(companyId: string, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const rows = await prisma.companySetting.findMany({
+    where: { companyId, key: { in: ids.map(partyKey) } },
+    select: { key: true, value: true },
+  });
+  return new Map(rows.map((r) => {
+    const v = r.value as { name?: string; phone?: string } | null;
+    return [r.key.slice(partyKey("").length), [v?.name, v?.phone].filter(Boolean).join(" · ")] as const;
+  }));
+}

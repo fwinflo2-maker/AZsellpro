@@ -11,7 +11,8 @@ import { postJournalEntry } from "@/lib/accounting";
 import { getCertification } from "@/lib/sfec";
 import { advanceUsed, linkAdvanceBuyer } from "@/lib/advances";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
-import { moveStock } from "@/lib/admin-invoice-edit";
+import { canEditValidated, moveStock } from "@/lib/admin-invoice-edit";
+import { partyKey } from "@/lib/cash-accounts";
 import { adjustClosedSession, posted, receiptMovement, supplierMovement } from "@/lib/admin-corrections";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
@@ -21,6 +22,10 @@ const round = (n: number) => Math.round(n * 100) / 100;
 
 function guard(ctx: SessionContext) {
   if (!ctx.godMode) throw new Error("Réservé au mode God.");
+}
+/** Dépense, avance et règlement se suppriment aussi par l'administrateur (avec contre-passation). */
+function adminGuard(ctx: SessionContext) {
+  if (!canEditValidated(ctx)) throw new Error("Seul l'administrateur peut supprimer une opération enregistrée.");
 }
 const scope = (ctx: SessionContext) => ({ companyId: ctx.companyId!, agencyId: { in: scopeAgencyIds(ctx) } });
 
@@ -85,11 +90,12 @@ export async function cancelSalesDocument(ctx: SessionContext, id: string, motif
 // ─── Règlements ──────────────────────────────────────────────────────────────
 
 export async function removeCustomerPayment(ctx: SessionContext, id: string): Promise<string> {
-  guard(ctx);
+  adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   const p = await prisma.customerPayment.findFirst({ where: { id, ...scope(ctx) }, include: { customer: true, document: true } });
   if (!p) throw new Error("Règlement introuvable.");
+  await ensureSalesRepTables();
   const amount = Number(p.amount);
   if (amount <= 0) throw new Error("Un remboursement client ne se supprime pas.");
   if (!p.documentId && (await advanceUsed(companyId, p.id)) > 0.005) throw new Error("Cette avance a déjà servi : annulez d'abord la facture.");
@@ -104,6 +110,7 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string): Pr
     }
     const gone = await tx.customerPayment.deleteMany({ where: { id: p.id, amount: p.amount } });
     if (!gone.count) throw new Error("Ce règlement vient d'être modifié : rouvrez-le.");
+    await tx.$executeRaw`DELETE FROM advance_buyers WHERE company_id = ${companyId} AND payment_id = ${p.id}`;
     if (p.documentId) {
       const doc = await tx.salesDocument.findUniqueOrThrow({ where: { id: p.documentId } });
       const paid = Math.max(0, round(Number(doc.paidAmount) - amount));
@@ -113,14 +120,14 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string): Pr
     await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "payment", sourceId: p.id, label: `Règlement ${p.customer.name}`, date: p.paidAt });
     await logAudit({
       companyId, userId, agencyId: p.agencyId, action: "delete", entity: "customer_payment", entityId: p.id,
-      detail: `Mode God : règlement supprimé — ${amount} FCFA — ${p.customer.name}`,
+      detail: `Règlement supprimé — ${amount} FCFA — ${p.customer.name}`,
     }, tx);
   }, { timeout: 30_000 });
   return "Règlement supprimé.";
 }
 
 export async function removeSupplierPayment(ctx: SessionContext, id: string): Promise<string> {
-  guard(ctx);
+  adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   const p = await prisma.supplierPayment.findFirst({ where: { id, ...scope(ctx) }, include: { supplier: true, invoice: true } });
@@ -146,7 +153,7 @@ export async function removeSupplierPayment(ctx: SessionContext, id: string): Pr
     await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "supplier_payment", sourceId: p.id, label: `Paiement ${p.supplier.name}`, date: p.paidAt });
     await logAudit({
       companyId, userId, agencyId: p.agencyId, action: "delete", entity: "supplier_payment", entityId: p.id,
-      detail: `Mode God : paiement fournisseur supprimé — ${amount} FCFA — ${p.supplier.name}`,
+      detail: `Paiement fournisseur supprimé — ${amount} FCFA — ${p.supplier.name}`,
     }, tx);
   }, { timeout: 30_000 });
   return "Paiement fournisseur supprimé.";
@@ -190,7 +197,7 @@ export async function removeSupplierInvoice(ctx: SessionContext, id: string): Pr
 // ─── Mouvement de caisse manuel ──────────────────────────────────────────────
 
 export async function removeCashMovement(ctx: SessionContext, id: string): Promise<string> {
-  guard(ctx);
+  adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   const m = await prisma.cashMovement.findFirst({
@@ -205,10 +212,11 @@ export async function removeCashMovement(ctx: SessionContext, id: string): Promi
   await prisma.$transaction(async (tx) => {
     await reverse(tx, { companyId, agencyId, userId, sourceType: entry.last!.sourceType!, sourceId: m.id, reference: m.reference, label: `Annulation mouvement de caisse — ${m.reason ?? ""}` });
     await tx.cashMovement.delete({ where: { id: m.id } });
+    await tx.companySetting.deleteMany({ where: { companyId, key: partyKey(m.id) } });
     await adjustClosedSession(tx, { companyId, userId }, m.sessionId, m.direction === "OUT" ? Number(m.amount) : -Number(m.amount));
     await logAudit({
       companyId, userId, agencyId, action: "delete", entity: "cash_movement", entityId: m.id,
-      detail: `Mode God : mouvement supprimé — ${Number(m.amount)} FCFA — ${m.reason ?? ""}`,
+      detail: `Mouvement supprimé — ${Number(m.amount)} FCFA — ${m.reason ?? ""}`,
     }, tx);
   }, { timeout: 30_000 });
   return "Mouvement de caisse supprimé.";

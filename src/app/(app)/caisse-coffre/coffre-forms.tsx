@@ -55,6 +55,8 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   const [reference, setReference] = useState("");
   const [label, setLabel] = useState("");
   const [chosenCode, setCode] = useState("");
+  const [partyName, setPartyName] = useState("");
+  const [partyPhone, setPartyPhone] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -80,7 +82,8 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       default:
         if (!code) return "Choisissez le code SYSCOHADA.";
         if (out && !label.trim()) return "Saisissez le motif de la dépense.";
-        return coffreMovementAction({ direction: out ? "OUT" : "IN", accountCode: code, amount: a, reason: label });
+        if (out && !partyName.trim()) return "Saisissez le nom et le prénom du bénéficiaire.";
+        return coffreMovementAction({ direction: out ? "OUT" : "IN", accountCode: code, amount: a, reason: label, beneficiaryName: partyName, beneficiaryPhone: partyPhone });
     }
   }
 
@@ -96,7 +99,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       const res = await call;
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(res.message ?? "Opération enregistrée.");
-      setValue(""); setReference(""); setLabel(""); setCode("");
+      setValue(""); setReference(""); setLabel(""); setCode(""); setPartyName(""); setPartyPhone("");
       if (operation === "fournisseur") setTarget("");
       router.refresh();
     });
@@ -147,6 +150,14 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
               <label className="field" style={{ gridColumn: "1 / -1" }}><span>{out ? "Motif de la dépense *" : "Motif de l'entrée"}</span>
                 <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={out ? "Facture d'électricité, loyer, carburant…" : "Apport, emprunt…"} autoFocus />
               </label>
+              {out && <>
+                <label className="field"><span>Nom et prénom du bénéficiaire *</span>
+                  <input style={fieldInput} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
+                </label>
+                <label className="field"><span>Numéro de téléphone</span>
+                  <input style={fieldInput} type="tel" value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} />
+                </label>
+              </>}
               <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
                 <AccountSelect accounts={data.accounts} value={code} onChange={setCode} />
               </div>

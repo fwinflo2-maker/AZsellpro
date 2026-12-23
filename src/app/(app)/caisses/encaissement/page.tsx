@@ -7,6 +7,7 @@ import { listCounterBuyers } from "@/lib/counter-buyers";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { scopeAgencyIds } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { counterpartChoices } from "@/lib/cash-accounts";
 
 export const instant = false;
@@ -31,11 +32,12 @@ export default async function EncaissementEspecesPage({ searchParams }: { search
         agencies={agencies}
         advances={advances.reverse()}
         canCreate={ctx.can("sales", "create") || ctx.can("cash", "create")}
+        isAdmin={canEditValidated(ctx)}
       />
     );
   }
 
   const { sessions } = await loadCash(ctx);
   const capital = await capitalStatus(companyId);
-  return <CashMoveWindow direction="IN" accounts={await counterpartChoices(companyId, "IN")} capital={capital} openSessions={sessions.filter((s) => s.status === "OPEN")} canCreate={ctx.can("cash", "create")} />;
+  return <CashMoveWindow direction="IN" isAdmin={canEditValidated(ctx)} accounts={await counterpartChoices(companyId, "IN")} capital={capital} openSessions={sessions.filter((s) => s.status === "OPEN")} canCreate={ctx.can("cash", "create")} />;
 }

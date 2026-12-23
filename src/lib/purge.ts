@@ -4,6 +4,8 @@
 // bons de livraison (la validation ne touche ni stock ni comptabilité), factures
 // et avoirs en brouillon, commandes fournisseurs sans réception ni facture.
 // Une pièce qui a mouvementé le stock, la caisse ou la comptabilité est refusée.
+// Un devis, même validé et déjà transformé, se supprime : la commande ou la
+// facture qui en est issue est conservée, seulement détachée.
 //
 // Le journal d'audit reste en ajout seul (chaînage des empreintes) : la
 // suppression y est notée sous `PRINCIPAL_AUDIT_ENTITY`, et `visibleAudit` masque
@@ -14,6 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { PRINCIPAL_AUDIT_ENTITY, PURGE_AUDIT_ACTION } from "@/lib/principal-admin";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
+import { copyCounterLinks } from "@/lib/counter-buyers";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
 export const canPurge = (ctx: SessionContext) => ctx.isPrincipal || ctx.godMode;
@@ -82,6 +85,7 @@ export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
     seen.add(id);
     if (listed.get(id)!._count.payments) return { blocked: "Un règlement y est rattaché", linked: [] };
     const linked: string[] = [];
+    if (listed.get(id)!.type === DocType.QUOTE) return { blocked: null, linked };
     for (const c of childrenOf.get(id) ?? []) {
       if (seen.has(c.id)) continue;
       if (!listed.has(c.id)) return { blocked: `Déjà facturé ou validé : ${c.reference}`, linked: [] };
@@ -123,6 +127,15 @@ async function eraseSurroundings(tx: Tx, companyId: string, id: string, referenc
 
 async function purgeSale(ctx: SessionContext, id: string): Promise<string> {
   const companyId = ctx.companyId!;
+  // La vendeuse et l'acheteur venaient du devis : ses suites les gardent.
+  const quote = await prisma.salesDocument.findFirst({
+    where: { id, companyId, type: DocType.QUOTE, agencyId: { in: scopeAgencyIds(ctx) } },
+    select: { id: true },
+  });
+  if (quote) {
+    const children = await prisma.salesDocument.findMany({ where: { companyId, parentId: id }, select: { id: true } });
+    for (const child of children) await copyCounterLinks(companyId, id, child.id);
+  }
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM sales_documents WHERE id = ${id} FOR UPDATE`;
     const d = await tx.salesDocument.findFirst({
@@ -139,7 +152,8 @@ async function purgeSale(ctx: SessionContext, id: string): Promise<string> {
       tx.stockMovement.count({ where: { companyId, reference: d.reference } }),
       tx.$queryRaw<{ id: string }[]>`SELECT id FROM advance_allocations WHERE company_id = ${companyId} AND document_id = ${id} LIMIT 1`,
     ]);
-    if (children.length) throw new Error(`${d.reference} : supprimez d'abord ${children.map((c) => c.reference).join(", ")}, qui en découle.`);
+    if (d.type === DocType.QUOTE) await tx.salesDocument.updateMany({ where: { companyId, parentId: id }, data: { parentId: null } });
+    else if (children.length) throw new Error(`${d.reference} : supprimez d'abord ${children.map((c) => c.reference).join(", ")}, qui en découle.`);
     if (d._count.payments || entries || movements || allocations.length) {
       throw new Error(`${d.reference} a déjà un règlement, une écriture ou un mouvement de stock : suppression refusée.`);
     }
