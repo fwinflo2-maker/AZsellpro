@@ -59,6 +59,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   const [reference, setReference] = useState("");
   const [label, setLabel] = useState("");
   const [chosenCode, setCode] = useState("");
+  const [typed, setTyped] = useState(false);
   const [partyName, setPartyName] = useState("");
   const [partyPhone, setPartyPhone] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -68,6 +69,12 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   const out = operation === "depense";
   // Le motif remplit le compte ; un choix dans la liste l'emporte.
   const code = chosenCode || (operation === "depense" || operation === "entree" ? suggestAccount(label, out, data.accounts) : "");
+
+  // Et l'inverse : un compte choisi dans la liste remplit le motif, tant qu'il n'a pas été saisi.
+  function chooseAccount(next: string) {
+    setCode(next);
+    if (!typed) setLabel(data.accounts.find((a) => a.code === next)?.label ?? "");
+  }
 
   function action(a: number): Promise<CoffreResult> | string {
     switch (operation) {
@@ -104,7 +111,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       const res = await call;
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(res.message ?? "Opération enregistrée.");
-      setValue(""); setReference(""); setLabel(""); setCode(""); setPartyName(""); setPartyPhone("");
+      setValue(""); setReference(""); setLabel(""); setCode(""); setTyped(false); setPartyName(""); setPartyPhone("");
       if (operation === "fournisseur") setTarget("");
       router.refresh();
     });
@@ -167,7 +174,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
           {(operation === "depense" || operation === "entree") && (
             <>
               <label className="field" style={{ gridColumn: "1 / -1" }}><span>{out ? "Motif de la dépense *" : "Motif de l'entrée"}</span>
-                <input style={fieldInput} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={out ? "Facture d'électricité, loyer, carburant…" : "Apport, emprunt…"} autoFocus />
+                <input style={fieldInput} value={label} onChange={(e) => { setLabel(e.target.value); setTyped(e.target.value.trim() !== ""); }} placeholder={out ? "Facture d'électricité, loyer, carburant…" : "Apport, emprunt…"} autoFocus />
               </label>
               {out && <>
                 <label className="field"><span>Nom et prénom du bénéficiaire *</span>
@@ -178,7 +185,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
                 </label>
               </>}
               <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
-                <AccountSelect accounts={data.accounts} value={code} onChange={setCode} />
+                <AccountSelect accounts={data.accounts} value={code} onChange={chooseAccount} />
               </div>
             </>
           )}
