@@ -57,7 +57,13 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         rowStyles: ["normal", "total"],
       },
     ],
-    signatures: ["La Caissière", t.destination === "agency" || t.destination === "register" ? "La caisse destinataire (réception)" : "Le Comptable (réception)", "Le Directeur"],
+    signatures: [
+      { role: "La Caissière", name: t.createdByName },
+      { role: t.destination === "agency" || t.destination === "register" ? "La caisse destinataire (réception)" : "Le Comptable (réception)",
+        // Une entrée directe n'a pas de réceptionnaire : le nom reste à écrire.
+        name: t.status === "verified" && !["Entrée directe", "Automatique à la clôture"].includes(t.checkedByName ?? "") ? t.checkedByName : null },
+      "Le Directeur",
+    ],
   });
   return pdfResponse(buffer, `inline; filename="versement-${t.reference}.pdf"`);
 }

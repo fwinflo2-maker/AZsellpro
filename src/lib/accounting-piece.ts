@@ -91,6 +91,7 @@ export async function cashMovementPiece(ctx: SessionContext, id: string): Promis
   const author = m.createdById ? await prisma.user.findUnique({ where: { id: m.createdById }, select: { name: true } }) : null;
 
   const out = m.direction === "OUT";
+  const party = (await movementParties(companyId, [m.id])).get(m.id) ?? null;
   const title = out ? "BON DE DÉCAISSEMENT" : "BON D'ENCAISSEMENT";
   const number = m.reference?.startsWith("VF-") ? m.reference : `${out ? "BD" : "BE"}-${m.id.slice(-8).toUpperCase()}`;
   const buffer = await generateExecutiveReportPdf({
@@ -105,14 +106,16 @@ export async function cashMovementPiece(ctx: SessionContext, id: string): Promis
       ["Caisse", register.name],
       ["Agence", register.agency.name],
       ["Motif", m.reason ?? "—"],
-      ...(out ? [["Bénéficiaire", (await movementParties(companyId, [m.id])).get(m.id) ?? "—"] as [string, string]] : []),
+      ...(out || party ? [[out ? "Bénéficiaire" : "Déposant", party ?? "—"] as [string, string]] : []),
       ["Saisi par", author?.name ?? "—"],
     ],
     kpis: [{ label: out ? "Montant décaissé" : "Montant encaissé", value: `${amount(Number(m.amount))} FCFA` }],
     blocks: entries.length
       ? entries.map(entryBlock)
       : [{ type: "callout", tone: "info", title: "Imputation comptable", body: "L'écriture de cette opération est portée par sa pièce d'origine (facture ou règlement)." }],
-    signatures: out ? ["Le Caissier", "Le Bénéficiaire", "Le Comptable"] : ["Le Déposant", "Le Caissier", "Le Comptable"],
+    signatures: out
+      ? [{ role: "Le Caissier", name: author?.name }, { role: "Le Bénéficiaire", name: party }, "Le Comptable"]
+      : [{ role: "Le Déposant", name: party }, { role: "Le Caissier", name: author?.name }, "Le Comptable"],
   });
   return { buffer, filename: number };
 }

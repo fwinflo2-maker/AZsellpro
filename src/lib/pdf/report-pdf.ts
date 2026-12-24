@@ -153,7 +153,7 @@ export async function generateExecutiveReportPdf(input: {
   /** Total de solde imprimé en bas du document, en rouge. */
   bottomTotal?: { label: string; value: string };
   /** Cases de visa en fin de document (ex. « Le Comptable », « Le Directeur général »). */
-  signatures?: string[];
+  signatures?: (string | { role: string; name?: string | null })[];
   /** Utilisateur éditeur, imprimé en pied de page. */
   editedBy?: string | null;
   /** Ajoute la mention « Confidentiel — usage interne ». */
@@ -770,14 +770,16 @@ export async function generateExecutiveReportPdf(input: {
     y = ensure(y, h + 24);
     pdf.font(fonts.bold).fontSize(9).fillColor(navy).text("Visas", ML, y);
     y = pdf.y + 6;
-    input.signatures.slice(0, n).forEach((role, i) => {
+    input.signatures.slice(0, n).forEach((signer, i) => {
+      const { role, name } = typeof signer === "string" ? { role: signer, name: null } : signer;
       const x = ML + i * (w + gap);
       pdf.save();
       pdf.roundedRect(x, y, w, h, 4).lineWidth(0.6).dash(3, { space: 2 }).strokeColor("#94A3B8").stroke();
       pdf.undash();
       pdf.restore();
       pdf.font(fonts.bold).fontSize(7.8).fillColor(navy).text(clean(role), x + 8, y + 7, { width: w - 16 });
-      pdf.font(fonts.regular).fontSize(6.8).fillColor(muted).text("Nom, date et signature", x + 8, y + h - 14, { width: w - 16 });
+      if (name) pdf.font(fonts.bold).fontSize(9).fillColor(navy).text(clean(name), x + 8, y + 24, { width: w - 16, height: 24, ellipsis: true });
+      pdf.font(fonts.regular).fontSize(6.8).fillColor(muted).text(name ? "Date et signature" : "Nom, date et signature", x + 8, y + h - 14, { width: w - 16 });
     });
     y += h + 10;
   }

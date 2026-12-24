@@ -1,5 +1,6 @@
 // Reçu de règlement (client, avance client ou fournisseur) en PDF.
 
+import { documentBuyerName } from "@/lib/counter-buyers";
 import { prisma } from "@/lib/prisma";
 import { amount, dateFr } from "@/lib/format";
 import { generateExecutiveReportPdf } from "@/lib/pdf/report-pdf";
@@ -43,7 +44,9 @@ export async function paymentReceipt(ctx: SessionContext, kind: ReceiptKind, id:
     });
     if (!p) return null;
     const advance = p.documentId ? null : (await listAdvances(companyId, { agencyIds })).find((a) => a.id === p.id) ?? null;
-    party = advance?.customer ?? p.customer.name;
+    // Au comptoir, le nom de l'acheteur remplace « client comptoir ».
+    const buyer = p.documentId ? await documentBuyerName(p.documentId, p.document?.parentId) : null;
+    party = buyer ?? advance?.customer ?? p.customer.name;
     partyLabel = "Client";
     paidAt = p.paidAt;
     method = p.method;
@@ -128,7 +131,9 @@ export async function paymentReceipt(ctx: SessionContext, kind: ReceiptKind, id:
         rowStyles: docTotal !== null && docPaid !== null ? ["normal", "normal", "normal", "total"] : ["normal"],
       },
     ],
-    signatures: kind === "client" ? ["Le Client", "Le Caissier", "Le Comptable"] : ["Le Bénéficiaire", "Le Comptable", "Le Directeur"],
+    signatures: kind === "client"
+      ? [{ role: "Le Client", name: party }, { role: "Le Caissier", name: author?.name }, "Le Comptable"]
+      : [{ role: "Le Bénéficiaire", name: party }, "Le Comptable", "Le Directeur"],
   });
   return { buffer, filename: number };
 }

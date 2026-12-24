@@ -67,10 +67,10 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (!isIn && !reason.trim()) return setError("Le motif est obligatoire pour un décaissement.");
     if (!account) return setError("Motif non reconnu : choisissez le compte SYSCOHADA dans la liste.");
-    if (!isIn && !partyName.trim()) return setError("Saisissez le nom et le prénom du bénéficiaire.");
+    if (!partyName.trim()) return setError(`Saisissez le nom et le prénom du ${isIn ? "déposant" : "bénéficiaire"}.`);
     if (!isIn && a > session.theoretical) return setError(`Montant supérieur au solde de la caisse (${amount(session.theoretical)} FCFA).`);
     startTransition(async () => {
-      const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code, ...(isIn ? {} : { beneficiaryName: partyName, beneficiaryPhone: partyPhone }) });
+      const res = await addMovementAction({ sessionId: session.id, direction: props.direction, amount: a, reason: reason.trim() || undefined, accountCode: account.code, beneficiaryName: partyName, beneficiaryPhone: partyPhone });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(`${isIn ? "Encaissement" : "Décaissement"} de ${amount(a)} FCFA enregistré au compte ${account.code} — ${account.label}.`);
       if (res.reference) setReceipt(`/api/pieces/${res.reference}/pdf?source=mouvement`);
@@ -170,14 +170,14 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
                   <label className="field"><span>Motif{isIn ? "" : " *"}</span>
                     <input style={fieldInput} value={reason} onChange={(e) => setReason(e.target.value)} placeholder={isIn ? "Apport, prestation, recette diverse…" : "Carburant, loyer, électricité, taxi…"} />
                   </label>
-                  {!isIn && <>
-                    <label className="field"><span>Nom et prénom du bénéficiaire *</span>
+                  <>
+                    <label className="field"><span>{isIn ? "Nom et prénom du déposant *" : "Nom et prénom du bénéficiaire *"}</span>
                       <input style={fieldInput} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
                     </label>
                     <label className="field"><span>Numéro de téléphone</span>
                       <input style={fieldInput} type="tel" value={partyPhone} onChange={(e) => setPartyPhone(e.target.value)} />
                     </label>
-                  </>}
+                  </>
                   <div className="field" style={{ gridColumn: "1 / -1" }}><span>Compte SYSCOHADA *</span>
                     <AccountSelect accounts={props.accounts} value={code} onChange={setChosen} />
                     {!chosen && reason.trim() && !elsewhere && <small style={{ color: account ? "var(--green)" : "var(--red)" }}>{account ? "Détecté d'après le motif ; changez-le dans la liste si besoin." : "Motif non reconnu : choisissez le compte dans la liste."}</small>}
@@ -201,7 +201,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
             <header className="card-head"><div><h2>{isIn ? "Encaissements" : "Décaissements"} de la session</h2><p>{session ? `${session.register} — ouverte le ${dateFr(session.openedAt)}` : ""}</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
-                <thead><tr><th>Date et heure</th><th>Motif</th><th>Compte</th>{!isIn && <th>Bénéficiaire</th>}<th>Effectué par</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
+                <thead><tr><th>Date et heure</th><th>Motif</th><th>Compte</th><th>{isIn ? "Déposant" : "Bénéficiaire"}</th><th>Effectué par</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
                 <tbody>
                   {moves.map((m) => (
                     <tr key={m.id}>
@@ -210,13 +210,13 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
                       <td className="cell-muted">
                         {m.account || "—"}
                       </td>
-                      {!isIn && <td>{m.party || "—"}</td>}
+                      <td>{m.party || "—"}</td>
                       <td>{m.by || "—"}</td>
                       <td className="num cell-strong" style={{ color: isIn ? "var(--green)" : "var(--red)" }}>{isIn ? "+" : "−"}{amount(m.amount)}</td>
                       <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={isIn ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {moves.length === 0 && <tr><td colSpan={isIn ? 6 : 7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
+                  {moves.length === 0 && <tr><td colSpan={7} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun mouvement.</td></tr>}
                 </tbody>
               </table>
             </div>

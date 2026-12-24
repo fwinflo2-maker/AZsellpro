@@ -219,7 +219,7 @@ export async function addCashMovement(
         createdById: ctx.userId ?? null,
       },
     });
-    if (out) await tx.companySetting.create({ data: { companyId: ctx.companyId, key: partyKey(movement.id), value: party } });
+    if (party.name) await tx.companySetting.create({ data: { companyId: ctx.companyId, key: partyKey(movement.id), value: party } });
     await postCashEntry(tx, ctx, {
       direction: input.direction, account, amount: input.amount, sourceId: movement.id,
       sourceType: out ? "cash_expense" : "cash_receipt",
