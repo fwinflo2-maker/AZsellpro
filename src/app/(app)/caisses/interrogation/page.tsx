@@ -1,3 +1,6 @@
+import { Fragment } from "react";
+import { byDay, centralisation } from "@/lib/cash-ledger-view";
+import { amountInWords } from "@/lib/document-helpers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
@@ -174,6 +177,16 @@ export default async function CashInterrogationPage({
   };
 
   const canReadLedger = ctx.can("accounting", "view");
+  const days = cash ? byDay(cash.rows, cash.totalCount - cash.rows.length + 1) : [];
+  const central = cash ? centralisation(cash.cash, cash.byAccount, cash.totalIn, cash.totalOut) : null;
+  const filtered = !!(direction || accountCode);
+  const shortAccount = (account: { id: string | null; code: string; label: string } | null) =>
+    !account ? <span className="cell-muted">—</span> : (
+      <>
+        <b className="num">{canReadLedger && account.id ? <Link href={`/comptabilite/grand-livre?compte=${account.id}`} style={{ color: "var(--accent-strong)" }}>{account.code}</Link> : account.code}</b>
+        <div className="cell-muted" style={{ fontSize: 11 }}>{account.label}</div>
+      </>
+    );
   const accountCell = (account: { id: string | null; code: string; label: string } | null) =>
     !account ? <span className="cell-muted">Non comptabilisé</span>
       : canReadLedger && account.id
@@ -364,48 +377,59 @@ export default async function CashInterrogationPage({
             {cash.truncated && <p className="rpt-note">Affichage limité aux 5 000 opérations les plus récentes : réduisez la période ou sélectionnez une caisse.</p>}
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Date et heure</th><th>Caisse</th><th>Pièce</th><th>Libellé</th><th>Compte débité</th><th>Compte crédité</th><th>Bénéficiaire</th><th>Effectué par</th><th className="num">Entrée (débit caisse)</th><th className="num">Sortie (crédit caisse)</th><th className="num">Solde</th></tr></thead>
+                <thead><tr><th className="num">N°</th><th>Heure</th><th>N° pièce</th><th>Libellé</th><th>Caisse</th><th>Débit</th><th>Crédit</th><th className="num">Recettes</th><th className="num">Dépenses</th><th className="num">Solde</th></tr></thead>
                 <tbody>
-                  <tr><td colSpan={10} className="cell-strong">Solde de départ</td><td className="num cell-strong">{amount(cash.opening)}</td></tr>
-                  {cash.rows.map((row) => (
-                    <tr key={row.id}>
-                      <td className="cell-muted">{row.date}</td>
-                      <td>{row.register}{!registerId && agencies.length > 1 && <div className="cell-muted">{row.agency}</div>}</td>
-                      <td>
-                        {row.reference}
-                        {row.movementId && <div className="no-print"><a href={`/api/pieces/${row.movementId}/pdf?source=mouvement`}>Bon</a></div>}
-                      </td>
-                      <td className="cell-wrap">{row.reason}{isAdmin && row.movementId && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={row.movementId}>Modifier / supprimer</EditName></span>}</td>
-                      <td className="cell-wrap">{accountCell(row.direction === "IN" ? cash.cash : row.account)}</td>
-                      <td className="cell-wrap">{accountCell(row.direction === "IN" ? row.account : cash.cash)}</td>
-                      <td>{row.party || "—"}</td>
-                      <td>{row.operator}</td>
-                      <td className="num" style={{ color: "var(--green)" }}>{row.direction === "IN" ? amount(row.amount) : ""}</td>
-                      <td className="num" style={{ color: "var(--red)" }}>{row.direction === "OUT" ? amount(row.amount) : ""}</td>
-                      <td className="num cell-strong">{amount(row.balanceAfter)}</td>
-                    </tr>
+                  <tr className="rpt-subtotal"><td colSpan={9}>Report à nouveau au {dateFr(from)}</td><td className="num">{amount(cash.opening)}</td></tr>
+                  {days.map((group) => (
+                    <Fragment key={group.day}>
+                      <tr><td colSpan={10} className="cell-strong" style={{ background: "var(--surface-2, #f7f8fb)" }}>Journée du {group.day}</td></tr>
+                      {group.rows.map((row) => (
+                        <tr key={row.id}>
+                          <td className="num cell-muted">{row.n}</td>
+                          <td className="cell-muted num">{row.time}</td>
+                          <td>
+                            {row.reference}
+                            {row.movementId && <div className="no-print"><a href={`/api/pieces/${row.movementId}/pdf?source=mouvement`}>Bon</a></div>}
+                          </td>
+                          <td className="cell-wrap">
+                            {row.reason}
+                            <div className="cell-muted" style={{ fontSize: 11 }}>{[row.party && `Bénéficiaire : ${row.party}`, row.operator !== "—" && `Saisi par ${row.operator}`].filter(Boolean).join(" · ")}</div>
+                            {isAdmin && row.movementId && <EditName kind="cashMovement" id={row.movementId}>Modifier / supprimer</EditName>}
+                          </td>
+                          <td>{row.register}{!registerId && agencies.length > 1 && <div className="cell-muted">{row.agency}</div>}</td>
+                          <td className="cell-wrap">{shortAccount(row.direction === "IN" ? cash.cash : row.account)}</td>
+                          <td className="cell-wrap">{shortAccount(row.direction === "IN" ? row.account : cash.cash)}</td>
+                          <td className="num" style={{ color: "var(--green)" }}>{row.direction === "IN" ? amount(row.amount) : ""}</td>
+                          <td className="num" style={{ color: "var(--red)" }}>{row.direction === "OUT" ? amount(row.amount) : ""}</td>
+                          <td className="num cell-strong">{amount(row.balanceAfter)}</td>
+                        </tr>
+                      ))}
+                      <tr className="rpt-subtotal"><td colSpan={7}>Total du {group.day}</td><td className="num">{amount(group.in)}</td><td className="num">{amount(group.out)}</td><td className="num">{filtered ? "" : amount(group.balance)}</td></tr>
+                    </Fragment>
                   ))}
-                  {cash.rows.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération pour ces critères.</td></tr>}
-                  <tr><td colSpan={8} className="cell-strong">Totaux de la période · solde final</td><td className="num cell-strong">{amount(cash.totalIn)}</td><td className="num cell-strong">{amount(cash.totalOut)}</td><td className="num cell-strong">{amount(cash.closing)}</td></tr>
+                  {cash.rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération pour ces critères.</td></tr>}
+                  <tr className="rpt-subtotal"><td colSpan={7}>Totaux de la période · solde à reporter au {dateFr(to)}</td><td className="num">{amount(cash.totalIn)}</td><td className="num">{amount(cash.totalOut)}</td><td className="num">{amount(cash.closing)}</td></tr>
                 </tbody>
               </table>
             </div>
+            <p style={{ margin: "10px 16px 14px", fontSize: 12.5 }}>Arrêté le présent brouillard de caisse à un solde de <b>{amountInWords(cash.closing)}</b> ({amount(cash.closing)} FCFA).</p>
           </section>
           <section className="card rpt-sheet">
-            <header className="card-head"><div><h2>Récapitulatif par compte</h2><p>À rapprocher du grand livre{canReadLedger ? " : cliquez un compte pour l'ouvrir" : ""}.</p></div></header>
+            <header className="card-head"><div><h2>Centralisation comptable</h2><p>Écriture de la période au journal de caisse, à rapprocher du grand livre{canReadLedger ? " : cliquez un compte pour l'ouvrir" : ""}.</p></div></header>
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Compte SYSCOHADA</th><th className="num">Opérations</th><th className="num">Entrées</th><th className="num">Sorties</th></tr></thead>
+                <thead><tr><th>Compte SYSCOHADA</th><th className="num">Débit</th><th className="num">Crédit</th></tr></thead>
                 <tbody>
-                  {cash.byAccount.map((t) => (
-                    <tr key={t.account?.code ?? "none"}>
-                      <td>{accountCell(t.account)}</td>
-                      <td className="num">{t.count.toLocaleString("fr-FR")}</td>
-                      <td className="num">{amount(t.in)}</td>
-                      <td className="num">{amount(t.out)}</td>
+                  {central?.lines.map((l, index) => (
+                    <tr key={index}>
+                      <td>{accountCell(l.account)}</td>
+                      <td className="num">{l.debit ? amount(l.debit) : ""}</td>
+                      <td className="num">{l.credit ? amount(l.credit) : ""}</td>
                     </tr>
                   ))}
-                  {cash.byAccount.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération sur la période.</td></tr>}
+                  {central && central.lines.length > 0
+                    ? <tr className="rpt-subtotal"><td>Totaux</td><td className="num">{amount(central.debit)}</td><td className="num">{amount(central.credit)}</td></tr>
+                    : <tr><td colSpan={3} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération sur la période.</td></tr>}
                 </tbody>
               </table>
             </div>

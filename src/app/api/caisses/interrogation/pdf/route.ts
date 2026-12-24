@@ -1,6 +1,8 @@
+import { byDay, centralisation } from "@/lib/cash-ledger-view";
+import { amountInWords } from "@/lib/document-helpers";
 import { NextResponse } from "next/server";
 import { pdfResponse } from "@/lib/pdf/pdf-response";
-import { generateExecutiveReportPdf, type ReportBlock } from "@/lib/pdf/report-pdf";
+import { generateExecutiveReportPdf, type ReportBlock, type ReportRowStyle } from "@/lib/pdf/report-pdf";
 import { amount, dateFr } from "@/lib/format";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { canInterrogateCash } from "@/lib/classic-home";
@@ -179,45 +181,57 @@ export async function GET(request: Request) {
       { label: "Sorties", value: `${amount(ledger.totalOut)} FCFA` },
       { label: "Solde final", value: `${amount(ledger.closing)} FCFA` },
     );
-    const body = [
-      ["", "", "", "Solde de départ", "", "", "", "", "", "", amount(ledger.opening)],
-      ...ledger.rows.map((row) => [
-        row.date,
-        row.register,
-        row.reference,
-        row.reason,
-        account(row.direction === "IN" ? ledger.cash : row.account),
-        account(row.direction === "IN" ? row.account : ledger.cash),
-        row.party,
-        row.operator,
-        row.direction === "IN" ? amount(row.amount) : "",
-        row.direction === "OUT" ? amount(row.amount) : "",
-        amount(row.balanceAfter),
-      ]),
-      ["", "", "", "Totaux de la période · solde final", "", "", "", "", amount(ledger.totalIn), amount(ledger.totalOut), amount(ledger.closing)],
-    ];
+    const blank = ["", "", "", "", "", "", "", "", "", ""];
+    const body: (string | number)[][] = [];
+    const styles: ReportRowStyle[] = [];
+    const push = (style: ReportRowStyle, row: (string | number)[]) => { body.push(row); styles.push(style); };
+    const code = (a: { code: string } | null) => a?.code ?? "—";
+    push("opening", ["", "", "", `Report à nouveau au ${dateFr(from)}`, "", "", "", "", "", amount(ledger.opening)]);
+    for (const group of byDay(ledger.rows, ledger.totalCount - ledger.rows.length + 1)) {
+      push("section", [`Journée du ${group.day}`, ...blank.slice(1)]);
+      for (const row of group.rows) {
+        push("normal", [
+          row.n,
+          row.time,
+          row.reference,
+          [row.reason, row.party && `Bénéficiaire : ${row.party}`, row.operator !== "—" && `Saisi par ${row.operator}`].filter(Boolean).join("\n"),
+          row.register,
+          code(row.direction === "IN" ? ledger.cash : row.account),
+          code(row.direction === "IN" ? row.account : ledger.cash),
+          row.direction === "IN" ? amount(row.amount) : "",
+          row.direction === "OUT" ? amount(row.amount) : "",
+          amount(row.balanceAfter),
+        ]);
+      }
+      push("subtotal", ["", "", "", `Total du ${group.day}`, "", "", "", amount(group.in), amount(group.out), direction || rawAccount ? "" : amount(group.balance)]);
+    }
+    push("total", ["", "", "", "Totaux · solde à reporter", "", "", "", amount(ledger.totalIn), amount(ledger.totalOut), amount(ledger.closing)]);
+    const central = centralisation(ledger.cash, ledger.byAccount, ledger.totalIn, ledger.totalOut);
     blocks.push(
       {
         type: "table",
         title: "Brouillard de caisse",
-        subtitle: "Montants en FCFA",
-        headers: ["Date / heure", "Caisse", "Pièce", "Libellé", "Compte débité", "Compte crédité", "Bénéficiaire", "Effectué par", "Entrée", "Sortie", "Solde"],
+        subtitle: "Montants en FCFA · comptes SYSCOHADA détaillés dans la centralisation",
+        headers: ["N°", "Heure", "N° pièce", "Libellé", "Caisse", "Débit", "Crédit", "Recettes", "Dépenses", "Solde"],
         rows: body,
-        rowStyles: body.map((_, i) => (i === 0 ? "opening" as const : i === body.length - 1 ? "total" as const : "normal" as const)),
-        numericCols: [8, 9, 10],
-        widths: [1.1, 0.9, 0.8, 1.4, 1.2, 1.2, 1.1, 0.8, 0.9, 0.9, 1],
+        rowStyles: styles,
+        numericCols: [7, 8, 9],
+        widths: [0.35, 0.5, 0.9, 2.4, 1, 0.55, 0.55, 0.95, 0.95, 1.05],
         footnote: ledger.truncated ? "Détail limité aux 5 000 opérations les plus récentes. Les totaux portent sur toute la période." : undefined,
       },
       {
         type: "table",
-        title: "Récapitulatif par compte",
-        headers: ["Compte SYSCOHADA", "Opérations", "Entrées", "Sorties"],
-        rows: ledger.byAccount.length
-          ? ledger.byAccount.map((t) => [account(t.account), t.count, amount(t.in), amount(t.out)])
-          : [["Aucune opération sur la période.", "", "", ""]],
-        numericCols: [1, 2, 3],
-        widths: [3, 1, 1.4, 1.4],
+        title: "Centralisation comptable",
+        subtitle: "Écriture de la période au journal de caisse",
+        headers: ["Compte SYSCOHADA", "Débit", "Crédit"],
+        rows: central.lines.length
+          ? [...central.lines.map((l) => [account(l.account), l.debit ? amount(l.debit) : "", l.credit ? amount(l.credit) : ""]), ["Totaux", amount(central.debit), amount(central.credit)]]
+          : [["Aucune opération sur la période.", "", ""]],
+        rowStyles: central.lines.length ? [...central.lines.map(() => "normal" as const), "total" as const] : undefined,
+        numericCols: [1, 2],
+        widths: [3, 1.2, 1.2],
       },
+      { type: "callout", tone: "info", title: "Arrêté de caisse", body: `Arrêté le présent brouillard de caisse à un solde de ${amountInWords(ledger.closing)} (${amount(ledger.closing)} FCFA).` },
     );
     auditDetail = `PDF brouillard de caisse (${from} → ${to})`;
   }
