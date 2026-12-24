@@ -2932,3 +2932,46 @@ a.sd-kpi:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(15 42 7
 .app-dialog p { margin: 0; font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
 .app-dialog input { width: 100%; box-sizing: border-box; margin-top: 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--ink); font-size: 14px; }
 .app-dialog footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+/* ─── Sorties de caisse : Dépense et Transfert de fonds ─────────────────────── */
+.cash-tabs { display: inline-flex; gap: 4px; margin-bottom: 16px; padding: 4px; flex-wrap: wrap; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow-xs); }
+.cash-tabs a { padding: 8px 18px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--muted); text-decoration: none; transition: color .2s, background-color .2s, transform .2s; }
+.cash-tabs a:hover { color: var(--ink); background: var(--accent-soft); transform: translateY(-1px); }
+.cash-tabs a[aria-current="page"] { color: #fff; background: linear-gradient(135deg, var(--accent), var(--accent-strong)); box-shadow: 0 8px 18px -10px var(--accent); animation: az-pop .3s ease both; }
+
+.win:has(.cash-tabs) .win-split { grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); }
+@media (max-width: 1500px) { .win:has(.cash-tabs) .win-split { grid-template-columns: minmax(0, 1fr); } }
+.win:has(.cash-tabs) .card { border-radius: var(--radius-lg); box-shadow: var(--shadow-card); transition: box-shadow .25s; }
+.win:has(.cash-tabs) .card:hover { box-shadow: var(--shadow-pop); }
+.win:has(.cash-tabs) input:not([type="checkbox"]), .win:has(.cash-tabs) select { transition: border-color .2s, box-shadow .2s; }
+.win:has(.cash-tabs) input:focus, .win:has(.cash-tabs) select:focus { outline: none; border-color: var(--accent) !important; box-shadow: 0 0 0 4px var(--accent-soft); }
+.win:has(.cash-tabs) .win-form-foot .btn-primary { position: relative; overflow: hidden; padding: 10px 22px; transition: transform .2s, box-shadow .2s; }
+.win:has(.cash-tabs) .win-form-foot .btn-primary:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 12px 22px -12px var(--accent); }
+.win:has(.cash-tabs) .win-form-foot .btn-primary::after { content: ""; position: absolute; inset: 0; width: 45%; background: linear-gradient(100deg, transparent, rgb(255 255 255 / 35%), transparent); transform: translateX(-120%); }
+.win:has(.cash-tabs) .win-form-foot .btn-primary:hover:not(:disabled)::after { animation: az-sheen .8s ease; }
+.win:has(.cash-tabs) .tbl tbody tr { animation: az-rise .35s ease both; }
+.win:has(.cash-tabs) .tbl tbody tr:nth-child(2) { animation-delay: .05s; }
+.win:has(.cash-tabs) .tbl tbody tr:nth-child(3) { animation-delay: .1s; }
+.win:has(.cash-tabs) .tbl tbody tr:nth-child(n+4) { animation-delay: .15s; }
+.win:has(.cash-tabs) .win-notice { animation: az-pop .35s ease both; }
+
+.cash-flow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 12px; padding: 16px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: linear-gradient(135deg, var(--accent-soft), var(--surface) 55%, var(--green-soft)); }
+.cash-flow-node { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; text-align: center; }
+.cash-flow-node small { color: var(--muted); font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.cash-flow-node b { max-width: 100%; font-size: 12.5px; color: var(--ink); overflow-wrap: anywhere; animation: az-fade .35s ease both; }
+.cash-flow-icon { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px; color: var(--accent); background: var(--surface); box-shadow: var(--shadow-card); animation: az-pop .35s ease both; }
+.cash-flow-node:last-child .cash-flow-icon { color: var(--green); }
+.cash-flow-track { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; }
+.cash-flow-track b { max-width: 100%; padding: 4px 12px; border-radius: 999px; font-size: 13px; color: var(--muted); background: var(--surface); box-shadow: var(--shadow-xs); animation: az-pop .25s ease both; }
+.cash-flow.is-live .cash-flow-track b { color: var(--accent-strong); }
+.cash-flow-line { position: relative; width: 100%; height: 16px; background: linear-gradient(var(--accent-line), var(--accent-line)) center / 100% 2px no-repeat; }
+.cash-flow-line svg { position: absolute; right: -2px; top: 0; color: var(--accent); }
+.cash-flow-line i { position: absolute; top: 4px; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); opacity: 0; }
+.cash-flow.is-live .cash-flow-line i { animation: cash-travel 1.8s linear infinite; }
+.cash-flow.is-live .cash-flow-line i:nth-child(2) { animation-delay: .6s; }
+.cash-flow.is-live .cash-flow-line i:nth-child(3) { animation-delay: 1.2s; }
+@keyframes cash-travel { 0% { left: 0; opacity: 0; transform: scale(.6); } 15%, 80% { opacity: 1; transform: scale(1); } 100% { left: calc(100% - 14px); opacity: 0; transform: scale(.6); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .cash-tabs a, .win:has(.cash-tabs) *, .win:has(.cash-tabs) *::after, .cash-flow * { animation: none !important; transition: none !important; }
+}

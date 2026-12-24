@@ -170,11 +170,9 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
           <label className="field"><span>Montant (FCFA) *</span>
             <input style={fieldInput} type="number" min={0} step="any" value={value} onChange={(e) => setValue(e.target.value)} />
           </label>
-          {(operation === "retrait-banque" || operation === "versement-banque" || operation === "transfert-agence") && (
-            <label className="field"><span>{operation === "retrait-banque" ? (mode === "cheque" ? "N° du chèque *" : "Référence") : "N° de bordereau"}</span>
-              {operation === "retrait-banque"
-                ? <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} />
-                : <input style={fieldInput} value="Généré automatiquement" readOnly />}
+          {operation === "retrait-banque" && (
+            <label className="field"><span>{mode === "cheque" ? "N° du chèque *" : "Référence"}</span>
+              <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} />
             </label>
           )}
           {operation === "retrait-banque" && (

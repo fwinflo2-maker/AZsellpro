@@ -4,7 +4,8 @@ import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, UserRound, Wallet } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -114,9 +115,9 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
       )}
       {isIn && <EncaissementTabs active="recette" />}
       {props.transfer && (
-        <nav aria-label="Type de sortie de caisse" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
-          <Link className={`btn btn-sm ${props.showTransfer ? "btn-secondary" : "btn-primary"}`} aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
-          <Link className={`btn btn-sm ${props.showTransfer ? "btn-primary" : "btn-secondary"}`} aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
+        <nav aria-label="Type de sortie de caisse" className="cash-tabs">
+          <Link aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
+          <Link aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
             Transfert de fonds (coffre / caisse){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
           </Link>
         </nav>
@@ -156,6 +157,13 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
             <form className="card win-form" onSubmit={submit}>
               <header className="card-head"><div><h2>{isIn ? "Nouvel encaissement" : "Nouveau décaissement"}</h2><p>Mouvement tracé dans la session de caisse.</p></div></header>
               <div className="card-body">
+                {!isIn && (
+                  <CashFlowVisual
+                    from={{ icon: Wallet, label: "Caisse", name: session?.register ?? "—" }}
+                    to={{ icon: UserRound, label: "Bénéficiaire", name: partyName.trim() || "À saisir" }}
+                    value={Number(amountV)}
+                  />
+                )}
                 <div className="form-grid-2">
                   {props.openSessions.length > 1 && (
                     <label className="field" style={{ gridColumn: "1 / -1" }}><span>Caisse</span>

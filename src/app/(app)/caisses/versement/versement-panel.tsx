@@ -4,6 +4,8 @@ import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
+import { Landmark, Vault, Wallet } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { useRouter } from "next/navigation";
 import { Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
@@ -86,6 +88,11 @@ export function VersementPanel(props: {
                 <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le transfert se fait avant la clôture).</p>
               ) : (
                 <>
+                  <CashFlowVisual
+                    from={{ icon: Wallet, label: "Origine", name: session?.register ?? "—" }}
+                    to={{ icon: bank ? Landmark : target ? Wallet : Vault, label: "Destination", name: targetName }}
+                    value={Number(amountV)}
+                  />
                   <div className="form-grid-2">
                     <label className="field"><span>Caisse d&apos;origine *</span>
                       <select style={fieldInput} value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
@@ -102,9 +109,6 @@ export function VersementPanel(props: {
                     </label>
                     <label className="field"><span>Montant (FCFA) *</span>
                       <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
-                    </label>
-                    <label className="field"><span>N° de bordereau</span>
-                      <input style={fieldInput} value="Généré automatiquement" readOnly />
                     </label>
                   </div>
                   {props.banks.length === 0 && (
