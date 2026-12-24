@@ -531,6 +531,8 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       });
       const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
       const counterparts = await movementAccounts(p.companyId, moves);
+      // Heure de Brazzaville, sur une seule ligne (espace insécable).
+      const at = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Brazzaville", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
       let balance = 0;
       /** Virements vers une banque : leur annulation revient aussi de la banque. */
       const toBank = new Map(moves.flatMap((m) => (m.reference && /^versement banque /i.test(m.reason ?? "") ? [[m.reference, m.reason!] as const] : [])));
@@ -544,9 +546,9 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         const items = soldItems.get(saleRef(m.reference));
         const reason = m.reason === "sale" ? "Vente" : m.reason === "credit_note" ? "Avoir" : m.reason ?? "—";
         return {
-          date: m.createdAt.toISOString().slice(0, 16).replace("T", " "), register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
+          date: at.format(m.createdAt).replace(/,?\s+/, "\u00a0"), piece: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—", register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
           agency: n.agency.get(m.session.register.agencyId) ?? "—",
-          label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return ref && !base.includes(ref) ? `${base} — ${ref}` : base; })(),
+          label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return base; })(),
           item: items ?? "",
           debit: m.direction === "IN" ? "571" : counterpart(m),
           credit: m.direction === "IN" ? counterpart(m) : "571",
@@ -555,7 +557,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       });
       return {
         columns: [
-          { key: "date", label: "Date / heure" }, { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
+          { key: "date", label: "Date / heure", kind: "date" }, { key: "piece", label: "N° pièce" }, { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
           { key: "item", label: "Article vendu", wrap: true }, { key: "debit", label: "Débit" }, { key: "credit", label: "Crédit" }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
         ],
         rows,
