@@ -2982,3 +2982,63 @@ a.sd-kpi:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(15 42 7
 .win .seg button.is-active { animation: az-pop .3s ease both; }
 .cash-flow { grid-column: 1 / -1; }
 @media print { .cash-flow { display: none !important; } .win .tbl tbody tr { animation: none !important; } }
+
+/* ─── Brouillard de caisse : grille de trésorerie façon ERP ─────────────── */
+.bc-periods { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 12px; }
+.bc-sheet { overflow: hidden; }
+.bc-head { border-bottom: 1px solid var(--line); }
+.bc-head dl { display: flex; flex-wrap: wrap; gap: 6px 28px; margin: 0; padding: 10px 14px; background: var(--surface-2); border-bottom: 1px solid var(--line); }
+.bc-head dl div { display: flex; gap: 6px; align-items: baseline; font-size: 12px; }
+.bc-head dt { color: var(--muted); }
+.bc-head dd { margin: 0; color: var(--ink); font-weight: 650; }
+.bc-balance { display: flex; flex-wrap: wrap; align-items: stretch; }
+.bc-balance p { flex: 1 1 140px; margin: 0; padding: 10px 14px; }
+.bc-balance small { display: block; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; }
+.bc-balance b { display: block; font-size: 18px; text-align: left; }
+.bc-balance i { align-self: center; color: var(--faint); font-style: normal; font-size: 18px; }
+.bc-balance .bc-final { background: #eef2ff; }
+
+.bc-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bc-in { color: var(--green); }
+.bc-out, .bc-neg { color: var(--red); }
+.bc-faint { color: var(--faint); }
+
+.bc-scroll { overflow: auto; max-height: 68vh; }
+.bc-grid { width: 100%; min-width: 900px; border-collapse: separate; border-spacing: 0; font-size: 12px; color: var(--ink-3); }
+.bc-grid th, .bc-grid td { padding: 5px 8px; border-right: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); text-align: left; vertical-align: top; white-space: nowrap; }
+.bc-grid th:last-child, .bc-grid td:last-child { border-right: 0; }
+.bc-grid th.bc-num, .bc-grid td.bc-num { text-align: right; }
+.bc-grid thead th { position: sticky; top: 0; z-index: 2; background: #e9eef7; color: var(--ink-2); font-size: 11px; font-weight: 700; border-bottom: 1px solid #c9d3e4; }
+.bc-grid td.bc-label, .bc-grid th.bc-label { width: 100%; white-space: normal; min-width: 220px; overflow-wrap: anywhere; }
+.bc-grid td small { display: block; color: var(--faint); font-size: 10.5px; white-space: normal; }
+.bc-grid tbody a { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
+.bc-grid tr.bc-line:nth-child(even) td { background: #fafbfd; }
+.bc-grid tr.bc-line:hover td { background: #eef2ff; }
+.bc-grid td.bc-running { color: var(--ink); font-weight: 650; }
+.bc-grid td.bc-running.bc-neg { color: var(--red); }
+.bc-grid tr.bc-carry td { background: #fff8e6; font-weight: 700; color: var(--ink-2); }
+.bc-grid tr.bc-day td { background: var(--surface-3); font-weight: 700; color: var(--ink-2); }
+.bc-grid tr.bc-day span, .bc-grid tfoot span { margin-left: 12px; font-weight: 500; font-size: 11px; color: var(--muted); }
+.bc-grid tr.bc-daytotal td { background: #f2f6fb; font-weight: 700; border-bottom-color: #c9d3e4; }
+.bc-grid tfoot td { position: sticky; bottom: 0; z-index: 2; background: #dfe7f4; color: var(--ink); font-weight: 750; border-top: 2px solid #9fb0cc; border-bottom: 0; }
+.bc-grid tfoot td.bc-in { color: var(--green); }
+.bc-grid tfoot td.bc-out, .bc-grid tfoot td.bc-neg { color: var(--red); }
+.bc-grid td.bc-actions { text-align: right; }
+.bc-actions a, .bc-actions button { display: inline-flex; padding: 1px 3px; vertical-align: middle; }
+.bc-grid td.bc-empty { text-align: center; padding: 26px; color: var(--muted); white-space: normal; }
+.bc-grid.bc-central { min-width: 520px; }
+.bc-central td:first-child { width: 100%; white-space: normal; }
+.bc-words { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12.5px; }
+.bc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media print {
+  .bc-sheet { overflow: visible; }
+  .bc-scroll { max-height: none; overflow: visible; }
+  .bc-grid, .bc-grid.bc-central { min-width: 0; font-size: 8pt; }
+  .bc-grid th, .bc-grid td { padding: 2px 4px; white-space: normal; }
+  .bc-grid td.bc-num { white-space: nowrap; }
+  .bc-grid thead th, .bc-grid tfoot td { position: static; }
+  .bc-grid tfoot { display: table-row-group; }
+  .bc-grid td.bc-label, .bc-grid th.bc-label { min-width: 0; }
+  .bc-grid tr { break-inside: avoid; }
+}
