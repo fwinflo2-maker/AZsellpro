@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { Trash2, X } from "lucide-react";
 import { deleteCompanyAction } from "../../actions";
@@ -18,6 +19,9 @@ export function DeleteCompanyButton({ companyId, companyName, agencies, users, c
   const [confirmName, setConfirmName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+
+  // Espaces multiples et casse ignorés : l'écran n'affiche qu'un espace.
+  const plain = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
 
   function confirm() {
     setError(null);
@@ -38,7 +42,8 @@ export function DeleteCompanyButton({ companyId, companyName, agencies, users, c
         <Trash2 size={14} /> {compact ? "Supprimer" : "Supprimer l'entreprise"}
       </button>
 
-      {open && (
+      {/* Hors du tableau : la carte se déplace au survol et emprisonnait la fenêtre. */}
+      {open && createPortal(
         <div className="modal-backdrop" onClick={() => !pending && setOpen(false)}>
           <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <header className="modal-head">
@@ -67,12 +72,13 @@ export function DeleteCompanyButton({ companyId, companyName, agencies, users, c
             </div>
             <footer className="modal-foot">
               <button className="btn btn-secondary" onClick={() => setOpen(false)} disabled={pending}>Annuler</button>
-              <button className="btn btn-danger" onClick={confirm} disabled={pending || confirmName.trim() !== companyName.trim()}>
+              <button className="btn btn-danger" onClick={confirm} disabled={pending || plain(confirmName) !== plain(companyName)}>
                 {pending ? <><Spinner size={13} /> Suppression…</> : "Supprimer définitivement"}
               </button>
             </footer>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
