@@ -16,6 +16,7 @@ import { salesMetrics } from "@/lib/sales-metrics";
 import { tiersLedger } from "@/lib/tiers-ledger";
 import { canSeeTiersBalance } from "@/lib/tiers-balance";
 import { syncStockVariation } from "@/lib/stock-accounting";
+import { internalTransferReferences } from "@/lib/cash-transfers";
 import { canResetData } from "@/lib/data-reset";
 import { canUseCoffre } from "@/lib/coffre";
 import { canSeePieces } from "@/lib/accounting-piece";
@@ -442,12 +443,12 @@ export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[
   const skip = Promise.resolve(null);
 
   if (pnl || accounting) await syncStockVariation(companyId);
-  const [salesAgg, qtyAgg, orders, cashMv, bankMv, rec, pay, stockAgg, openSessions, bankBal, marginLines, accLines] = await Promise.all([
+  const [salesAgg, qtyAgg, orders, cashMv, internalRefs, rec, pay, stockAgg, openSessions, bankBal, marginLines, accLines] = await Promise.all([
     sales ? prisma.salesDocument.aggregate({ where: todayInvoices, _sum: { total: true } }) : skip,
     sales ? prisma.documentLine.aggregate({ where: { document: todayInvoices }, _sum: { quantity: true } }) : skip,
     sales ? prisma.salesDocument.count({ where: { companyId, agencyId: { in: agencyIds }, type: DocType.ORDER, status: DocStatus.VALIDATED } }) : skip,
-    cash ? prisma.cashMovement.groupBy({ by: ["direction"], where: { createdAt: { gte: day, lt: nextDay }, session: { register: { agencyId: { in: agencyIds } } } }, _sum: { amount: true } }) : skip,
-    bank ? prisma.bankTransaction.groupBy({ by: ["type"], where: { transactionDate: { gte: day, lt: nextDay }, account: { companyId, OR: [{ agencyId: null }, { agencyId: { in: agencyIds } }] } }, _sum: { amount: true } }) : skip,
+    cash ? prisma.cashMovement.findMany({ where: { createdAt: { gte: day, lt: nextDay }, session: { register: { agencyId: { in: agencyIds } } } }, select: { direction: true, amount: true, reason: true, reference: true } }) : skip,
+    cash ? internalTransferReferences(companyId) : skip,
     // Créances / dettes = soldes comptables des comptes de tiers (comme la balance tiers).
     tiersR ? tiersLedger(companyId, "customer", { agencyIds: ctx.agency ? [ctx.agency.id] : null }) : skip,
     tiersP ? tiersLedger(companyId, "supplier", { agencyIds: ctx.agency ? [ctx.agency.id] : null }) : skip,
@@ -472,19 +473,18 @@ export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[
     ] });
   }
 
-  // Bloc 2 — mouvements de trésorerie et tiers
+  // Bloc 2 — espèces entrées / sorties (hors virements entre caisses) et tiers
   const rows2: ClassicKpi[] = [];
-  if (cash || bank) {
+  if (cash) {
     let inn = 0, out = 0;
-    for (const g of cashMv ?? []) {
-      if (g.direction === "IN") inn += n(g._sum.amount);
-      else out += n(g._sum.amount);
+    for (const m of cashMv ?? []) {
+      if (m.reference && internalRefs?.has(m.reference)) continue;
+      // Fond de caisse : passe du coffre à la caisse qui ouvre.
+      if (m.reason?.startsWith("Fond de caisse")) continue;
+      if (m.direction === "IN") inn += n(m.amount);
+      else out += n(m.amount);
     }
-    for (const g of bankMv ?? []) {
-      if (g.type === "DEPOSIT" || g.type === "TRANSFER_IN") inn += n(g._sum.amount);
-      else out += n(g._sum.amount);
-    }
-    rows2.push({ label: "Caisse/Banque ENTRÉES", value: int(inn) }, { label: "SORTIES", value: int(out) });
+    rows2.push({ label: "Caisse ENTRÉES", value: int(inn) }, { label: "SORTIES", value: int(out) });
   }
   if (tiersR && rec) rows2.push({ label: "Créances", value: int(rec.general.debit - rec.general.credit) });
   if (tiersP && pay) rows2.push({ label: "Dettes", value: int(pay.general.credit - pay.general.debit) });

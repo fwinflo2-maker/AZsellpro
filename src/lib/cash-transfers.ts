@@ -75,6 +75,15 @@ export async function safeTransferReferences(companyId: string): Promise<Set<str
   return new Set(rows.map((r) => r.value as unknown as CashTransfer).filter((t) => t.destination === "head_office").map((t) => t.reference));
 }
 
+/**
+ * Références des transferts qui ne font ni entrer ni sortir d'espèces de
+ * l'entreprise : de caisse à caisse (coffre compris) et transferts annulés.
+ */
+export async function internalTransferReferences(companyId: string): Promise<Set<string>> {
+  const rows = await prisma.companySetting.findMany({ where: { companyId, key: { startsWith: PREFIX } }, select: { value: true } });
+  return new Set(rows.map((r) => r.value as unknown as CashTransfer).filter((t) => t.destination !== "bank" || t.status === "cancelled").map((t) => t.reference));
+}
+
 export async function listDestinationBanks(companyId: string) {
   return prisma.bankAccount.findMany({ where: { companyId, isActive: true }, select: { id: true, name: true, bankName: true }, orderBy: { name: "asc" } });
 }
