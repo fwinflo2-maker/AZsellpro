@@ -10,6 +10,8 @@ export function PdfPreviewButton({ url, title, className, label = "Aperçu PDF",
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDialogElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
+  // Sans lecteur PDF intégré (application de bureau, téléphone), le cadre resterait blanc.
+  const noViewer = open && typeof navigator !== "undefined" && navigator.pdfViewerEnabled === false;
   useEffect(() => {
     if (open && ref.current && !ref.current.open) ref.current.showModal();
   }, [open]);
@@ -21,12 +23,20 @@ export function PdfPreviewButton({ url, title, className, label = "Aperçu PDF",
           <header>
             <b>Aperçu PDF — {title}</b>
             <span>
-              <button type="button" className="btn btn-secondary btn-sm" onClick={() => { try { frame.current?.contentWindow?.print(); } catch { /* le lecteur PDF du navigateur bloque parfois */ } }}><Printer size={13} /> Imprimer</button>
+              {!noViewer && <button type="button" className="btn btn-secondary btn-sm" onClick={() => { try { frame.current?.contentWindow?.print(); } catch { /* le lecteur PDF du navigateur bloque parfois */ } }}><Printer size={13} /> Imprimer</button>}
               <a className="btn btn-secondary btn-sm" href={url} download><Download size={13} /> Télécharger</a>
               <button type="button" className="icon-btn" onClick={() => ref.current?.close()} aria-label="Fermer l'aperçu"><X size={15} /></button>
             </span>
           </header>
-          <iframe ref={frame} src={url} title={`Aperçu PDF ${title}`} />
+          {noViewer ? (
+            <div style={{ padding: 32, textAlign: "center" }}>
+              <p>Cet appareil ne peut pas afficher un PDF dans l&apos;application.</p>
+              <p><a className="btn btn-primary" href={url} download><Download size={14} /> Télécharger le PDF</a></p>
+              <p style={{ color: "var(--muted)", fontSize: 12.5 }}>Ouvrez ensuite le fichier enregistré pour le lire et l&apos;imprimer.</p>
+            </div>
+          ) : (
+            <iframe ref={frame} src={url} title={`Aperçu PDF ${title}`} />
+          )}
         </dialog>
       )}
     </>
