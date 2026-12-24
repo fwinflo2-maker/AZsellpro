@@ -238,6 +238,7 @@ export async function createSalesDocument(
     const { subtotal, taxTotal, total, discount } = applyDiscount(computed, input.discount, ctx.remiseLimitPct);
 
     const reference = await nextReference(tx, ctx.companyId, SEQ_BY_TYPE[input.type], null);
+    const issueDate = input.issueDate ?? new Date();
 
     const doc = await tx.salesDocument.create({
       data: {
@@ -247,8 +248,9 @@ export async function createSalesDocument(
         status: DocStatus.DRAFT,
         reference,
         customerId: customer.id,
-        issueDate: input.issueDate ?? new Date(),
-        dueDate: input.dueDate ?? null,
+        issueDate,
+        // Une échéance ne précède jamais la date de la pièce.
+        dueDate: input.dueDate && input.dueDate < issueDate ? issueDate : input.dueDate ?? null,
         paymentMethod: input.paymentMethod ?? null,
         subtotal,
         discount,
@@ -573,6 +575,7 @@ export async function convertSalesDocument(
     if (existing) throw new Error(`Ce document a déjà été converti (${existing.reference}).`);
 
     const reference = await nextReference(tx, ctx.companyId, SEQ_BY_TYPE[target], null);
+    const today = new Date();
     const created = await tx.salesDocument.create({
       data: {
         companyId: ctx.companyId,
@@ -581,9 +584,9 @@ export async function convertSalesDocument(
         status: DocStatus.DRAFT,
         reference,
         customerId: doc.customerId,
-        issueDate: new Date(),
+        issueDate: today,
         // La date d'un devis est sa limite de validité, pas une échéance de paiement.
-        dueDate: quoteToInvoice ? null : doc.dueDate,
+        dueDate: quoteToInvoice ? null : doc.dueDate && doc.dueDate < today ? today : doc.dueDate,
         subtotal: doc.subtotal,
         taxTotal: doc.taxTotal,
         total: doc.total,

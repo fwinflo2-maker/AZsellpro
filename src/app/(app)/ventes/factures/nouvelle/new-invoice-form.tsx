@@ -116,10 +116,17 @@ const inputStyle: CSSProperties = {
   color: "var(--ink)",
 };
 
+/** Calcul en UTC : à minuit heure locale, la conversion reculait la date d'un jour. */
 function addDays(iso: string, days: number): string {
-  const d = new Date(`${iso}T00:00:00`);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${iso}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+/** Échéance par défaut : le jour même au comptoir, sinon le délai du client. */
+function defaultDueDate(customer: CustomerInfo | null | undefined, issueDate: string): string {
+  return customer?.isCounter ? issueDate : addDays(issueDate, customer?.paymentTermsDays ?? 30);
 }
 
 /** Saisies terminées depuis ce poste (les données serveur déjà chargées peuvent encore les contenir). */
@@ -204,9 +211,9 @@ function InvoiceForm(props: InvoiceFormProps & {
   const [customerOpen, setCustomerOpen] = useState(false);
   const [agencyId, setAgencyId] = useState(props.source?.agencyId ?? props.defaultAgencyId);
   const [issueDate, setIssueDate] = useState(props.today);
-  const [dueDate, setDueDate] = useState(addDays(props.today, props.customers[0]?.paymentTermsDays ?? 30));
-  const [dueDateTouched, setDueDateTouched] = useState(false);
   const initialCustomer = props.customers.find((c) => c.id === (props.initialCustomerId ?? props.customers[0]?.id));
+  const [dueDate, setDueDate] = useState(() => defaultDueDate(initialCustomer, props.today));
+  const [dueDateTouched, setDueDateTouched] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<string>(initialCustomer?.isCounter ? "cash" : "bank");
   const [salesRepId, setSalesRepId] = useState<string>("");
   const [buyerName, setBuyerName] = useState<string>(props.source?.buyerName ?? "");
@@ -291,8 +298,16 @@ function InvoiceForm(props: InvoiceFormProps & {
       setDueDate(issueDate);
       setPaymentMethod("cash");
     } else if (c && !dueDateTouched) {
-      setDueDate(addDays(issueDate, c.paymentTermsDays));
+      setDueDate(defaultDueDate(c, issueDate));
     }
+  }
+
+  /** L'échéance suit la date de facture et ne la précède jamais. */
+  function changeIssueDate(value: string) {
+    setIssueDate(value);
+    if (!value) return;
+    if (!dueDateTouched) setDueDate(defaultDueDate(customer, value));
+    else if (dueDate && dueDate < value) setDueDate(value);
   }
 
   function updateLine(key: number, patch: Partial<Line>) {
@@ -381,7 +396,9 @@ function InvoiceForm(props: InvoiceFormProps & {
       if (props.customers.some((c) => c.id === id)) setCustomerId(id);
       if (props.agencies.some((a) => a.id === s.agencyId)) setAgencyId(s.agencyId);
       setIssueDate(s.issueDate);
-      setDueDate(s.dueDate);
+      // Une saisie gardée avant le correctif peut porter une échéance décalée.
+      const savedCustomer = props.customers.find((c) => c.id === id);
+      setDueDate(!s.dueDateTouched ? defaultDueDate(savedCustomer, s.issueDate) : s.dueDate < s.issueDate ? s.issueDate : s.dueDate);
       setDueDateTouched(s.dueDateTouched);
       setPaymentMethod(s.paymentMethod);
       setSalesRepId(s.salesRepId);
@@ -892,7 +909,7 @@ function InvoiceForm(props: InvoiceFormProps & {
 
                 <label className="field">
                   <span>Date de facture</span>
-                  <input style={inputStyle} type="date" value={issueDate} onChange={(e) => setIssueDate(e.target.value)} />
+                  <input style={inputStyle} type="date" value={issueDate} onChange={(e) => changeIssueDate(e.target.value)} />
                 </label>
 
                 <label className="field">
@@ -901,6 +918,8 @@ function InvoiceForm(props: InvoiceFormProps & {
                     style={inputStyle}
                     type="date"
                     value={dueDate}
+                    min={issueDate}
+                    onBlur={() => { if (dueDate && dueDate < issueDate) setDueDate(issueDate); }}
                     onChange={(e) => {
                       setDueDate(e.target.value);
                       setDueDateTouched(true);

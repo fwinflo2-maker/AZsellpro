@@ -161,6 +161,9 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
 
   if (kind === "sales") {
     const d = await salesDraft(ctx, id);
+    // Une échéance ne précède jamais la date de la pièce.
+    const due = toDate(input.dueDate);
+    const dueDate = due && due < date ? date : due;
     if (input.partyId !== d.customerId) {
       const next = await prisma.customer.findFirst({ where: { id: input.partyId, companyId, isActive: true } });
       if (!next) throw new Error("Client introuvable ou inactif.");
@@ -176,7 +179,7 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
       // Verrou : le document ne doit pas avoir changé d'état au moment d'écrire.
       const locked = await tx.salesDocument.updateMany({
         where: { id: d.id, status: d.status },
-        data: { customerId: input.partyId, issueDate: date, dueDate: toDate(input.dueDate), subtotal: totals.subtotal, discount: totals.discount, taxTotal: totals.taxTotal, total: totals.total },
+        data: { customerId: input.partyId, issueDate: date, dueDate, subtotal: totals.subtotal, discount: totals.discount, taxTotal: totals.taxTotal, total: totals.total },
       });
       if (!locked.count) throw new Error("Ce document vient de changer d'état : rouvrez-le.");
       await tx.documentLine.deleteMany({ where: { documentId: d.id } });
@@ -189,7 +192,7 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
     });
     if (d.status !== DocStatus.DRAFT) {
       if (d.type !== DocType.INVOICE) return `${d.reference} modifié.`;
-      return correctInvoice(ctx, d.id, { customerId: input.partyId, date, dueDate: toDate(input.dueDate), lines: result.computed.lines, totals: result.totals });
+      return correctInvoice(ctx, d.id, { customerId: input.partyId, date, dueDate, lines: result.computed.lines, totals: result.totals });
     }
     const remise = result.totals.discount + result.computed.lines.reduce((s, l) => s + l.quantity * l.unitPrice * (l.discount / 100), 0);
     const direct = d.type === DocType.INVOICE && ctx.can("sales", "validate") && ctx.withinApprovalLimit(result.totals.total);
