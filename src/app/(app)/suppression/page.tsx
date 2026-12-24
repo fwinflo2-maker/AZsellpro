@@ -20,8 +20,8 @@ export default async function PurgePage() {
     <Window
       domain="ventes"
       eyebrow="Administrateur principal"
-      title="Suppression sans trace"
-      subtitle="Les pièces sont classées par catégorie, brouillons compris. Une pièce supprimée disparaît des listes et du journal d'audit de l'entreprise. Celles qui ont déjà touché le stock, la caisse ou la comptabilité sont verrouillées, avec la raison. Les devis, même validés, se suppriment : la facture ou la commande qui en est issue est conservée."
+      title="Suppression"
+      subtitle="Les pièces sont classées par catégorie, brouillons compris. Une pièce supprimée disparaît des listes et du journal d'audit de l'entreprise. Celles qui ont déjà touché le stock, la caisse ou la comptabilité sont verrouillées, avec la raison. Les devis, même validés, se suppriment : la facture ou la commande qui en est issue est conservée. Exception : les règlements clients et fournisseurs gardent leur trace (écriture inverse en comptabilité et ligne au journal d'audit) ; la facture, la caisse et la banque sont corrigées."
       icon={Trash2}
     >
       <PurgeList rows={rows.map((r) => ({ ...r, date: dateFr(r.date), total: amount(r.total) }))} />

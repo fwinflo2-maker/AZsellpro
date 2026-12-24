@@ -1,6 +1,10 @@
 // Suppression sans trace visible, réservée à l'administrateur principal.
 //
-// Ne concerne QUE les pièces qui n'ont rien produit : devis, commandes clients,
+// Exception : les règlements clients et fournisseurs, proposés sur la même page,
+// gardent leur trace. Ils passent par `lib/god-cancel.ts` (écriture inverse et
+// ligne d'audit visible par l'entreprise).
+//
+// Sans trace, ne concerne QUE les pièces qui n'ont rien produit : devis, commandes clients,
 // bons de livraison (la validation ne touche ni stock ni comptabilité), factures
 // et avoirs en brouillon, commandes fournisseurs sans réception ni facture.
 // Une pièce qui a mouvementé le stock, la caisse ou la comptabilité est refusée.
@@ -17,11 +21,12 @@ import { logAudit } from "@/lib/audit";
 import { PRINCIPAL_AUDIT_ENTITY, PURGE_AUDIT_ACTION } from "@/lib/principal-admin";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
 import { copyCounterLinks } from "@/lib/counter-buyers";
+import { removeCustomerPayment, removeSupplierPayment } from "@/lib/god-cancel";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
 export const canPurge = (ctx: SessionContext) => ctx.isPrincipal || ctx.godMode;
 
-export type PurgeKind = "sale" | "purchase";
+export type PurgeKind = "sale" | "purchase" | "customer_payment" | "supplier_payment";
 
 export interface PurgeRow {
   kind: PurgeKind;
@@ -49,6 +54,38 @@ const STATUS_LABEL: Record<string, string> = {
   ORDERED: "Envoyée", PARTIALLY_RECEIVED: "Reçue en partie", RECEIVED: "Reçue", INVOICED: "Facturée",
 };
 
+const METHOD_LABEL: Record<string, string> = { cash: "Espèces", bank: "Virement bancaire", mobile_money: "Mobile Money", check: "Chèque" };
+const paymentStatus = (method: string, invoice: string | undefined) => `${METHOD_LABEL[method] ?? method}${invoice ? ` — ${invoice}` : ""}`;
+
+async function listPayments(companyId: string, agencyId: { in: string[] }): Promise<PurgeRow[]> {
+  const [received, paid] = await Promise.all([
+    prisma.customerPayment.findMany({
+      where: { companyId, agencyId },
+      include: { customer: { select: { name: true } }, document: { select: { reference: true } } },
+      orderBy: { paidAt: "desc" },
+      take: 500,
+    }),
+    prisma.supplierPayment.findMany({
+      where: { companyId, agencyId },
+      include: { supplier: { select: { name: true } }, invoice: { select: { reference: true } } },
+      orderBy: { paidAt: "desc" },
+      take: 500,
+    }),
+  ]);
+  return [
+    ...received.map((p): PurgeRow => ({
+      kind: "customer_payment", id: p.id, reference: p.reference || p.document?.reference || "Avance", label: "Règlements clients",
+      tiers: p.customer.name, date: p.paidAt, total: Number(p.amount), status: paymentStatus(p.method, p.document?.reference),
+      blocked: Number(p.amount) <= 0 ? "Remboursement client : ne se supprime pas" : null, linked: null,
+    })),
+    ...paid.map((p): PurgeRow => ({
+      kind: "supplier_payment", id: p.id, reference: p.reference || p.invoice?.reference || "Avance", label: "Règlements fournisseurs",
+      tiers: p.supplier.name, date: p.paidAt, total: Number(p.amount), status: paymentStatus(p.method, p.invoice?.reference),
+      blocked: null, linked: null,
+    })),
+  ];
+}
+
 export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
   const companyId = ctx.companyId!;
   const agencyId = { in: scopeAgencyIds(ctx) };
@@ -70,6 +107,7 @@ export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
       take: 500,
     }),
   ]);
+  const payments = await listPayments(companyId, agencyId);
   const docs = groups.flat();
   const listed = new Map(docs.map((d) => [d.id, d]));
   const children = docs.length
@@ -111,6 +149,7 @@ export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
       blocked: !FREE_PURCHASE.includes(o.status) || o.lines.some((l) => Number(l.received) !== 0) ? "Déjà réceptionnée ou facturée" : null,
       linked: null,
     })),
+    ...payments,
   ];
 }
 
@@ -193,6 +232,13 @@ async function purgePurchase(ctx: SessionContext, id: string): Promise<string> {
   });
 }
 
+const REMOVE: Record<PurgeKind, (ctx: SessionContext, id: string) => Promise<string>> = {
+  sale: purgeSale,
+  purchase: purgePurchase,
+  customer_payment: (ctx, id) => removeCustomerPayment(ctx, id, { visible: true }),
+  supplier_payment: (ctx, id) => removeSupplierPayment(ctx, id, { visible: true }),
+};
+
 /** Supprime les pièces choisies. Plusieurs passes : une pièce fille libère sa pièce d'origine. */
 export async function purgeRecords(ctx: SessionContext, targets: { kind: PurgeKind; id: string }[]) {
   if (!canPurge(ctx) || !ctx.companyId) throw new Error("Réservé à l'administrateur principal.");
@@ -205,7 +251,7 @@ export async function purgeRecords(ctx: SessionContext, targets: { kind: PurgeKi
     errors = [];
     for (const t of remaining) {
       try {
-        done.push(await (t.kind === "purchase" ? purgePurchase(ctx, t.id) : purgeSale(ctx, t.id)));
+        done.push(await REMOVE[t.kind](ctx, t.id));
       } catch (e) {
         failed.push(t);
         errors.push(e instanceof Error ? e.message : "Suppression impossible.");

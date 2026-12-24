@@ -86,7 +86,8 @@ export async function cancelSalesDocument(ctx: SessionContext, id: string, motif
 
 // ─── Règlements ──────────────────────────────────────────────────────────────
 
-export async function removeCustomerPayment(ctx: SessionContext, id: string): Promise<string> {
+/** `visible` : la ligne d'audit reste au journal de l'entreprise, sans nom de compte (`visibleAudit` masque l'administrateur principal). */
+export async function removeCustomerPayment(ctx: SessionContext, id: string, { visible = false } = {}): Promise<string> {
   adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
@@ -116,14 +117,14 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string): Pr
     await reverse(tx, { companyId, agencyId: p.agencyId, userId, sourceType: "payment", sourceId: p.id, reference: p.reference, label: `Annulation paiement ${p.customer.name}` });
     await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "payment", sourceId: p.id, label: `Règlement ${p.customer.name}`, date: p.paidAt });
     await logAudit({
-      companyId, userId, agencyId: p.agencyId, action: "delete", entity: "customer_payment", entityId: p.id,
+      companyId, userId: visible ? null : userId, agencyId: p.agencyId, action: "delete", entity: "customer_payment", entityId: p.id,
       detail: `Règlement supprimé — ${amount} FCFA — ${p.customer.name}`,
     }, tx);
   }, { timeout: 30_000 });
   return "Règlement supprimé.";
 }
 
-export async function removeSupplierPayment(ctx: SessionContext, id: string): Promise<string> {
+export async function removeSupplierPayment(ctx: SessionContext, id: string, { visible = false } = {}): Promise<string> {
   adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
@@ -149,7 +150,7 @@ export async function removeSupplierPayment(ctx: SessionContext, id: string): Pr
     await reverse(tx, { companyId, agencyId: p.agencyId, userId, sourceType: "supplier_payment", sourceId: p.id, reference: p.reference, label: `Annulation paiement fournisseur ${p.supplier.name}` });
     await syncPaymentBank(tx, { companyId, agencyId: p.agencyId, sourceType: "supplier_payment", sourceId: p.id, label: `Paiement ${p.supplier.name}`, date: p.paidAt });
     await logAudit({
-      companyId, userId, agencyId: p.agencyId, action: "delete", entity: "supplier_payment", entityId: p.id,
+      companyId, userId: visible ? null : userId, agencyId: p.agencyId, action: "delete", entity: "supplier_payment", entityId: p.id,
       detail: `Paiement fournisseur supprimé — ${amount} FCFA — ${p.supplier.name}`,
     }, tx);
   }, { timeout: 30_000 });

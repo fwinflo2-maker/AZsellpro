@@ -19,7 +19,7 @@ export interface PurgeListRow {
   linked: string | null;
 }
 
-const CATEGORIES = ["Devis", "Commandes clients", "Bons de livraison", "Factures en brouillon", "Avoirs en brouillon", "Commandes fournisseurs"];
+const CATEGORIES = ["Devis", "Commandes clients", "Bons de livraison", "Factures en brouillon", "Avoirs en brouillon", "Commandes fournisseurs", "Règlements clients", "Règlements fournisseurs"];
 
 export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -53,7 +53,10 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
 
   async function remove() {
     const refs = chosen.slice(0, 15).map((r) => r.reference).join(", ");
-    if (!await askConfirm(`Supprimer définitivement ${chosen.length} pièce(s) ?\n${refs}${chosen.length > 15 ? "…" : ""}\n\nCette action est irréversible.`)) return;
+    const paid = chosen.some((r) => r.kind === "customer_payment" || r.kind === "supplier_payment")
+      ? "\nLes règlements gardent leur trace : écriture inverse en comptabilité et ligne au journal d'audit."
+      : "";
+    if (!await askConfirm(`Supprimer définitivement ${chosen.length} pièce(s) ?\n${refs}${chosen.length > 15 ? "…" : ""}\n${paid}\nCette action est irréversible.`)) return;
     start(async () => {
       setResult(await purgeAction(chosen.map((r) => ({ kind: r.kind, id: r.id }))));
       setSelected(new Set());
@@ -64,7 +67,7 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
     <div style={{ display: "grid", gap: 14 }}>
       {result && <p className="rpt-note" role={result.ok ? "status" : "alert"}>{result.message}</p>}
       <section className="card" style={{ display: "flex", flexWrap: "wrap", gap: 10, padding: 16 }}>
-        <label className="field" style={{ flex: "1 1 220px", marginBottom: 0 }}><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="N° de pièce, client ou fournisseur" aria-label="Rechercher une pièce" /></label>
+        <label className="field" style={{ flex: "1 1 220px", marginBottom: 0 }}><input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="N° de pièce, référence, client ou fournisseur" aria-label="Rechercher une pièce" /></label>
         <label className="field" style={{ flex: "0 1 230px", marginBottom: 0 }}><select value={type} onChange={(e) => setType(e.target.value)} aria-label="Catégorie">
           <option value="">Toutes les catégories</option>
           {CATEGORIES.map((label) => <option key={label}>{label}</option>)}
