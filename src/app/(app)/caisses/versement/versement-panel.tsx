@@ -20,6 +20,9 @@ const STATUS = { pending: ["À vérifier", "amber"], verified: ["Vérifié", "gr
 
 export function VersementPanel(props: {
   openSessions: CashSession[];
+  origins: { id: string; name: string; agencyId: string; agencyName: string; sessionId: string; balance: number }[];
+  /** Agence affichée en haut de l'écran (vide : toutes). */
+  agencyId: string;
   banks: { id: string; name: string; bankName: string | null }[];
   registers: { id: string; name: string; agencyName: string; isOpen: boolean }[];
   /** Écritures SYSCOHADA de chaque transfert. */
@@ -31,15 +34,18 @@ export function VersementPanel(props: {
   myAgencyIds: string[];
 }) {
   const router = useRouter();
-  const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
+  const [originId, setOriginId] = useState(() => (
+    props.origins.find((o) => o.sessionId && o.agencyId === props.agencyId) ?? props.origins.find((o) => o.sessionId) ?? props.origins[0]
+  )?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [targetId, setTargetId] = useState("");
   const [receiving, setReceiving] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
-  const destinations = props.registers.filter((r) => r.id !== session?.registerId);
+  const origin = props.origins.find((o) => o.id === originId) ?? null;
+  const open = !!origin?.sessionId;
+  const destinations = props.registers.filter((r) => r.id !== originId);
   const target = destinations.find((r) => r.id === targetId && r.isOpen) ?? null;
   const bank = props.banks.find((b) => `bank:${b.id}` === targetId) ?? null;
   const targetName = bank ? `Banque ${bank.name}` : target ? target.name : "Caisse coffre";
@@ -67,10 +73,10 @@ export function VersementPanel(props: {
   function submit(e: FormEvent) {
     e.preventDefault();
     const a = Number(amountV);
-    if (!session) return setError("Aucune caisse ouverte.");
+    if (!origin?.sessionId) return setError("Cette caisse est fermée : ouvrez sa session avant de transférer.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     run(
-      () => declareTransferAction({ sessionId: session.id, targetRegisterId: target?.id, bankAccountId: bank?.id, amount: a }),
+      () => declareTransferAction({ sessionId: origin.sessionId, targetRegisterId: target?.id, bankAccountId: bank?.id, amount: a }),
       (ref) => bank ? `Transfert ${ref} enregistré : le dépôt en banque est à confirmer.` : `Transfert ${ref} enregistré : la somme est dans ${target ? target.name : "la caisse coffre"}.`,
       () => setAmountV(""),
     );
@@ -84,19 +90,19 @@ export function VersementPanel(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouveau transfert de fonds</h2><p>De la caisse de facturation vers le coffre-fort, une autre caisse ou une banque.</p></div></header>
             <div className="card-body">
-              {props.openSessions.length === 0 ? (
-                <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le transfert se fait avant la clôture).</p>
+              {props.origins.length === 0 ? (
+                <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Gérer les caisses</Link>.</p>
               ) : (
                 <>
                   <CashFlowVisual
-                    from={{ icon: Wallet, label: "Origine", name: session?.register ?? "—" }}
+                    from={{ icon: Wallet, label: "Origine", name: origin?.name ?? "—" }}
                     to={{ icon: bank ? Landmark : target ? Wallet : Vault, label: "Destination", name: targetName }}
                     value={Number(amountV)}
                   />
                   <div className="form-grid-2">
                     <label className="field"><span>Caisse d&apos;origine *</span>
-                      <select style={fieldInput} value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
-                        {props.openSessions.map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                      <select style={fieldInput} value={originId} onChange={(e) => { setOriginId(e.target.value); setAmountV(""); setError(null); }}>
+                        {props.origins.map((o) => <option key={o.id} value={o.id}>{o.name} — {o.agencyName}{o.sessionId ? "" : " (fermée)"}</option>)}
                       </select>
                     </label>
                     <label className="field"><span>Destination *</span>
@@ -116,10 +122,15 @@ export function VersementPanel(props: {
                       Pour transférer vers la banque, <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>créez d&apos;abord un compte bancaire</Link>.
                     </p>
                   )}
-                  {session && (
+                  {origin && open && (
                     <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
-                      Solde de {session.register} : <b className="num">{amount(session.theoretical)} FCFA</b>{" "}
-                      <button type="button" className="link-btn" onClick={() => setAmountV(String(session.theoretical))}>Transférer la totalité</button>
+                      Solde de {origin.name} : <b className="num">{amount(origin.balance)} FCFA</b>{" "}
+                      <button type="button" className="link-btn" onClick={() => setAmountV(String(origin.balance))}>Transférer la totalité</button>
+                    </p>
+                  )}
+                  {origin && !open && (
+                    <p role="status" style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
+                      {origin.name} est fermée : <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>ouvrez sa session</Link> pour transférer des fonds.
                     </p>
                   )}
                 </>
@@ -127,7 +138,7 @@ export function VersementPanel(props: {
             </div>
             <EntryHint debit={bank ? "585 Virements de fonds" : `571 ${targetName}`} credit="571 Caisse d'origine" note={bank ? "À la réception : débit 521 Banque · crédit 585." : "Passe par le 585 Virements de fonds ; les fonds arrivent dès l'enregistrement."} />
             <footer className="win-form-foot">
-              <button type="submit" className="btn btn-primary" disabled={pending || !session}>
+              <button type="submit" className="btn btn-primary" disabled={pending || !open}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le transfert"}
               </button>
             </footer>

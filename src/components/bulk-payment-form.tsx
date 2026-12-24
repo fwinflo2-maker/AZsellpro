@@ -8,7 +8,7 @@ import { UserRound, Wallet, Truck } from "lucide-react";
 import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Spinner } from "@/components/spinner";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
-import { amount } from "@/lib/format";
+import { amount, dateFr } from "@/lib/format";
 
 type Method = "cash" | "bank" | "mobile_money" | "check";
 
@@ -24,6 +24,8 @@ export function BulkPaymentForm(props: {
   banks: { id: string; name: string; bankName: string | null }[];
   defaultMethod: Method;
   submitLabel: string;
+  /** Date du règlement, affichée (le règlement est daté du jour). */
+  date?: string;
   /** Un montant supérieur au dû reste en avance (clients). */
   allowSurplus?: boolean;
   onPay: (input: { partyId: string; agencyId: string; method: Method; amount: number; reference?: string; bankAccountId?: string }) => Promise<BulkResult>;
@@ -112,6 +114,11 @@ export function BulkPaymentForm(props: {
           </select>
         </label>
         <div className="form-grid-2">
+          {props.date && (
+            <label className="field" style={{ gridColumn: "1 / -1" }}><span>Date du règlement</span>
+              <input style={fieldInput} value={dateFr(props.date)} readOnly />
+            </label>
+          )}
           <label className="field"><span>Montant global (FCFA) *</span>
             <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
           </label>
@@ -137,10 +144,10 @@ export function BulkPaymentForm(props: {
         </div>
         {selected && value > 0 && (
           <table className="tbl tbl-compact">
-            <thead><tr><th>Facture</th><th className="num">Reste</th><th className="num">Imputé</th></tr></thead>
+            <thead><tr><th>Facture</th><th>Date</th><th className="num">Reste</th><th className="num">Imputé</th></tr></thead>
             <tbody>
-              {parts.map((p) => <tr key={p.reference}><td className="num">{p.reference}</td><td className="num">{amount(p.rest)}</td><td className="num cell-strong">{amount(p.paid)}</td></tr>)}
-              {surplus > 0.005 && props.allowSurplus && <tr><td>Avance sur le compte</td><td /><td className="num cell-strong">{amount(surplus)}</td></tr>}
+              {parts.map((p) => <tr key={p.reference}><td className="num">{p.reference}</td><td>{dateFr(p.date)}</td><td className="num">{amount(p.rest)}</td><td className="num cell-strong">{amount(p.paid)}</td></tr>)}
+              {surplus > 0.005 && props.allowSurplus && <tr><td>Avance sur le compte</td><td /><td /><td className="num cell-strong">{amount(surplus)}</td></tr>}
             </tbody>
           </table>
         )}

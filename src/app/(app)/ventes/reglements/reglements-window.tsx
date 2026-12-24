@@ -8,7 +8,7 @@ import { HandCoins, UserRound, Wallet, Landmark } from "lucide-react";
 import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
-import { amount } from "@/lib/format";
+import { amount, dateFr } from "@/lib/format";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { registerGlobalPaymentAction, registerPaymentAction } from "../actions";
 import { BulkPaymentForm } from "@/components/bulk-payment-form";
@@ -17,7 +17,7 @@ import { STATUS_PILL, type SalesDoc } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; counterId: string | null; history?: ReactNode; banks: { id: string; name: string; bankName: string | null }[] }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; counterId: string | null; history?: ReactNode; today: string; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [mode, setMode] = useState<"global" | "facture">(initial ? "facture" : "global");
@@ -84,6 +84,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
         {props.canPay && mode === "global" && (
           <BulkPaymentForm
             partyLabel="Client"
+            date={props.today}
             banks={props.banks}
             defaultMethod="cash"
             allowSurplus
@@ -104,7 +105,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
               <label className="field"><span>Facture *</span>
                 <select style={fieldInput} value={docId} onChange={(e) => pick(e.target.value)} autoFocus>
                   <option value="">— Choisir une facture —</option>
-                  {props.invoices.map((d) => <option key={d.id} value={d.id}>{d.reference} — {d.customer} — reste {amount(rest(d))} FCFA</option>)}
+                  {props.invoices.map((d) => <option key={d.id} value={d.id}>{d.reference} du {dateFr(d.date)} — {d.customer} — reste {amount(rest(d))} FCFA</option>)}
                 </select>
               </label>
               {selected && (
@@ -113,6 +114,9 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
                 </p>
               )}
               <div className="form-grid-2">
+                <label className="field" style={{ gridColumn: "1 / -1" }}><span>Date du règlement</span>
+                  <input style={fieldInput} value={dateFr(props.today)} readOnly />
+                </label>
                 <label className="field"><span>Montant reçu (FCFA) *</span>
                   <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
                 </label>
@@ -152,18 +156,19 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
           </header>
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Référence</th><th>Client</th><th>Échéance</th><th className="num">Reste</th><th>Statut</th></tr></thead>
+              <thead><tr><th>Référence</th><th>Date</th><th>Client</th><th>Échéance</th><th className="num">Reste</th><th>Statut</th></tr></thead>
               <tbody>
                 {list.map((d) => (
                   <tr key={d.id} className={`is-clickable ${docId === d.id ? "is-selected" : ""}`} onClick={() => pick(d.id)}>
                     <td className="cell-strong num">{d.reference}</td>
+                    <td className="cell-muted">{d.date}</td>
                     <td>{d.customer}</td>
                     <td className="cell-muted">{d.dueDate}</td>
                     <td className="num cell-strong">{amount(rest(d))}</td>
                     <td><span className={`pill ${STATUS_PILL[d.statusKey] ?? "gray"}`}><i />{d.status}</span></td>
                   </tr>
                 ))}
-                {list.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune facture à encaisser.</td></tr>}
+                {list.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune facture à encaisser.</td></tr>}
               </tbody>
             </table>
           </div>

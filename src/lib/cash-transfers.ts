@@ -88,6 +88,23 @@ export async function listDestinationRegisters(companyId: string) {
   return rows.map((r) => ({ id: r.id, name: r.name, agencyId: r.agencyId, agencyName: r.agency.name, isOpen: r.sessions.length > 0 }));
 }
 
+/** Caisses d'origine possibles : toutes celles des agences autorisées, ouvertes ou non (coffre exclu). */
+export async function listOriginRegisters(companyId: string, agencyIds: string[]) {
+  const rows = await prisma.cashRegister.findMany({
+    where: { isActive: true, ...notCoffre, agencyId: { in: agencyIds }, agency: { companyId, isActive: true } },
+    select: {
+      id: true, name: true, agencyId: true, agency: { select: { name: true } },
+      sessions: { where: { status: SessionStatus.OPEN }, orderBy: { openedAt: "desc" }, take: 1, select: { id: true, openingAmount: true, movements: { select: { direction: true, amount: true } } } },
+    },
+    orderBy: [{ agency: { name: "asc" } }, { code: "asc" }],
+  });
+  return rows.map((r) => {
+    const open = r.sessions[0];
+    const balance = open ? open.movements.reduce((t, m) => t + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(open.openingAmount)) : 0;
+    return { id: r.id, name: r.name, agencyId: r.agencyId, agencyName: r.agency.name, sessionId: open?.id ?? "", balance: round(balance) };
+  });
+}
+
 /** Écritures SYSCOHADA (comptes débités / crédités) des transferts demandés. */
 export async function transferEntries(companyId: string, ids: string[]) {
   const rows = ids.length ? await prisma.journalEntry.findMany({
