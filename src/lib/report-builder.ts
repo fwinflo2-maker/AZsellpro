@@ -5,6 +5,7 @@
 // Montants de vente HT nets des avoirs (mêmes règles que sales-metrics) ;
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
+import { internalTransferIds } from "@/lib/internal-transfers";
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
 import { DocType } from "@prisma/client";
 import { documentRef, partiesByReference } from "@/lib/movement-party";
@@ -515,7 +516,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       const n = await names(p.companyId);
       const moves = await prisma.cashMovement.findMany({
         where: { createdAt: rangeOf(p), session: { register: { agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
-        select: { createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
+        select: { id: true, createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
         orderBy: { createdAt: "asc" },
         take: 10000,
       });
@@ -527,8 +528,11 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         select: { reference: true, lines: { select: { quantity: true, description: true } } },
       });
       const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
+      const hidden = internalTransferIds(moves.map((m) => ({
+        id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference, register: m.session.register.code,
+      })));
       let balance = 0;
-      const rows: ReportRow[] = moves.map((m) => {
+      const rows: ReportRow[] = moves.filter((m) => !hidden.has(m.id)).map((m) => {
         const a = num(m.amount);
         balance += m.direction === "IN" ? a : -a;
         const items = soldItems.get(saleRef(m.reference));
@@ -549,7 +553,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         rows,
         totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },
         fit: true,
-        note: "Mouvements de la période (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
+        note: "Mouvements de la période, sans les transferts entre caisses (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
       };
     }
 

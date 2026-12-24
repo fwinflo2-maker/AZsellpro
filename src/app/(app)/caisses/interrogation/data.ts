@@ -4,6 +4,7 @@ import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
+import { internalTransferIds } from "@/lib/internal-transfers";
 import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
@@ -443,11 +444,37 @@ export async function loadCashLedger(input: {
   }
   lines.sort((a, b) => a.at.getTime() - b.at.getTime());
 
+  // Toutes caisses : les transferts entre caisses ne s'écrivent pas deux fois.
+  let shown = lines;
+  if (!input.registerId) {
+    const hidden = internalTransferIds(moved.map((m) => ({
+      id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference,
+      register: sessions.find((s) => s.id === m.sessionId)!.registerId,
+    })));
+    // Fond de caisse : la sortie du coffre compense l'ouverture de la caisse servie.
+    const floats = new Map<string, number>();
+    for (const s of sessions) {
+      if (!inPeriod(s.openedAt)) continue;
+      const out = moved.find((m) => !hidden.has(m.id) && m.direction === "OUT" && m.reason === `Fond de caisse ${s.register.name}`.slice(0, 190)
+        && Math.abs(m.createdAt.getTime() - s.openedAt.getTime()) < 60_000 && num(m.amount) <= num(s.openingAmount) + 0.005);
+      if (!out) continue;
+      hidden.add(out.id);
+      floats.set(`open:${s.id}`, num(out.amount));
+    }
+    shown = lines.flatMap((l) => {
+      if (hidden.has(l.id)) return [];
+      const covered = floats.get(l.id);
+      if (covered === undefined) return [l];
+      const rest = round(l.amount - covered);
+      return rest > 0 ? [{ ...l, amount: rest }] : [];
+    });
+  }
+
   let running = opening;
   let totalIn = 0;
   let totalOut = 0;
   const totals = new Map<string, CashAccountTotal>();
-  const all: CashLedgerRow[] = lines.map(({ at, ...line }) => {
+  const all: CashLedgerRow[] = shown.map(({ at, ...line }) => {
     const signed = line.direction === "IN" ? line.amount : -line.amount;
     running = round(running + signed);
     if (signed > 0) totalIn += line.amount;
