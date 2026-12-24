@@ -62,6 +62,7 @@ export async function GET(request: Request) {
 
   const balance = await loadCashBalance({
     companyId: ctx.companyId, agencyIds, range, registerId: view !== "ventes" ? params.get("caisse") ?? "" : "",
+    withoutCoffre: view === "caisse",
   });
 
   if (view === "synthese") {

@@ -5,6 +5,7 @@
 // Montants de vente HT nets des avoirs (mêmes règles que sales-metrics) ;
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
+import { notCoffre } from "@/lib/coffre";
 import { shownTransferCode } from "@/lib/cash-ledger-view";
 import { movementAccounts } from "@/lib/cash-accounts";
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
@@ -516,7 +517,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
     case "brouillard-caisse": {
       const n = await names(p.companyId);
       const moves = await prisma.cashMovement.findMany({
-        where: { createdAt: rangeOf(p), session: { register: { agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
+        where: { createdAt: rangeOf(p), session: { register: { ...notCoffre, agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
         select: { id: true, createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
         orderBy: { createdAt: "asc" },
         take: 10000,
@@ -560,7 +561,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
         rows,
         totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },
         fit: true,
-        note: "Mouvements de la période, transferts entre caisses compris : sortie d'une caisse et entrée dans l'autre (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
+        note: "Mouvements de la période, transferts entre caisses compris, caisse coffre exclue : sortie d'une caisse et entrée dans l'autre (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
       };
     }
 

@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { listSalesReps } from "@/lib/sales-reps";
 import { canInterrogateCash } from "@/lib/classic-home";
+import { COFFRE_CODE } from "@/lib/coffre";
 import {
   CUSTOMER_FAMILY_LABELS,
   loadCashBalance,
@@ -86,7 +87,7 @@ export default async function CashInterrogationPage({
   const rawAgencyId = get("agence");
   const agencyId = agencies.some((a) => a.id === rawAgencyId) ? rawAgencyId : "";
   const agencyIds = agencyId ? [agencyId] : allAgencyIds;
-  const registers = allRegisters.filter((r) => !agencyId || r.agencyId === agencyId);
+  const registers = allRegisters.filter((r) => (!agencyId || r.agencyId === agencyId) && (view !== "caisse" || r.code !== COFFRE_CODE));
   const rawRegisterId = get("caisse");
   const registerId = registers.some((r) => r.id === rawRegisterId) ? rawRegisterId : "";
   const registerDropped = view !== "ventes" && !registerId && allRegisters.some((r) => r.id === rawRegisterId);
@@ -124,7 +125,7 @@ export default async function CashInterrogationPage({
       })
     : null;
 
-  const balance = await loadCashBalance({ companyId: ctx.companyId, agencyIds, range, registerId });
+  const balance = await loadCashBalance({ companyId: ctx.companyId, agencyIds, range, registerId, withoutCoffre: view === "caisse" });
   const balanceStat = <Stat label="Solde en caisse" value={`${amount(balance)} FCFA`} hint={`Au ${dateFr(to)} · sessions non clôturées`} tone="accent" />;
 
   const summary = view === "synthese"

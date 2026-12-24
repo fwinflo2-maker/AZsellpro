@@ -5,6 +5,7 @@ import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
 import { shownTransferCode } from "@/lib/cash-ledger-view";
+import { notCoffre } from "@/lib/coffre";
 import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
@@ -372,6 +373,8 @@ export async function loadCashBalance(input: {
   agencyIds: string[];
   range: { gte: Date; lt: Date };
   registerId: string;
+  /** Le brouillard porte sur les caisses, pas sur la caisse coffre. */
+  withoutCoffre?: boolean;
 }): Promise<number> {
   if (!input.agencyIds.length) return 0;
   const end = localDays(input.range).lt;
@@ -382,6 +385,7 @@ export async function loadCashBalance(input: {
       register: {
         agencyId: { in: input.agencyIds },
         agency: { companyId: input.companyId },
+        ...(input.withoutCoffre ? notCoffre : {}),
         ...(input.registerId ? { id: input.registerId } : {}),
       },
     },
@@ -408,13 +412,15 @@ export async function loadCashLedger(input: {
   const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, transferIn: 0, transferOut: 0, rows: [], byAccount: [], closures: [], totalCount: 0, truncated: false };
   if (!input.agencyIds.length) return empty;
   const period = localDays(input.range);
+  // Ce qui entre au coffre (et sa propre activité) reste au relevé de la caisse coffre.
   const register = {
+    ...notCoffre,
     agencyId: { in: input.agencyIds },
     agency: { companyId: input.companyId },
     ...(input.registerId ? { id: input.registerId } : {}),
   };
   const [opening, sessions] = await Promise.all([
-    loadCashBalance({ ...input, range: { gte: input.range.gte, lt: input.range.gte } }),
+    loadCashBalance({ ...input, withoutCoffre: true, range: { gte: input.range.gte, lt: input.range.gte } }),
     prisma.cashSession.findMany({
       where: { register, openedAt: { lt: period.lt }, OR: [{ closedAt: null }, { closedAt: { gte: period.gte } }] },
       include: {
