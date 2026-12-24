@@ -24,11 +24,26 @@ export function byDay<T extends { date: string; direction: "IN" | "OUT"; amount:
 
 type Account = { id: string | null; code: string; label: string };
 
-/** Écriture de centralisation : la caisse face à chaque compte de contrepartie (débit = crédit). */
+/**
+ * Au brouillard, le 585 « Virements de fonds » (compte de passage) laisse la
+ * place au compte réel de l'autre côté : la banque, sinon la caisse.
+ * `movement` : motif du mouvement ou destination du virement.
+ */
+export function shownTransferCode(...movement: string[]) {
+  return movement.some((t) => /^(versement banque |(vers|depuis) la banque )/i.test(t)) ? "521" : "571";
+}
+
+/**
+ * Écriture de centralisation : la caisse face à chaque compte de contrepartie
+ * (débit = crédit). De caisse à caisse, les mouvements s'annulent sur le compte
+ * de caisse : ils n'y figurent pas.
+ */
 export function centralisation(cash: Account | null, byAccount: { account: Account | null; in: number; out: number }[], totalIn: number, totalOut: number) {
+  const isCash = (a: Account | null) => !!a && a.code === cash?.code;
+  const internal = byAccount.filter((t) => isCash(t.account));
   const lines = [
-    { account: cash, debit: totalIn, credit: totalOut },
-    ...byAccount.map((t) => ({ account: t.account, debit: t.out, credit: t.in })),
+    { account: cash, debit: round(totalIn - internal.reduce((s, t) => s + t.in, 0)), credit: round(totalOut - internal.reduce((s, t) => s + t.out, 0)) },
+    ...byAccount.filter((t) => !isCash(t.account)).map((t) => ({ account: t.account, debit: t.out, credit: t.in })),
   ].filter((l) => l.debit || l.credit);
   return {
     lines,

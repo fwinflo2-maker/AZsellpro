@@ -181,7 +181,7 @@ export function LedgerView({
       </section>
 
       <section className="card rpt-sheet bc-sheet">
-        <header className="card-head"><div><h2>Centralisation comptable</h2><p>Écriture de la période au journal de caisse, à rapprocher du grand livre.</p></div></header>
+        <header className="card-head"><div><h2>Centralisation comptable</h2><p>Écriture de la période au journal de caisse, à rapprocher du grand livre. Les mouvements de caisse à caisse s&apos;annulent et n&apos;y figurent pas.</p></div></header>
         <div className="bc-scroll">
           <table className="bc-grid bc-central">
             <thead><tr><th>Compte SYSCOHADA</th><th className="bc-num">Débit</th><th className="bc-num">Crédit</th></tr></thead>

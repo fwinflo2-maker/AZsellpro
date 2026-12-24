@@ -5,6 +5,7 @@
 // Montants de vente HT nets des avoirs (mêmes règles que sales-metrics) ;
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
+import { shownTransferCode } from "@/lib/cash-ledger-view";
 import { movementAccounts } from "@/lib/cash-accounts";
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
 import { DocType } from "@prisma/client";
@@ -530,6 +531,12 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
       const counterparts = await movementAccounts(p.companyId, moves);
       let balance = 0;
+      /** Virements vers une banque : leur annulation revient aussi de la banque. */
+      const toBank = new Map(moves.flatMap((m) => (m.reference && /^versement banque /i.test(m.reason ?? "") ? [[m.reference, m.reason!] as const] : [])));
+      const counterpart = (m: (typeof moves)[number]) => {
+        const code = counterparts.get(m.id)?.code ?? "—";
+        return code.startsWith("585") ? shownTransferCode(m.reason ?? "", toBank.get(m.reference ?? "") ?? "") : code;
+      };
       const rows: ReportRow[] = moves.map((m) => {
         const a = num(m.amount);
         balance += m.direction === "IN" ? a : -a;
@@ -540,8 +547,8 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
           agency: n.agency.get(m.session.register.agencyId) ?? "—",
           label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return ref && !base.includes(ref) ? `${base} — ${ref}` : base; })(),
           item: items ?? "",
-          debit: m.direction === "IN" ? "571" : counterparts.get(m.id)?.code ?? "—",
-          credit: m.direction === "IN" ? counterparts.get(m.id)?.code ?? "—" : "571",
+          debit: m.direction === "IN" ? "571" : counterpart(m),
+          credit: m.direction === "IN" ? counterpart(m) : "571",
           inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
         };
       });

@@ -4,6 +4,7 @@ import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
+import { shownTransferCode } from "@/lib/cash-ledger-view";
 import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
@@ -429,7 +430,7 @@ export async function loadCashLedger(input: {
     operatorNames([...moved.map((m) => m.createdById), ...sessions.flatMap((s) => [s.openedById, s.closedById])]),
     movementParties(input.companyId, moved.map((m) => m.id)),
   ]);
-  const fixed = await accountRefs(input.companyId, ["571", "658", "758"]);
+  const fixed = await accountRefs(input.companyId, ["521", "571", "658", "758"]);
 
   // L'autre côté de chaque virement, même hors de la période ou de la caisse affichée.
   const isTransfer = /^(versement|recette de clôture|réception versement|annulation versement)/i;
@@ -510,6 +511,9 @@ export async function loadCashLedger(input: {
     }
   }
   // À la même seconde, la sortie d'un virement précède son entrée.
+  for (const line of lines) {
+    if (line.account?.code.startsWith("585")) line.account = fixed.get(shownTransferCode(line.reason, line.transfer))!;
+  }
   lines.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.direction === b.direction ? 0 : a.direction === "OUT" ? -1 : 1));
 
   const closures: CashClosure[] = [...sessions]
