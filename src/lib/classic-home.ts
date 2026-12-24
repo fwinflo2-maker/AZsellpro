@@ -419,6 +419,30 @@ export interface ClassicKpiBlock { tone: "blue" | "white"; rows: ClassicKpi[] }
 const n = (v: unknown) => Number(v ?? 0);
 const int = (v: number) => Math.round(v).toLocaleString("fr-FR");
 
+/**
+ * « Dépenses du jour » (définition demandée par l'entreprise) : règlements
+ * fournisseurs (401) et paiements au personnel (421) par la trésorerie, achats
+ * d'immobilisations (classe 2, hors amortissements, cessions et soldes
+ * d'ouverture) et charges de classe 8, ajoutées à part. La classe 6 n'y est pas.
+ */
+function cashOutlays(
+  entries: { lines: { debit: unknown; credit: unknown; agencyId: string | null; account: { class: number; code: string } }[] }[],
+  agencyId?: string,
+): number {
+  let total = 0;
+  for (const e of entries) {
+    const has = (re: RegExp) => e.lines.some((l) => re.test(l.account.code));
+    const paid = e.lines.some((l) => l.account.class === 5);
+    const bought = !has(/^(81|471|101)/);
+    for (const l of e.lines) {
+      if (agencyId && l.agencyId !== agencyId) continue;
+      const code = l.account.code;
+      if ((paid && /^4[02]1/.test(code)) || (bought && l.account.class === 2 && !/^2[89]/.test(code))) total += n(l.debit) - n(l.credit);
+    }
+  }
+  return total;
+}
+
 export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[]> {
   if (isCashier(ctx)) return [];
   const companyId = ctx.companyId!;
@@ -443,7 +467,7 @@ export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[
   const skip = Promise.resolve(null);
 
   if (pnl || accounting) await syncStockVariation(companyId);
-  const [salesAgg, qtyAgg, orders, cashMv, internalRefs, rec, pay, stockAgg, openSessions, bankBal, marginLines, accLines] = await Promise.all([
+  const [salesAgg, qtyAgg, orders, cashMv, internalRefs, rec, pay, stockAgg, openSessions, bankBal, marginLines, accLines, outlays] = await Promise.all([
     sales ? prisma.salesDocument.aggregate({ where: todayInvoices, _sum: { total: true } }) : skip,
     sales ? prisma.documentLine.aggregate({ where: { document: todayInvoices }, _sum: { quantity: true } }) : skip,
     sales ? prisma.salesDocument.count({ where: { companyId, agencyId: { in: agencyIds }, type: DocType.ORDER, status: DocStatus.VALIDATED } }) : skip,
@@ -459,6 +483,12 @@ export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[
     pnl || accounting ? prisma.journalEntryLine.findMany({
       where: { entry: { companyId, entryDate: { gte: month, lt: nextDay } }, account: { class: { in: [6, 7, 8] } }, ...(ctx.agency ? { agencyId: ctx.agency.id } : {}) },
       select: { debit: true, credit: true, account: { select: { class: true, code: true } }, entry: { select: { entryDate: true } } },
+    }) : skip,
+    // Écritures du jour qui peuvent porter un paiement fournisseur (401), une
+    // avance au personnel (421) ou un achat d'immobilisation (classe 2).
+    accounting ? prisma.journalEntry.findMany({
+      where: { companyId, entryDate: { gte: day, lt: nextDay }, lines: { some: { account: { OR: [{ class: 2 }, { code: { startsWith: "401" } }, { code: { startsWith: "421" } }] } } } },
+      select: { lines: { select: { debit: true, credit: true, agencyId: true, account: { select: { class: true, code: true } } } } },
     }) : skip,
   ]);
 
@@ -500,11 +530,14 @@ export async function classicKpis(ctx: SessionContext): Promise<ClassicKpiBlock[
     const v = n(l.debit) - n(l.credit);
     if (l.account.class === 6) {
       charges += v;
-      // Dépenses : hors classe 60 (achats et coût des marchandises vendues).
-      if (l.entry.entryDate >= day && !l.account.code.startsWith("60")) expenses += v;
     } else if (l.account.class === 7) products -= v;
-    else charges += v; // classe 8 : solde débiteur = charge, créditeur = produit
+    else {
+      charges += v; // classe 8 : solde débiteur = charge, créditeur = produit
+      // Dépenses : charges HAO et impôt (81, 83, 85, 87, 89).
+      if (l.entry.entryDate >= day && /^8[13579]/.test(l.account.code)) expenses += v;
+    }
   }
+  expenses += cashOutlays(outlays ?? [], ctx.agency?.id);
   if (accounting) rows3.push({ label: "Dépenses du jour", value: int(expenses) });
   if (cash || bank) {
     let inHand = n(bankBal?._sum.balance);
