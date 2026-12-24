@@ -529,7 +529,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       });
       const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
       const hidden = internalTransferIds(moves.map((m) => ({
-        id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference, register: m.session.register.code,
+        id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference, register: `${m.session.register.agencyId}|${m.session.register.code}`,
       })));
       let balance = 0;
       const rows: ReportRow[] = moves.filter((m) => !hidden.has(m.id)).map((m) => {
