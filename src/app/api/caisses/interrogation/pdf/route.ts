@@ -177,8 +177,8 @@ export async function GET(request: Request) {
     meta.push(["Opérations", `${ledger.totalCount.toLocaleString("fr-FR")}`]);
     kpis.push(
       { label: "Solde de départ", value: `${amount(ledger.opening)} FCFA` },
-      { label: "Entrées", value: `${amount(ledger.totalIn)} FCFA` },
-      { label: "Sorties", value: `${amount(ledger.totalOut)} FCFA` },
+      { label: "Entrées", value: `${amount(ledger.totalIn)} FCFA`, sub: ledger.transferIn ? `dont virements : ${amount(ledger.transferIn)}` : undefined },
+      { label: "Sorties", value: `${amount(ledger.totalOut)} FCFA`, sub: ledger.transferOut ? `dont virements : ${amount(ledger.transferOut)}` : undefined },
       { label: "Solde final", value: `${amount(ledger.closing)} FCFA` },
     );
     const blank = ["", "", "", "", "", "", "", "", "", ""];
@@ -194,7 +194,7 @@ export async function GET(request: Request) {
           row.n,
           row.time,
           row.reference,
-          [row.reason, row.party && `Bénéficiaire : ${row.party}`, row.operator !== "—" && `Saisi par ${row.operator}`].filter(Boolean).join("\n"),
+          [row.reason, row.transfer && `Virement ${row.transfer}`, row.party && `Bénéficiaire : ${row.party}`, row.operator !== "—" && `Saisi par ${row.operator}`].filter(Boolean).join("\n"),
           row.register,
           code(row.direction === "IN" ? ledger.cash : row.account),
           code(row.direction === "IN" ? row.account : ledger.cash),

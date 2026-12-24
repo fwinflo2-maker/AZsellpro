@@ -4,7 +4,6 @@ import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { customerFiscalMap, type RecipientType } from "@/lib/sfec";
 import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
-import { internalTransferIds } from "@/lib/internal-transfers";
 import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
@@ -316,6 +315,8 @@ export interface CashLedgerRow {
   operator: string;
   /** « Nom · téléphone » du bénéficiaire d'un décaissement. */
   party: string;
+  /** « vers … » ou « depuis … » : virement interne (autre caisse, coffre, banque), vide sinon. */
+  transfer: string;
   amount: number;
   /** Solde du périmètre juste après cette ligne. */
   balanceAfter: number;
@@ -335,6 +336,9 @@ export interface CashLedger {
   closing: number;
   totalIn: number;
   totalOut: number;
+  /** Part des recettes et des dépenses venant des virements internes (caisses et banque). */
+  transferIn: number;
+  transferOut: number;
   /** Lignes retenues par les filtres « sens » et « compte ». */
   rows: CashLedgerRow[];
   byAccount: CashAccountTotal[];
@@ -385,7 +389,7 @@ export async function loadCashLedger(input: {
   direction: "" | "IN" | "OUT";
   accountCode: string;
 }): Promise<CashLedger> {
-  const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
+  const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, transferIn: 0, transferOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
   if (!input.agencyIds.length) return empty;
   const period = localDays(input.range);
   const register = {
@@ -412,6 +416,51 @@ export async function loadCashLedger(input: {
   ]);
   const fixed = await accountRefs(input.companyId, ["571", "658", "758"]);
 
+  // L'autre côté de chaque virement, même hors de la période ou de la caisse affichée.
+  const isTransfer = /^(versement|recette de clôture|réception versement|annulation versement)/i;
+  const references = [...new Set(moved.flatMap((m) => (m.reference && isTransfer.test(m.reason ?? "") ? [m.reference] : [])))];
+  const opened = sessions.filter((s) => inPeriod(s.openedAt) && num(s.openingAmount) > 0);
+  const floatReason = (name: string) => `Fond de caisse ${name}`.slice(0, 190);
+  const legs = references.length || opened.length
+    ? await prisma.cashMovement.findMany({
+        where: {
+          session: { register: { agency: { companyId: input.companyId } } },
+          OR: [{ reference: { in: references } }, { direction: "OUT", reason: { in: opened.map((s) => floatReason(s.register.name)) } }],
+        },
+        select: { direction: true, amount: true, reason: true, reference: true, createdAt: true, session: { select: { registerId: true, register: { select: { code: true, name: true } } } } },
+      })
+    : [];
+  const registerName = (r: { code: string; name: string }) => `${r.code} — ${r.name}`;
+  /** Fond de caisse servi par une autre caisse (le coffre) : la sortie et l'ouverture se répondent. */
+  const floats = new Map<string, string>();
+  const floatTargets = new Map<string, string>();
+  for (const s of opened) {
+    const out = legs.find((l) => l.direction === "OUT" && l.reason === floatReason(s.register.name)
+      && Math.abs(l.createdAt.getTime() - s.openedAt.getTime()) < 60_000 && num(l.amount) <= num(s.openingAmount) + 0.005);
+    if (!out) continue;
+    floats.set(`open:${s.id}`, `depuis ${registerName(out.session.register)}`);
+    floatTargets.set(`${out.session.registerId}|${out.createdAt.getTime()}`, `vers ${registerName(s.register)}`);
+  }
+  /** « Versement banque X » → « la banque X » (destination sans seconde caisse). */
+  const destination = (reason: string | null) => {
+    const where = /^versement (.+)$/i.exec(reason ?? "")?.[1];
+    return where ? where.replace(/^(banque|caisse|agence) /, "la $1 ").replace(/^la agence /, "l’agence ") : "";
+  };
+  const transferOf = (m: { id: string; direction: string; amount: unknown; reason: string | null; reference: string | null; createdAt: Date }, registerId: string) => {
+    const reason = m.reason ?? "";
+    if (m.direction === "OUT" && /^fond de caisse/i.test(reason)) return floatTargets.get(`${registerId}|${m.createdAt.getTime()}`) ?? "";
+    // Retrait d'espèces à la banque vers la caisse.
+    const withdrawal = /^retrait (.+?)( — .*)?$/i.exec(reason);
+    if (m.direction === "IN" && withdrawal && accounts.get(m.id)?.code.startsWith("52")) return `depuis la banque ${withdrawal[1]}`;
+    if (!m.reference || !isTransfer.test(reason)) return "";
+    const other = legs.find((l) => l.reference === m.reference && l.direction !== m.direction && num(l.amount) === num(m.amount) && l.session.registerId !== registerId);
+    if (other) return `${m.direction === "IN" ? "depuis" : "vers"} ${registerName(other.session.register)}`;
+    if (m.direction === "OUT") return destination(reason) && `vers ${destination(reason)}`;
+    // Annulation d'un envoi non reçu : la somme revient de sa destination.
+    const sent = legs.find((l) => l.reference === m.reference && l.direction === "OUT" && destination(l.reason));
+    return sent ? `depuis ${destination(sent.reason)} (annulation)` : "";
+  };
+
   type Line = Omit<CashLedgerRow, "date" | "balanceAfter"> & { at: Date };
   const lines: Line[] = [];
   for (const s of sessions) {
@@ -423,7 +472,7 @@ export async function loadCashLedger(input: {
       if (Math.abs(signed) < 0.005 || !inPeriod(at)) return;
       lines.push({
         ...where, id, movementId: null, at, direction: signed > 0 ? "IN" : "OUT", amount: round(Math.abs(signed)),
-        reason, reference: "—", account, operator: (userId && names.get(userId)) || "—", party: "",
+        reason, reference: "—", account, operator: (userId && names.get(userId)) || "—", party: "", transfer: floats.get(id) ?? "",
       });
     };
     computed(`open:${s.id}`, s.openedAt, num(s.openingAmount), "Fond de caisse à l'ouverture", fixed.get("571")!, s.openedById);
@@ -441,46 +490,26 @@ export async function loadCashLedger(input: {
         ...where, id: m.id, movementId: m.id, at: m.createdAt, direction: m.direction === "IN" ? "IN" : "OUT", amount: num(m.amount),
         reason: m.reason ?? "—", reference: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—",
         account: accounts.get(m.id) ?? null, operator: (m.createdById && names.get(m.createdById)) || "—", party: parties.get(m.id) ?? "",
+        transfer: transferOf(m, s.registerId),
       });
     }
   }
-  lines.sort((a, b) => a.at.getTime() - b.at.getTime());
-
-  // Toutes caisses : les transferts entre caisses ne s'écrivent pas deux fois.
-  let shown = lines;
-  if (!input.registerId) {
-    const hidden = internalTransferIds(moved.map((m) => ({
-      id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference,
-      register: sessions.find((s) => s.id === m.sessionId)!.registerId,
-    })));
-    // Fond de caisse : la sortie du coffre compense l'ouverture de la caisse servie.
-    const floats = new Map<string, number>();
-    for (const s of sessions) {
-      if (!inPeriod(s.openedAt)) continue;
-      const out = moved.find((m) => !hidden.has(m.id) && m.direction === "OUT" && m.reason === `Fond de caisse ${s.register.name}`.slice(0, 190)
-        && Math.abs(m.createdAt.getTime() - s.openedAt.getTime()) < 60_000 && num(m.amount) <= num(s.openingAmount) + 0.005);
-      if (!out) continue;
-      hidden.add(out.id);
-      floats.set(`open:${s.id}`, num(out.amount));
-    }
-    shown = lines.flatMap((l) => {
-      if (hidden.has(l.id)) return [];
-      const covered = floats.get(l.id);
-      if (covered === undefined) return [l];
-      const rest = round(l.amount - covered);
-      return rest > 0 ? [{ ...l, amount: rest }] : [];
-    });
-  }
+  // À la même seconde, la sortie d'un virement précède son entrée.
+  lines.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.direction === b.direction ? 0 : a.direction === "OUT" ? -1 : 1));
 
   let running = opening;
   let totalIn = 0;
   let totalOut = 0;
+  let transferIn = 0;
+  let transferOut = 0;
   const totals = new Map<string, CashAccountTotal>();
-  const all: CashLedgerRow[] = shown.map(({ at, ...line }) => {
+  const all: CashLedgerRow[] = lines.map(({ at, ...line }) => {
     const signed = line.direction === "IN" ? line.amount : -line.amount;
     running = round(running + signed);
     if (signed > 0) totalIn += line.amount;
     else totalOut += line.amount;
+    if (line.transfer && signed > 0) transferIn += line.amount;
+    else if (line.transfer) transferOut += line.amount;
     const key = line.account?.code ?? "";
     const total = totals.get(key) ?? { account: line.account, count: 0, in: 0, out: 0 };
     total.count += 1;
@@ -498,6 +527,8 @@ export async function loadCashLedger(input: {
     closing: running,
     totalIn: round(totalIn),
     totalOut: round(totalOut),
+    transferIn: round(transferIn),
+    transferOut: round(transferOut),
     rows: rows.slice(-rowLimit),
     byAccount: [...totals.values()].sort((a, b) => (a.account?.code ?? "~").localeCompare(b.account?.code ?? "~")),
     totalCount: rows.length,

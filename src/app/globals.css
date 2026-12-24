@@ -2995,6 +2995,7 @@ a.sd-kpi:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(15 42 7
 .bc-balance p { flex: 1 1 140px; margin: 0; padding: 10px 14px; }
 .bc-balance small { display: block; color: var(--muted); font-size: 10.5px; text-transform: uppercase; letter-spacing: .07em; }
 .bc-balance b { display: block; font-size: 18px; text-align: left; }
+.bc-balance em { display: block; color: var(--muted); font-size: 11px; font-style: normal; }
 .bc-balance i { align-self: center; color: var(--faint); font-style: normal; font-size: 18px; }
 .bc-balance .bc-final { background: #eef2ff; }
 
@@ -3014,6 +3015,8 @@ a.sd-kpi:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(15 42 7
 .bc-grid tbody a { color: var(--accent-strong); font-variant-numeric: tabular-nums; }
 .bc-grid tr.bc-line:nth-child(even) td { background: #fafbfd; }
 .bc-grid tr.bc-line:hover td { background: #eef2ff; }
+.bc-grid tr.bc-transfer td:first-child { box-shadow: inset 3px 0 0 var(--accent-strong); }
+.bc-tag { display: inline-block; margin-left: 8px; padding: 0 7px; border-radius: 99px; background: #e0e7ff; color: var(--accent-strong); font-size: 10.5px; font-weight: 650; white-space: nowrap; }
 .bc-grid td.bc-running { color: var(--ink); font-weight: 650; }
 .bc-grid td.bc-running.bc-neg { color: var(--red); }
 .bc-grid tr.bc-carry td { background: #fff8e6; font-weight: 700; color: var(--ink-2); }

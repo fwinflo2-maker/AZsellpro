@@ -70,9 +70,9 @@ export function LedgerView({
           <div className="bc-balance">
             <p><small>Solde initial</small><b className={tone(ledger.opening)}>{amount(ledger.opening)}</b></p>
             <i aria-hidden>+</i>
-            <p><small>Recettes</small><b className="bc-num bc-in">{amount(ledger.totalIn)}</b></p>
+            <p><small>Recettes</small><b className="bc-num bc-in">{amount(ledger.totalIn)}</b>{ledger.transferIn > 0 && <em>dont virements internes : {amount(ledger.transferIn)}</em>}</p>
             <i aria-hidden>−</i>
-            <p><small>Dépenses</small><b className="bc-num bc-out">{amount(ledger.totalOut)}</b></p>
+            <p><small>Dépenses</small><b className="bc-num bc-out">{amount(ledger.totalOut)}</b>{ledger.transferOut > 0 && <em>dont virements internes : {amount(ledger.transferOut)}</em>}</p>
             <i aria-hidden>=</i>
             <p className="bc-final"><small>Solde final</small><b className={tone(ledger.closing)}>{amount(ledger.closing)}</b></p>
           </div>
@@ -118,12 +118,13 @@ export function LedgerView({
                     {group.rows.map((row) => {
                       const detail = [row.party && `Bénéficiaire : ${row.party}`, row.operator !== "—" && `Saisi par ${row.operator}`].filter(Boolean).join(" · ");
                       return (
-                        <tr key={row.id} className="bc-line">
+                        <tr key={row.id} className={row.transfer ? "bc-line bc-transfer" : "bc-line"}>
                           <td className="bc-num bc-faint">{row.n}</td>
                           <td className="bc-faint">{row.time}</td>
                           <td>{row.reference}</td>
                           <td className="bc-label">
                             {row.reason}
+                            {row.transfer && <span className="bc-tag">Virement {row.transfer}</span>}
                             {detail && <small>{detail}</small>}
                           </td>
                           {showRegister && <td title={showAgency ? row.agency : undefined}>{row.register}{showAgency && <small>{row.agency}</small>}</td>}
