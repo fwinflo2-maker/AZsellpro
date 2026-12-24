@@ -142,6 +142,8 @@ const FIN_TILES: TileDef[] = [
   { id: "cash-payment", label: "Décaissement espèces", icon: "cashPay", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/decaissement" : null) },
   { id: "cash-transfer", label: "Transfert de fonds (coffre / caisse)", icon: "bankTransfer", rule: (ctx) => (ctx.can("cash", "view") && (ctx.can("cash", "create") || ctx.can("accounting", "create") || ctx.can("accounting", "validate") || ctx.can("bank", "create")) ? "/caisses/decaissement?type=versement" : null) },
   { id: "bank-payment", label: "Paiement banque", icon: "bankPay", rule: (ctx) => (ctx.can("bank", "view") && ctx.can("bank", "create") ? "/banque/paiement" : null) },
+  // Accès direct depuis le tableau de bord : Paramétrage est masqué à l'administrateur secondaire.
+  { id: "new-bank", label: "Créer une banque", icon: "bankAccounts", rule: (ctx) => (ctx.can("bank", "view") && ctx.can("bank", "create") ? "/banque/nouveau-compte" : null) },
   { id: "party-payment", label: "Règlement fournisseur", icon: "partyPay", rule: (ctx) => (ctx.can("purchases", "view") && (ctx.can("cash", "create") || ctx.can("bank", "create")) ? "/achats/reglements" : null) },
   { id: "cash-received", label: "Encaissement espèces", icon: "cashIn", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/encaissement" : null) },
   { id: "cash-advance", label: "Avance client", icon: "partyIn", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/encaissement?type=avance" : null) },
