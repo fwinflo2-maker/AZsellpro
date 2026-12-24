@@ -439,7 +439,7 @@ export const supplierInvoiceDef: RecordDef = {
       title: `Facture fournisseur ${inv.reference}`,
       hint: "La dette et la comptabilité sont corrigées. Le stock se corrige sur la commande.",
       canEdit: true,
-      canDelete: ctx.godMode,
+      canDelete: true,
       fields: [
         { name: "supplierId", label: "Fournisseur", type: "select", value: inv.supplierId, options: suppliers.map((s) => ({ value: s.id, label: s.name })) },
         { name: "date", label: "Date de la facture", type: "date", value: dayOf(inv.invoiceDate), required: true },

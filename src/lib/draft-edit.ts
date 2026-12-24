@@ -26,7 +26,7 @@ export interface DraftForm {
   partyLocked: string | null;
   /** Message affiché quand l'administrateur corrige un document déjà validé. */
   warning?: string;
-  /** Mode God : le document peut être annulé. */
+  /** Administrateur ou mode God : le document peut être annulé. */
   canCancel?: boolean;
   date: string;
   dueDate: string;
@@ -97,7 +97,7 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
     const customers = await prisma.customer.findMany({ where: { companyId, OR: [{ isActive: true }, { id: d.customerId }] }, orderBy: { name: "asc" } });
     return {
       reference: d.reference,
-      canCancel: ctx.godMode,
+      canCancel: canEditValidated(ctx),
       centimesRate: d.status === DocStatus.DRAFT ? await getCentimesRate(companyId) : rateOfDocument(d),
       title: `${TITLES[d.type]} ${d.reference}`,
       partyLabel: "Client",

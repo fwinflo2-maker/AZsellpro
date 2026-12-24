@@ -1,4 +1,4 @@
-// Mode God : annulation / suppression de pièces validées.
+// Annulation / suppression de pièces validées (administrateurs et mode God).
 // Le stock et la comptabilité sont contre-passés (jamais effacés) et chaque
 // opération est tracée au journal d'audit.
 
@@ -20,10 +20,7 @@ type Tx = Prisma.TransactionClient;
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-function guard(ctx: SessionContext) {
-  if (!ctx.godMode) throw new Error("Réservé au mode God.");
-}
-/** Dépense, avance et règlement se suppriment aussi par l'administrateur (avec contre-passation). */
+/** Toute suppression d'une opération enregistrée : administrateur (secondaire compris), avec contre-passation. */
 function adminGuard(ctx: SessionContext) {
   if (!canEditValidated(ctx)) throw new Error("Seul l'administrateur peut supprimer une opération enregistrée.");
 }
@@ -43,8 +40,8 @@ async function reverse(tx: Tx, p: { companyId: string; agencyId: string; userId:
 
 // ─── Documents de vente ──────────────────────────────────────────────────────
 
-export async function cancelSalesDocument(ctx: SessionContext, id: string, motif = "Mode God"): Promise<string> {
-  guard(ctx);
+export async function cancelSalesDocument(ctx: SessionContext, id: string, motif = ctx.godMode ? "Mode God" : "Administrateur"): Promise<string> {
+  adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   const d = await prisma.salesDocument.findFirst({ where: { id, ...scope(ctx) } });
@@ -162,7 +159,7 @@ export async function removeSupplierPayment(ctx: SessionContext, id: string): Pr
 // ─── Facture fournisseur ─────────────────────────────────────────────────────
 
 export async function removeSupplierInvoice(ctx: SessionContext, id: string): Promise<string> {
-  guard(ctx);
+  adminGuard(ctx);
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   const inv = await prisma.supplierInvoice.findFirst({ where: { id, ...scope(ctx) }, include: { _count: { select: { payments: true } } } });
@@ -188,7 +185,7 @@ export async function removeSupplierInvoice(ctx: SessionContext, id: string): Pr
     }
     await logAudit({
       companyId, userId, agencyId: inv.agencyId, action: "delete", entity: "supplier_invoice", entityId: inv.id,
-      detail: `Mode God : facture fournisseur ${inv.reference} supprimée — ${Number(inv.total)} FCFA`,
+      detail: `${ctx.godMode ? "Mode God" : "Administrateur"} : facture fournisseur ${inv.reference} supprimée — ${Number(inv.total)} FCFA`,
     }, tx);
   }, { timeout: 30_000 });
   return `Facture ${inv.reference} supprimée.${order ? ` La commande ${order.reference} peut être refacturée.` : " La commande liée reste marquée « facturée »."}`;
