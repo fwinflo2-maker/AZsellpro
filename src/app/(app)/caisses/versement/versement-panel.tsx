@@ -17,8 +17,6 @@ const STATUS = { pending: ["À vérifier", "amber"], verified: ["Vérifié", "gr
 
 export function VersementPanel(props: {
   openSessions: CashSession[];
-  banks: { id: string; name: string; bankName: string | null }[];
-  agencies: { id: string; name: string }[];
   transfers: CashTransfer[];
   canCreate: boolean;
   canVerify: boolean;
@@ -26,9 +24,6 @@ export function VersementPanel(props: {
 }) {
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
-  const [destination, setDestination] = useState<CashTransfer["destination"]>("bank");
-  const [agencyId, setAgencyId] = useState("");
-  const [bankId, setBankId] = useState(props.banks[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [slip, setSlip] = useState("");
   const [receiving, setReceiving] = useState<Record<string, string>>({});
@@ -36,13 +31,14 @@ export function VersementPanel(props: {
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
-  const selectedBankId = props.banks.some((b) => b.id === bankId) ? bankId : props.banks[0]?.id ?? "";
-  const otherAgencies = props.agencies.filter((a) => a.id !== session?.agencyId);
-  const targetAgencyId = otherAgencies.some((a) => a.id === agencyId) ? agencyId : otherAgencies[0]?.id ?? "";
   const inTransit = props.transfers.filter((t) => t.status === "pending").reduce((s, t) => s + t.amount, 0);
 
   /** Comptabilité / trésorerie, ou caissière de l'agence à qui l'envoi est fait. */
   const canReceive = (t: CashTransfer) => props.canVerify || (props.canCreate && t.destination === "agency" && !!t.targetAgencyId && props.myAgencyIds.includes(t.targetAgencyId));
+
+  /** Versement entré au coffre : annulable tant que la caisse d'origine est ouverte. */
+  const canUndo = (t: CashTransfer) => props.canVerify && t.status === "verified" && t.destination === "head_office" && props.openSessions.some((s) => s.id === t.sessionId);
+  const cancel = async (t: CashTransfer) => await askConfirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`);
 
   function run(action: () => Promise<TransferResult>, message: (ref: string) => string, after?: () => void) {
     setError(null);
@@ -61,11 +57,9 @@ export function VersementPanel(props: {
     const a = Number(amountV);
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
-    if (destination === "bank" && !selectedBankId) return setError("Aucun compte bancaire : créez-en un dans Banque.");
-    if (destination === "agency" && !targetAgencyId) return setError("Aucune autre agence disponible.");
     run(
-      () => declareTransferAction({ sessionId: session.id, destination, bankAccountId: selectedBankId, targetAgencyId, amount: a, slip }),
-      (ref) => `Versement ${ref} enregistré : la réception est à confirmer.`,
+      () => declareTransferAction({ sessionId: session.id, amount: a, slip }),
+      (ref) => `Versement ${ref} enregistré : la somme est à la caisse coffre.`,
       () => { setAmountV(""); setSlip(""); },
     );
   }
@@ -76,7 +70,7 @@ export function VersementPanel(props: {
       <div className={props.canCreate ? "win-split" : undefined}>
         {props.canCreate && (
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Nouveau versement</h2><p>Transfert de fonds vers la banque, la caisse coffre ou une autre agence.</p></div></header>
+            <header className="card-head"><div><h2>Nouveau versement</h2><p>Transfert de fonds de la caisse de facturation vers la caisse coffre.</p></div></header>
             <div className="card-body">
               {props.openSessions.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le versement se fait avant la clôture).</p>
@@ -88,33 +82,9 @@ export function VersementPanel(props: {
                         {props.openSessions.map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
                       </select>
                     </label>
-                    <label className="field"><span>Destination *</span>
-                      <select style={fieldInput} value={destination} onChange={(e) => setDestination(e.target.value as CashTransfer["destination"])}>
-                        <option value="bank">Banque</option>
-                        <option value="head_office">Caisse coffre</option>
-                        <option value="agency">Autre agence</option>
-                      </select>
+                    <label className="field"><span>Destination</span>
+                      <input style={fieldInput} value="Caisse coffre" readOnly />
                     </label>
-                    {destination === "bank" && (props.banks.length === 0 ? (
-                      <div className="field" style={{ gridColumn: "1 / -1" }}>
-                        <span>Compte bancaire *</span>
-                        <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>— Aucun compte bancaire. Créer un compte bancaire —</Link>
-                      </div>
-                    ) : (
-                      <label className="field" style={{ gridColumn: "1 / -1" }}><span>Compte bancaire *</span>
-                        <select style={fieldInput} value={selectedBankId} onChange={(e) => setBankId(e.target.value)}>
-                          {props.banks.map((b) => <option key={b.id} value={b.id}>{b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
-                        </select>
-                      </label>
-                    ))}
-                    {destination === "agency" && (
-                      <label className="field" style={{ gridColumn: "1 / -1" }}><span>Agence destinataire *</span>
-                        <select style={fieldInput} value={targetAgencyId} onChange={(e) => setAgencyId(e.target.value)}>
-                          {otherAgencies.length === 0 && <option value="">Aucune autre agence</option>}
-                          {otherAgencies.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                        </select>
-                      </label>
-                    )}
                     <label className="field"><span>Montant (FCFA) *</span>
                       <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
                     </label>
@@ -131,9 +101,9 @@ export function VersementPanel(props: {
                 </>
               )}
             </div>
-            <EntryHint debit="585 Virements de fonds" credit="571 Caisse" note={`À la réception : débit ${destination === "bank" ? "521 Banque" : "571 Caisse"} · crédit 585.`} />
+            <EntryHint debit="571 Caisse coffre" credit="571 Caisse" note="Passe par le 585 ; l'argent entre au coffre dès l'enregistrement." />
             <footer className="win-form-foot">
-              <button type="submit" className="btn btn-primary" disabled={pending || !session || (destination === "bank" && !selectedBankId)}>
+              <button type="submit" className="btn btn-primary" disabled={pending || !session}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le versement"}
               </button>
             </footer>
@@ -168,10 +138,15 @@ export function VersementPanel(props: {
                           </button>
                           {props.canVerify && (
                             <button type="button" className="btn btn-secondary btn-sm" disabled={pending}
-                              onClick={async () => await askConfirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`)}>
+                              onClick={() => cancel(t)}>
                               Annuler
                             </button>
                           )}
+                        </span>
+                      )}
+                      {canUndo(t) && (
+                        <span style={{ display: "block", marginTop: 6 }}>
+                          <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => cancel(t)}>Annuler</button>
                         </span>
                       )}
                     </td>

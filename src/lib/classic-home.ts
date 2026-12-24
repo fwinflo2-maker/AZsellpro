@@ -140,7 +140,7 @@ const OPS_TILES: TileDef[] = [
 const FIN_TILES: TileDef[] = [
   { id: "cash-safe", label: "Caisse coffre", icon: "cashBank", rule: (ctx) => (canUseCoffre(ctx) ? "/caisse-coffre" : null) },
   { id: "cash-payment", label: "Décaissement espèces", icon: "cashPay", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/decaissement" : null) },
-  { id: "cash-transfer", label: "Versement banque / caisse coffre / agence", icon: "bankTransfer", rule: (ctx) => (ctx.can("cash", "view") && (ctx.can("cash", "create") || ctx.can("accounting", "create") || ctx.can("accounting", "validate") || ctx.can("bank", "create")) ? "/caisses/decaissement?type=versement" : null) },
+  { id: "cash-transfer", label: "Versement à la caisse coffre", icon: "bankTransfer", rule: (ctx) => (ctx.can("cash", "view") && (ctx.can("cash", "create") || ctx.can("accounting", "create") || ctx.can("accounting", "validate") || ctx.can("bank", "create")) ? "/caisses/decaissement?type=versement" : null) },
   { id: "bank-payment", label: "Paiement banque", icon: "bankPay", rule: (ctx) => (ctx.can("bank", "view") && ctx.can("bank", "create") ? "/banque/paiement" : null) },
   { id: "party-payment", label: "Règlement fournisseur", icon: "partyPay", rule: (ctx) => (ctx.can("purchases", "view") && (ctx.can("cash", "create") || ctx.can("bank", "create")) ? "/achats/reglements" : null) },
   { id: "cash-received", label: "Encaissement espèces", icon: "cashIn", rule: (ctx) => (ctx.can("cash", "view") && ctx.can("cash", "create") ? "/caisses/encaissement" : null) },

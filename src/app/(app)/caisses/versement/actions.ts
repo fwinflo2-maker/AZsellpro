@@ -29,8 +29,9 @@ async function run(
   }
 }
 
-export async function declareTransferAction(input: { sessionId: string; destination: "bank" | "head_office" | "agency"; bankAccountId?: string; targetAgencyId?: string; amount: number; slip?: string }) {
-  return run((ctx) => ctx.can("cash", "create"), (s) => declareCashTransfer(s, input));
+export async function declareTransferAction(input: { sessionId: string; amount: number; slip?: string }) {
+  // Depuis une caisse de facturation, la destination est toujours la caisse coffre.
+  return run((ctx) => ctx.can("cash", "create"), (s) => declareCashTransfer({ ...s, coffre: false }, { ...input, destination: "head_office" }));
 }
 
 export async function verifyTransferAction(input: { id: string; receivingSessionId?: string }) {

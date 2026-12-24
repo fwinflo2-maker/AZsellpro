@@ -400,7 +400,7 @@ export async function closeCashSession(
         tx,
         { companyId: ctx.companyId, agencyIds: [session.register.agencyId], userId: ctx.userId ?? null, userName: user?.name ?? "—" },
         session,
-        { destination: "head_office", amount: input.countedAmount, coffre },
+        { destination: "head_office", amount: input.countedAmount, coffre, closing: true },
       );
     }
     return updated;
