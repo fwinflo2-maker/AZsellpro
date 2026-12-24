@@ -180,31 +180,32 @@ export async function GET(request: Request) {
       { label: "Solde final", value: `${amount(ledger.closing)} FCFA` },
     );
     const body = [
-      ["", "", "", "Solde de départ", "", "", "", "", "", amount(ledger.opening)],
+      ["", "", "", "Solde de départ", "", "", "", "", "", "", amount(ledger.opening)],
       ...ledger.rows.map((row) => [
         row.date,
         row.register,
         row.reference,
         row.reason,
-        account(row.account),
+        account(row.direction === "IN" ? ledger.cash : row.account),
+        account(row.direction === "IN" ? row.account : ledger.cash),
         row.party,
         row.operator,
         row.direction === "IN" ? amount(row.amount) : "",
         row.direction === "OUT" ? amount(row.amount) : "",
         amount(row.balanceAfter),
       ]),
-      ["", "", "", "Totaux de la période · solde final", "", "", "", amount(ledger.totalIn), amount(ledger.totalOut), amount(ledger.closing)],
+      ["", "", "", "Totaux de la période · solde final", "", "", "", "", amount(ledger.totalIn), amount(ledger.totalOut), amount(ledger.closing)],
     ];
     blocks.push(
       {
         type: "table",
         title: "Brouillard de caisse",
         subtitle: "Montants en FCFA",
-        headers: ["Date / heure", "Caisse", "Pièce", "Libellé", "Compte SYSCOHADA", "Bénéficiaire", "Effectué par", "Entrée", "Sortie", "Solde"],
+        headers: ["Date / heure", "Caisse", "Pièce", "Libellé", "Compte débité", "Compte crédité", "Bénéficiaire", "Effectué par", "Entrée", "Sortie", "Solde"],
         rows: body,
         rowStyles: body.map((_, i) => (i === 0 ? "opening" as const : i === body.length - 1 ? "total" as const : "normal" as const)),
-        numericCols: [7, 8, 9],
-        widths: [1.1, 1, 0.8, 1.5, 1.4, 1.3, 0.9, 0.9, 0.9, 1],
+        numericCols: [8, 9, 10],
+        widths: [1.1, 0.9, 0.8, 1.4, 1.2, 1.2, 1.1, 0.8, 0.9, 0.9, 1],
         footnote: ledger.truncated ? "Détail limité aux 5 000 opérations les plus récentes. Les totaux portent sur toute la période." : undefined,
       },
       {

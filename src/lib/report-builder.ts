@@ -6,6 +6,7 @@
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
 import { internalTransferIds } from "@/lib/internal-transfers";
+import { movementAccounts } from "@/lib/cash-accounts";
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
 import { DocType } from "@prisma/client";
 import { documentRef, partiesByReference } from "@/lib/movement-party";
@@ -531,6 +532,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
       const hidden = internalTransferIds(moves.map((m) => ({
         id: m.id, direction: m.direction, amount: num(m.amount), reason: m.reason, reference: m.reference, register: `${m.session.register.agencyId}|${m.session.register.code}`,
       })));
+      const counterparts = await movementAccounts(p.companyId, moves);
       let balance = 0;
       const rows: ReportRow[] = moves.filter((m) => !hidden.has(m.id)).map((m) => {
         const a = num(m.amount);
@@ -542,13 +544,15 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
           agency: n.agency.get(m.session.register.agencyId) ?? "—",
           label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return ref && !base.includes(ref) ? `${base} — ${ref}` : base; })(),
           item: items ?? "",
+          debit: m.direction === "IN" ? "571" : counterparts.get(m.id)?.code ?? "—",
+          credit: m.direction === "IN" ? counterparts.get(m.id)?.code ?? "—" : "571",
           inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
         };
       });
       return {
         columns: [
           { key: "date", label: "Date / heure" }, { key: "register", label: "Caisse" }, { key: "cashier", label: "Caissière" }, { key: "agency", label: "Agence" }, { key: "label", label: "Libellé", wrap: true },
-          { key: "item", label: "Article vendu", wrap: true }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
+          { key: "item", label: "Article vendu", wrap: true }, { key: "debit", label: "Débit" }, { key: "credit", label: "Crédit" }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
         ],
         rows,
         totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },

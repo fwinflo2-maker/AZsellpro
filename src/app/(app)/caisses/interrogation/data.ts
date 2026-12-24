@@ -329,6 +329,8 @@ export interface CashAccountTotal {
 }
 
 export interface CashLedger {
+  /** Compte de caisse : débité à chaque entrée, crédité à chaque sortie. */
+  cash: AccountRef | null;
   opening: number;
   closing: number;
   totalIn: number;
@@ -383,7 +385,7 @@ export async function loadCashLedger(input: {
   direction: "" | "IN" | "OUT";
   accountCode: string;
 }): Promise<CashLedger> {
-  const empty: CashLedger = { opening: 0, closing: 0, totalIn: 0, totalOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
+  const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
   if (!input.agencyIds.length) return empty;
   const period = localDays(input.range);
   const register = {
@@ -491,6 +493,7 @@ export async function loadCashLedger(input: {
     (!input.direction || r.direction === input.direction) &&
     (!input.accountCode || r.account?.code === input.accountCode));
   return {
+    cash: fixed.get("571") ?? null,
     opening,
     closing: running,
     totalIn: round(totalIn),

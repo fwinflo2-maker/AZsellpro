@@ -364,9 +364,9 @@ export default async function CashInterrogationPage({
             {cash.truncated && <p className="rpt-note">Affichage limité aux 5 000 opérations les plus récentes : réduisez la période ou sélectionnez une caisse.</p>}
             <div className="table-wrap">
               <table className="tbl tbl-compact rpt-table">
-                <thead><tr><th>Date et heure</th><th>Caisse</th><th>Pièce</th><th>Libellé</th><th>Compte SYSCOHADA</th><th>Bénéficiaire</th><th>Effectué par</th><th className="num">Entrée</th><th className="num">Sortie</th><th className="num">Solde</th></tr></thead>
+                <thead><tr><th>Date et heure</th><th>Caisse</th><th>Pièce</th><th>Libellé</th><th>Compte débité</th><th>Compte crédité</th><th>Bénéficiaire</th><th>Effectué par</th><th className="num">Entrée (débit caisse)</th><th className="num">Sortie (crédit caisse)</th><th className="num">Solde</th></tr></thead>
                 <tbody>
-                  <tr><td colSpan={9} className="cell-strong">Solde de départ</td><td className="num cell-strong">{amount(cash.opening)}</td></tr>
+                  <tr><td colSpan={10} className="cell-strong">Solde de départ</td><td className="num cell-strong">{amount(cash.opening)}</td></tr>
                   {cash.rows.map((row) => (
                     <tr key={row.id}>
                       <td className="cell-muted">{row.date}</td>
@@ -376,7 +376,8 @@ export default async function CashInterrogationPage({
                         {row.movementId && <div className="no-print"><a href={`/api/pieces/${row.movementId}/pdf?source=mouvement`}>Bon</a></div>}
                       </td>
                       <td className="cell-wrap">{row.reason}{isAdmin && row.movementId && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={row.movementId}>Modifier / supprimer</EditName></span>}</td>
-                      <td className="cell-wrap">{accountCell(row.account)}</td>
+                      <td className="cell-wrap">{accountCell(row.direction === "IN" ? cash.cash : row.account)}</td>
+                      <td className="cell-wrap">{accountCell(row.direction === "IN" ? row.account : cash.cash)}</td>
                       <td>{row.party || "—"}</td>
                       <td>{row.operator}</td>
                       <td className="num" style={{ color: "var(--green)" }}>{row.direction === "IN" ? amount(row.amount) : ""}</td>
@@ -384,8 +385,8 @@ export default async function CashInterrogationPage({
                       <td className="num cell-strong">{amount(row.balanceAfter)}</td>
                     </tr>
                   ))}
-                  {cash.rows.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération pour ces critères.</td></tr>}
-                  <tr><td colSpan={7} className="cell-strong">Totaux de la période · solde final</td><td className="num cell-strong">{amount(cash.totalIn)}</td><td className="num cell-strong">{amount(cash.totalOut)}</td><td className="num cell-strong">{amount(cash.closing)}</td></tr>
+                  {cash.rows.length === 0 && <tr><td colSpan={11} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune opération pour ces critères.</td></tr>}
+                  <tr><td colSpan={8} className="cell-strong">Totaux de la période · solde final</td><td className="num cell-strong">{amount(cash.totalIn)}</td><td className="num cell-strong">{amount(cash.totalOut)}</td><td className="num cell-strong">{amount(cash.closing)}</td></tr>
                 </tbody>
               </table>
             </div>
