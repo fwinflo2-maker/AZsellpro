@@ -73,8 +73,86 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
     >
       <Flash notice={notice} error={error} />
 
-      <div className="win-split">
+      {/* La clôture d'abord : visible sans faire défiler les mouvements. */}
+      <div className={current ? "win-split" : undefined}>
+        {current && (
+          <section className="card">
+            <header className="card-head">
+              <div><h2>{current.register}</h2><p>Ouverte le {stamp(current.openedAt)}{current.closedAt ? ` · clôturée le ${stamp(current.closedAt)}` : ""}</p></div>
+              <span className={`pill ${current.status === "OPEN" ? "green" : "gray"}`}><i />{current.status === "OPEN" ? "Ouverte" : "Clôturée"}</span>
+            </header>
+            <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 8 }}>
+                <Figure label="Fond d'ouverture" value={amount(current.opening)} />
+                <Figure label="Encaissements" value={`+${amount(current.ins)}`} color="var(--green)" />
+                <Figure label="Décaissements" value={`−${amount(current.outs)}`} color="var(--red)" />
+                <Figure label="Solde théorique" value={`${amount(current.theoretical)} FCFA`} />
+                {current.sent !== 0 && (
+                  <>
+                    <Figure label="Montant envoyé" value={`−${amount(current.sent)} FCFA`} />
+                    <Figure label="Reste en caisse" value={`${amount(current.remaining)} FCFA`} />
+                  </>
+                )}
+              </div>
+
+              {current.status === "CLOSED" && current.variance != null && (
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: 10, background: current.variance === 0 ? "var(--green-soft)" : "var(--red-soft, #fdecec)" }}>
+                  <b style={{ color: current.variance === 0 ? "var(--green)" : "var(--red)", fontSize: 12 }}>Écart : {current.variance > 0 ? "+" : ""}{amount(current.variance)} FCFA</b>
+                  <span className={`pill ${current.variance === 0 ? "green" : "red"}`}><i />{current.variance === 0 ? "Caisse équilibrée" : "Écart à justifier"}</span>
+                </div>
+              )}
+              {current.status === "OPEN" && props.canClose && (
+                <form onSubmit={closeSession} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", border: "1px solid var(--line-2)", borderRadius: 10 }}>
+                  <b style={{ fontSize: 13 }}>Clôturer la caisse</b>
+                  <div className="form-grid-2">
+                    <label className="field"><span>Montant compté (FCFA)</span>
+                      <input style={fieldInput} type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} />
+                    </label>
+                    <label className="field"><span>Justification de l&apos;écart</span>
+                      <input style={fieldInput} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Si besoin" />
+                    </label>
+                  </div>
+                  <small style={{ color: "var(--muted)" }}>Toute la recette comptée est versée directement à la <b>caisse coffre</b> : la caisse finit à zéro.</small>
+                  {counted !== "" && (
+                    <small style={{ color: Number(counted) === current.theoretical ? "var(--green)" : "var(--red)" }}>
+                      Écart : {amount(Number(counted) - current.theoretical)} FCFA
+                    </small>
+                  )}
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={pending}>{pending ? <><Spinner size={13} /> Clôture…</> : <><Lock size={13} /> Clôturer</>}</button>
+                  </div>
+                </form>
+              )}
+
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
+                <Link className="btn btn-secondary btn-sm" href={`/releves?type=caisse&id=${current.registerId}`}><BookOpen size={13} /> Relevé de caisse</Link>
+                <PdfPreviewButton key={`${current.id}-${current.status}-${current.movements.length}`} url={`/api/caisses/cloture/${current.id}/pdf`} title={current.register} label={current.status === "CLOSED" ? "Aperçu de la clôture" : "Aperçu des mouvements"} className="btn btn-primary btn-sm" />
+              </div>
+
+            </div>
+          </section>
+        )}
+
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <section className="card">
+            <header className="card-head"><div><h2>Sessions</h2><p>Cliquer sur une session pour voir son détail.</p></div></header>
+            <div className="table-wrap">
+              <table className="tbl" style={{ minWidth: 0 }}>
+                <thead><tr><th>Caisse</th><th>Ouverture</th><th className="num">En caisse</th><th>Statut</th></tr></thead>
+                <tbody>
+                  {props.sessions.map((s) => (
+                    <tr key={s.id} className={`is-clickable ${current?.id === s.id ? "is-selected" : ""}`} onClick={() => setSelectedId(s.id)}>
+                      <td className="cell-strong"><EditName kind="cashRegister" id={s.registerId}>{s.register}</EditName><div className="cell-muted" style={{ fontWeight: 400, fontSize: 11.5 }}>{s.agency}</div></td>
+                      <td className="cell-muted">{stamp(s.openedAt)}</td>
+                      <td className="num cell-strong">{amount(s.status === "OPEN" ? s.theoretical : s.remaining)}</td>
+                      <td><span className={`pill ${s.status === "OPEN" ? "green" : "gray"}`}><i />{s.status === "OPEN" ? "Ouverte" : "Clôturée"}</span></td>
+                    </tr>
+                  ))}
+                  {props.sessions.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune session — ouvrez la première caisse.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </section>
           {props.canCreate && closedRegisters.length > 0 && (
             <form className="card win-form" onSubmit={openSession}>
               <header className="card-head"><div><h2>Ouvrir une caisse</h2><p>Saisissez le fond de caisse compté à l&apos;ouverture.</p></div></header>
@@ -104,34 +182,12 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             </form>
           )}
 
-          <section className="card">
-            <header className="card-head"><div><h2>Sessions</h2><p>Cliquer sur une session pour voir son détail.</p></div></header>
-            <div className="table-wrap">
-              <table className="tbl">
-                <thead><tr><th>Caisse</th><th>Agence</th><th>Ouverture</th><th className="num">En caisse</th><th>Statut</th></tr></thead>
-                <tbody>
-                  {props.sessions.map((s) => (
-                    <tr key={s.id} className={`is-clickable ${current?.id === s.id ? "is-selected" : ""}`} onClick={() => setSelectedId(s.id)}>
-                      <td className="cell-strong"><EditName kind="cashRegister" id={s.registerId}>{s.register}</EditName></td>
-                      <td className="cell-muted">{s.agency}</td>
-                      <td className="cell-muted">{stamp(s.openedAt)}</td>
-                      <td className="num cell-strong">{amount(s.status === "OPEN" ? s.theoretical : s.remaining)}</td>
-                      <td><span className={`pill ${s.status === "OPEN" ? "green" : "gray"}`}><i />{s.status === "OPEN" ? "Ouverte" : "Clôturée"}</span></td>
-                    </tr>
-                  ))}
-                  {props.sessions.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune session — ouvrez la première caisse.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </section>
         </div>
+      </div>
 
-        {current && (
-          <section className="card">
-            <header className="card-head">
-              <div><h2>{current.register}</h2><p>Ouverte le {stamp(current.openedAt)}{current.closedAt ? ` · clôturée le ${stamp(current.closedAt)}` : ""}</p></div>
-              <span className={`pill ${current.status === "OPEN" ? "green" : "gray"}`}><i />{current.status === "OPEN" ? "Ouverte" : "Clôturée"}</span>
-            </header>
+      {current && (
+        <section className="card" style={{ marginTop: 18 }}>
+          <header className="card-head"><div><h2>Mouvements — {current.register}</h2><p>Session ouverte le {stamp(current.openedAt)}.</p></div></header>
             <div className="table-wrap">
               <table className="tbl">
                 <thead><tr><th>Heure</th><th>Mouvement</th><th className="num">Montant</th><th>Pièce</th></tr></thead>
@@ -140,7 +196,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                   {current.movements.map((m) => (
                     <tr key={m.id}>
                       <td className="cell-muted">{m.time.slice(11, 16)}</td>
-                      <td>{m.direction === "IN" ? "Encaissement" : "Décaissement"}{m.reason ? ` — ${m.reason}` : ""}{props.isAdmin && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={m.id}>Modifier</EditName></span>}</td>
+                      <td className="cell-wrap">{m.direction === "IN" ? "Encaissement" : "Décaissement"}{m.reason ? ` — ${m.reason}` : ""}{props.isAdmin && <span style={{ marginLeft: 8 }}><EditName kind="cashMovement" id={m.id}>Modifier</EditName></span>}</td>
                       <td className="num" style={{ color: m.direction === "OUT" ? "var(--red)" : "var(--green)", fontWeight: 650 }}>{m.direction === "IN" ? "+" : "−"}{amount(m.amount)}</td>
                       <td><PdfPreviewButton url={`/api/pieces/${m.id}/pdf?source=mouvement`} title={m.direction === "IN" ? "Bon d'encaissement" : "Bon de décaissement"} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
@@ -148,61 +204,17 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
                 </tbody>
               </table>
             </div>
-            <div className="card-body" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              <div className="list-row"><div className="grow"><b>Encaissements</b></div><span className="amount-col num" style={{ color: "var(--green)" }}>+{amount(current.ins)}</span></div>
-              <div className="list-row"><div className="grow"><b>Décaissements</b></div><span className="amount-col num" style={{ color: "var(--red)" }}>−{amount(current.outs)}</span></div>
-              <div className="list-row"><div className="grow"><b>Solde théorique</b></div><span className="amount-col num solde-total">{amount(current.theoretical)} FCFA</span></div>
-              {current.sent !== 0 && (
-                <>
-                  <div className="list-row"><div className="grow"><b>Montant envoyé</b></div><span className="amount-col num">−{amount(current.sent)} FCFA</span></div>
-                  <div className="list-row"><div className="grow"><b>Reste en caisse</b></div><span className="amount-col num">{amount(current.remaining)} FCFA</span></div>
-                </>
-              )}
-
-              {current.status === "OPEN" && props.canClose && (
-                <form onSubmit={closeSession} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", border: "1px solid var(--line-2)", borderRadius: 10 }}>
-                  <b style={{ fontSize: 13 }}>Clôturer la caisse</b>
-                  <CashFlowVisual
-                    from={{ icon: Wallet, label: "Caisse", name: current.register }}
-                    to={{ icon: Vault, label: "Destination", name: "Caisse coffre" }}
-                    value={Number(counted)}
-                    empty="Recette"
-                  />
-                  <div className="form-grid-2">
-                    <label className="field"><span>Montant compté (FCFA)</span>
-                      <input style={fieldInput} type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} />
-                    </label>
-                    <label className="field"><span>Justification de l&apos;écart</span>
-                      <input style={fieldInput} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Si besoin" />
-                    </label>
-                  </div>
-                  <small style={{ color: "var(--muted)" }}>Toute la recette comptée est versée directement à la <b>caisse coffre</b> : la caisse finit à zéro.</small>
-                  {counted !== "" && (
-                    <small style={{ color: Number(counted) === current.theoretical ? "var(--green)" : "var(--red)" }}>
-                      Écart : {amount(Number(counted) - current.theoretical)} FCFA
-                    </small>
-                  )}
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={pending}>{pending ? <><Spinner size={13} /> Clôture…</> : <><Lock size={13} /> Clôturer</>}</button>
-                  </div>
-                </form>
-              )}
-
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "flex-end" }}>
-                <Link className="btn btn-secondary btn-sm" href={`/releves?type=caisse&id=${current.registerId}`}><BookOpen size={13} /> Relevé de caisse</Link>
-                <PdfPreviewButton key={`${current.id}-${current.status}-${current.movements.length}`} url={`/api/caisses/cloture/${current.id}/pdf`} title={current.register} label={current.status === "CLOSED" ? "Aperçu de la clôture" : "Aperçu des mouvements"} className="btn btn-primary btn-sm" />
-              </div>
-
-              {current.status === "CLOSED" && current.variance != null && (
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 14px", borderRadius: 10, background: current.variance === 0 ? "var(--green-soft)" : "var(--red-soft, #fdecec)" }}>
-                  <b style={{ color: current.variance === 0 ? "var(--green)" : "var(--red)", fontSize: 12 }}>Écart : {current.variance > 0 ? "+" : ""}{amount(current.variance)} FCFA</b>
-                  <span className={`pill ${current.variance === 0 ? "green" : "red"}`}><i />{current.variance === 0 ? "Caisse équilibrée" : "Écart à justifier"}</span>
-                </div>
-              )}
-            </div>
-          </section>
-        )}
-      </div>
+        </section>
+      )}
     </Window>
+  );
+}
+
+function Figure({ label, value, color }: { label: string; value: string; color?: string }) {
+  return (
+    <div style={{ padding: "9px 12px", border: "1px solid var(--line-2)", borderRadius: 10 }}>
+      <div style={{ fontSize: 11, color: "var(--muted)" }}>{label}</div>
+      <b className="num" style={{ fontSize: 15, color: color ?? "var(--ink)" }}>{value}</b>
+    </div>
   );
 }
