@@ -32,7 +32,6 @@ export function VersementPanel(props: {
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
   const [targetId, setTargetId] = useState("");
-  const [slip, setSlip] = useState("");
   const [receiving, setReceiving] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -69,9 +68,9 @@ export function VersementPanel(props: {
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     run(
-      () => declareTransferAction({ sessionId: session.id, targetRegisterId: target?.id, bankAccountId: bank?.id, amount: a, slip }),
+      () => declareTransferAction({ sessionId: session.id, targetRegisterId: target?.id, bankAccountId: bank?.id, amount: a }),
       (ref) => bank ? `Transfert ${ref} enregistré : le dépôt en banque est à confirmer.` : `Transfert ${ref} enregistré : la somme est dans ${target ? target.name : "la caisse coffre"}.`,
-      () => { setAmountV(""); setSlip(""); },
+      () => setAmountV(""),
     );
   }
 
@@ -98,15 +97,21 @@ export function VersementPanel(props: {
                         <option value="">Caisse coffre (coffre-fort)</option>
                         {destinations.map((r) => <option key={r.id} value={r.id} disabled={!r.isOpen}>{r.name} — {r.agencyName}{r.isOpen ? "" : " (fermée)"}</option>)}
                         {props.banks.map((b) => <option key={b.id} value={`bank:${b.id}`}>Banque {b.name}{b.bankName ? ` — ${b.bankName}` : ""}</option>)}
+                        {props.banks.length === 0 && <option value="bank:" disabled>Banque — aucun compte créé</option>}
                       </select>
                     </label>
                     <label className="field"><span>Montant (FCFA) *</span>
                       <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
                     </label>
                     <label className="field"><span>N° de bordereau</span>
-                      <input style={fieldInput} value={slip} onChange={(e) => setSlip(e.target.value)} placeholder="Bordereau ou reçu" />
+                      <input style={fieldInput} value="Généré automatiquement" readOnly />
                     </label>
                   </div>
+                  {props.banks.length === 0 && (
+                    <p style={{ margin: 0, fontSize: 12.5 }}>
+                      Pour transférer vers la banque, <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>créez d&apos;abord un compte bancaire</Link>.
+                    </p>
+                  )}
                   {session && (
                     <p style={{ margin: 0, fontSize: 12.5, color: "var(--muted)" }}>
                       Solde de {session.register} : <b className="num">{amount(session.theoretical)} FCFA</b>{" "}

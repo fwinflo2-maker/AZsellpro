@@ -29,7 +29,7 @@ async function run(
   }
 }
 
-export async function declareTransferAction(input: { sessionId: string; targetRegisterId?: string; bankAccountId?: string; amount: number; slip?: string }) {
+export async function declareTransferAction(input: { sessionId: string; targetRegisterId?: string; bankAccountId?: string; amount: number }) {
   // Depuis une caisse de facturation : banque, autre caisse, sinon le coffre.
   const destination = input.bankAccountId ? "bank" : input.targetRegisterId ? "register" : "head_office";
   return run((ctx) => ctx.can("cash", "create"), (s) => declareCashTransfer({ ...s, coffre: false }, { ...input, destination }));

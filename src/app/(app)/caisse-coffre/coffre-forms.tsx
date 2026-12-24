@@ -71,10 +71,10 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
     switch (operation) {
       case "transfert-agence":
         if (!target) return "Choisissez la caisse de destination.";
-        return coffreTransferAction({ destination: "agency", targetRegisterId: target, amount: a, slip: reference });
+        return coffreTransferAction({ destination: "agency", targetRegisterId: target, amount: a });
       case "versement-banque":
         if (!target) return "Choisissez le compte bancaire.";
-        return coffreTransferAction({ destination: "bank", bankAccountId: target, amount: a, slip: reference });
+        return coffreTransferAction({ destination: "bank", bankAccountId: target, amount: a });
       case "retrait-banque":
         if (!target) return "Choisissez le compte bancaire.";
         if (mode === "cheque" && !reference.trim()) return "Saisissez le numéro du chèque.";
@@ -172,7 +172,9 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
           </label>
           {(operation === "retrait-banque" || operation === "versement-banque" || operation === "transfert-agence") && (
             <label className="field"><span>{operation === "retrait-banque" ? (mode === "cheque" ? "N° du chèque *" : "Référence") : "N° de bordereau"}</span>
-              <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} />
+              {operation === "retrait-banque"
+                ? <input style={fieldInput} value={reference} onChange={(e) => setReference(e.target.value)} />
+                : <input style={fieldInput} value="Généré automatiquement" readOnly />}
             </label>
           )}
           {operation === "retrait-banque" && (

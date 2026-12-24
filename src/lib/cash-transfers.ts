@@ -122,7 +122,7 @@ export async function openSession(tx: Prisma.TransactionClient, sessionId: strin
 /** Étape 1 — la caissière sort l'argent : 585 / 571. */
 export async function declareCashTransfer(
   scope: TransferScope,
-  input: { sessionId: string; destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; targetRegisterId?: string; amount: number; slip?: string },
+  input: { sessionId: string; destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; targetRegisterId?: string; amount: number },
 ) {
   const amount = round(Number(input.amount));
   if (!(amount > 0)) throw new Error("Montant invalide.");
@@ -142,13 +142,25 @@ export async function declareCashTransfer(
   }, { timeout: 20000 });
 }
 
+/** N° de bordereau : BRD-<année>-00001, un compteur par entreprise et par année. */
+async function nextSlip(tx: Prisma.TransactionClient, companyId: string): Promise<string> {
+  const year = new Date().getFullYear();
+  // L'incrément verrouille la ligne : deux transferts simultanés ne partagent pas un numéro.
+  const counter = await tx.companySetting.upsert({
+    where: { companyId_key: { companyId, key: `cash.slip_counter.${year}` } },
+    create: { companyId, key: `cash.slip_counter.${year}`, value: {} },
+    update: { version: { increment: 1 } },
+  });
+  return `BRD-${year}-${String(counter.version).padStart(5, "0")}`;
+}
+
 /** Sortie de caisse + écriture 585 / 571 + suivi du versement (dans la transaction appelante). */
 export async function createTransfer(
   tx: Prisma.TransactionClient,
   scope: TransferScope,
   session: { id: string; register: { name: string; agencyId: string; code?: string } },
   input: {
-    destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; targetRegisterId?: string; amount: number; slip?: string;
+    destination: TransferDestination; bankAccountId?: string; targetAgencyId?: string; targetRegisterId?: string; amount: number;
     /** Vers le coffre : l'argent y entre tout de suite, sans réception à confirmer. */
     coffre?: Coffre;
     /** Versement fait par la clôture de la caisse. */
@@ -234,7 +246,7 @@ export async function createTransfer(
       id, reference, destination: input.destination, bankAccountId: bank?.id ?? null, bankName: bank?.name ?? null,
       targetAgencyId: target?.id ?? null, targetAgencyName: target?.name ?? null,
       targetRegisterId: toRegister?.id ?? null, targetRegisterName: toRegister?.name ?? null,
-      amount, slip: input.slip?.trim().slice(0, 80) || null, agencyId, sessionId: session.id, register: session.register.name,
+      amount, slip: await nextSlip(tx, scope.companyId), agencyId, sessionId: session.id, register: session.register.name,
       createdAt: new Date().toISOString(), createdByName: scope.userName,
       status: auto ? "verified" : "pending",
       checkedAt: auto ? new Date().toISOString() : null,

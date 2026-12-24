@@ -55,7 +55,7 @@ export async function coffreMovementAction(input: { direction: "IN" | "OUT"; acc
 }
 
 /** Sortie du coffre vers une caisse ou un compte bancaire : réception à confirmer. */
-export async function coffreTransferAction(input: { destination: "bank" | "agency"; bankAccountId?: string; targetRegisterId?: string; amount: number; slip?: string }): Promise<CoffreResult> {
+export async function coffreTransferAction(input: { destination: "bank" | "agency"; bankAccountId?: string; targetRegisterId?: string; amount: number }): Promise<CoffreResult> {
   return run(async (ctx, coffre) => {
     if (input.destination !== "bank" && input.destination !== "agency") throw new Error("Destination invalide.");
     if (input.destination === "agency" && !input.targetRegisterId) throw new Error("Choisissez la caisse de destination.");
