@@ -168,7 +168,9 @@ function resolve(defs: TileDef[], ctx: SessionContext): ClassicLink[] {
 }
 
 export function classicTiles(ctx: SessionContext): { ops: ClassicLink[]; fin: ClassicLink[] } {
-  return { ops: resolve(OPS_TILES, ctx), fin: resolve(FIN_TILES, ctx) };
+  // Ordre alphabétique dans chaque catégorie (l'ordre personnalisé s'applique ensuite).
+  const byLabel = (a: ClassicLink, b: ClassicLink) => a.label.localeCompare(b.label, "fr");
+  return { ops: resolve(OPS_TILES, ctx).sort(byLabel), fin: resolve(FIN_TILES, ctx).sort(byLabel) };
 }
 
 // ─── Menu supérieur ──────────────────────────────────────────────────────────

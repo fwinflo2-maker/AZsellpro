@@ -45,8 +45,12 @@ export function HomeTiles({ columns, hidden: initialHidden, customized }: { colu
 
   function save(reset = false) {
     setError(null);
+    // Tant que les tuiles restent en ordre alphabétique, aucun ordre n'est figé :
+    // masquer une tuile ne doit pas empêcher les nouvelles de se classer.
+    const alphabetical = cols.every((c) => c.tiles.every((t, i) => i === 0 || c.tiles[i - 1].label.localeCompare(t.label, "fr") <= 0));
+    const order = alphabetical ? [] : cols.flatMap((c) => c.tiles.map((t) => t.id));
     startTransition(async () => {
-      const res = await saveHomeLayoutAction(reset ? null : { order: cols.flatMap((c) => c.tiles.map((t) => t.id)), hidden: [...hidden] });
+      const res = await saveHomeLayoutAction(reset ? null : { order, hidden: [...hidden] });
       if (!res.ok) { setError(res.error ?? "Enregistrement impossible."); return; }
       setEditing(false);
       router.refresh();
