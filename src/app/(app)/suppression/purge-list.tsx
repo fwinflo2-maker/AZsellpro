@@ -19,7 +19,7 @@ export interface PurgeListRow {
   linked: string | null;
 }
 
-const CATEGORIES = ["Devis", "Commandes clients", "Bons de livraison", "Factures en brouillon", "Avoirs en brouillon", "Commandes fournisseurs", "Règlements clients", "Règlements fournisseurs"];
+const CATEGORIES = ["Devis", "Commandes clients", "Bons de livraison", "Factures en brouillon", "Avoirs en brouillon", "Avoirs validés", "Commandes fournisseurs", "Règlements clients", "Règlements fournisseurs"];
 
 export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -53,8 +53,8 @@ export function PurgeList({ rows }: { rows: PurgeListRow[] }) {
 
   async function remove() {
     const refs = chosen.slice(0, 15).map((r) => r.reference).join(", ");
-    const paid = chosen.some((r) => r.kind === "customer_payment" || r.kind === "supplier_payment")
-      ? "\nLes règlements gardent leur trace : écriture inverse en comptabilité et ligne au journal d'audit."
+    const paid = chosen.some((r) => r.kind !== "sale" && r.kind !== "purchase")
+      ? "\nAvoirs validés et règlements gardent leur trace : écriture inverse en comptabilité et ligne au journal d'audit."
       : "";
     if (!await askConfirm(`Supprimer définitivement ${chosen.length} pièce(s) ?\n${refs}${chosen.length > 15 ? "…" : ""}\n${paid}\nCette action est irréversible.`)) return;
     start(async () => {

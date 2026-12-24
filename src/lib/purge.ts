@@ -1,7 +1,7 @@
 // Suppression sans trace visible, réservée à l'administrateur principal.
 //
-// Exception : les règlements clients et fournisseurs, proposés sur la même page,
-// gardent leur trace. Ils passent par `lib/god-cancel.ts` (écriture inverse et
+// Exception : les avoirs validés et les règlements clients et fournisseurs,
+// proposés sur la même page, gardent leur trace. Ils passent par `lib/god-cancel.ts` (écriture inverse et
 // ligne d'audit visible par l'entreprise).
 //
 // Sans trace, ne concerne QUE les pièces qui n'ont rien produit : devis, commandes clients,
@@ -21,12 +21,12 @@ import { logAudit } from "@/lib/audit";
 import { PRINCIPAL_AUDIT_ENTITY, PURGE_AUDIT_ACTION } from "@/lib/principal-admin";
 import { ensureSalesRepTables } from "@/lib/sales-reps";
 import { copyCounterLinks } from "@/lib/counter-buyers";
-import { removeCustomerPayment, removeSupplierPayment } from "@/lib/god-cancel";
+import { removeCreditNote, removeCustomerPayment, removeSupplierPayment } from "@/lib/god-cancel";
 import { scopeAgencyIds, type SessionContext } from "@/lib/session";
 
 export const canPurge = (ctx: SessionContext) => ctx.isPrincipal || ctx.godMode;
 
-export type PurgeKind = "sale" | "purchase" | "customer_payment" | "supplier_payment";
+export type PurgeKind = "sale" | "purchase" | "credit_note" | "customer_payment" | "supplier_payment";
 
 export interface PurgeRow {
   kind: PurgeKind;
@@ -54,7 +54,7 @@ const STATUS_LABEL: Record<string, string> = {
   ORDERED: "Envoyée", PARTIALLY_RECEIVED: "Reçue en partie", RECEIVED: "Reçue", INVOICED: "Facturée",
 };
 
-const METHOD_LABEL: Record<string, string> = { cash: "Espèces", bank: "Virement bancaire", mobile_money: "Mobile Money", check: "Chèque" };
+const METHOD_LABEL: Record<string, string> = { cash: "Espèces", bank: "Virement bancaire", mobile_money: "Mobile Money", check: "Chèque", avoir: "Imputation d'avoir" };
 const paymentStatus = (method: string, invoice: string | undefined) => `${METHOD_LABEL[method] ?? method}${invoice ? ` — ${invoice}` : ""}`;
 
 async function listPayments(companyId: string, agencyId: { in: string[] }): Promise<PurgeRow[]> {
@@ -76,7 +76,7 @@ async function listPayments(companyId: string, agencyId: { in: string[] }): Prom
     ...received.map((p): PurgeRow => ({
       kind: "customer_payment", id: p.id, reference: p.reference || p.document?.reference || "Avance", label: "Règlements clients",
       tiers: p.customer.name, date: p.paidAt, total: Number(p.amount), status: paymentStatus(p.method, p.document?.reference),
-      blocked: Number(p.amount) <= 0 ? "Remboursement client : ne se supprime pas" : null, linked: null,
+      blocked: Number(p.amount) <= 0 ? "Remboursement client : ne se supprime pas" : p.method === "avoir" ? "Vient d'un avoir : supprimez l'avoir" : null, linked: null,
     })),
     ...paid.map((p): PurgeRow => ({
       kind: "supplier_payment", id: p.id, reference: p.reference || p.invoice?.reference || "Avance", label: "Règlements fournisseurs",
@@ -108,6 +108,7 @@ export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
     }),
   ]);
   const payments = await listPayments(companyId, agencyId);
+  const creditNotes = await byType({ type: DocType.CREDIT_NOTE, status: { in: [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID, DocStatus.PAID] } });
   const docs = groups.flat();
   const listed = new Map(docs.map((d) => [d.id, d]));
   const children = docs.length
@@ -148,6 +149,11 @@ export async function listPurgeable(ctx: SessionContext): Promise<PurgeRow[]> {
       date: o.orderDate, total: Number(o.total), status: STATUS_LABEL[o.status] ?? o.status,
       blocked: !FREE_PURCHASE.includes(o.status) || o.lines.some((l) => Number(l.received) !== 0) ? "Déjà réceptionnée ou facturée" : null,
       linked: null,
+    })),
+    ...creditNotes.map((d): PurgeRow => ({
+      kind: "credit_note", id: d.id, reference: d.reference, label: "Avoirs validés", tiers: d.customer.name,
+      date: d.issueDate, total: Number(d.total), status: STATUS_LABEL[d.status] ?? d.status,
+      blocked: Number(d.paidAmount) > 0 || d._count.payments ? "Déjà remboursé" : null, linked: null,
     })),
     ...payments,
   ];
@@ -235,6 +241,7 @@ async function purgePurchase(ctx: SessionContext, id: string): Promise<string> {
 const REMOVE: Record<PurgeKind, (ctx: SessionContext, id: string) => Promise<string>> = {
   sale: purgeSale,
   purchase: purgePurchase,
+  credit_note: (ctx, id) => removeCreditNote(ctx, id, { visible: true }),
   customer_payment: (ctx, id) => removeCustomerPayment(ctx, id, { visible: true }),
   supplier_payment: (ctx, id) => removeSupplierPayment(ctx, id, { visible: true }),
 };

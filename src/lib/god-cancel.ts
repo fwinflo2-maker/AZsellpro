@@ -84,6 +84,64 @@ export async function cancelSalesDocument(ctx: SessionContext, id: string, motif
   return `${d.reference} annulé.${Number(d.paidAmount) > 0 ? " Le montant encaissé est devenu une avance du client : supprimez le règlement s'il n'a jamais été reçu." : ""}`;
 }
 
+// ─── Avoirs validés ──────────────────────────────────────────────────────────
+
+/** Annule un avoir validé : marchandise ressortie, écriture contre-passée, imputation retirée de la facture. */
+export async function removeCreditNote(ctx: SessionContext, id: string, { visible = false } = {}): Promise<string> {
+  adminGuard(ctx);
+  const companyId = ctx.companyId!;
+  const userId = ctx.dbUser?.id ?? null;
+  const d = await prisma.salesDocument.findFirst({ where: { id, type: DocType.CREDIT_NOTE, ...scope(ctx) } });
+  if (!d) throw new Error("Avoir introuvable.");
+  if (d.status === DocStatus.DRAFT || d.status === DocStatus.CANCELLED) throw new Error(`${d.reference} n'est pas un avoir validé.`);
+  if ((await getCertification(companyId, id))?.status === "certified") throw new Error(`${d.reference} est certifié SFEC : il ne s'annule pas.`);
+  if (Number(d.paidAmount) > 0 || (await prisma.customerPayment.count({ where: { companyId, documentId: id } }))) {
+    throw new Error(`${d.reference} a déjà été remboursé : il ne s'annule pas.`);
+  }
+
+  await prisma.$transaction(async (tx) => {
+    // Verrou : ni remboursé ni modifié depuis sa lecture.
+    const locked = await tx.salesDocument.updateMany({
+      where: { id, status: d.status, paidAmount: d.paidAmount },
+      data: { status: DocStatus.CANCELLED },
+    });
+    if (!locked.count) throw new Error("Cet avoir vient d'être modifié : rouvrez-le.");
+
+    const returns = await tx.stockMovement.findMany({
+      where: { companyId, agencyId: d.agencyId, reference: d.reference, reason: "credit_note", direction: "IN" },
+    });
+    for (const m of returns) {
+      const taken = await tx.stockLevel.updateMany({
+        where: { agencyId: d.agencyId, itemId: m.itemId, quantity: { gte: m.quantity } },
+        data: { quantity: { decrement: m.quantity } },
+      });
+      if (!taken.count) {
+        const item = await tx.item.findUnique({ where: { id: m.itemId }, select: { name: true } });
+        throw new Error(`Stock insuffisant pour ${item?.name ?? "un article"} : la marchandise retournée est déjà ressortie.`);
+      }
+      await tx.stockMovement.create({
+        data: { companyId, agencyId: d.agencyId, itemId: m.itemId, direction: "OUT", quantity: m.quantity, unitCost: m.unitCost, reason: "credit_note", reference: d.reference, createdById: userId, createdAt: m.createdAt },
+      });
+    }
+
+    const applied = await tx.customerPayment.findMany({ where: { companyId, method: "avoir", reference: d.reference, customerId: d.customerId } });
+    for (const p of applied) {
+      await tx.customerPayment.delete({ where: { id: p.id } });
+      if (!p.documentId) continue;
+      const invoice = await tx.salesDocument.findUniqueOrThrow({ where: { id: p.documentId } });
+      const paid = Math.max(0, round(Number(invoice.paidAmount) - Number(p.amount)));
+      await tx.salesDocument.update({ where: { id: invoice.id }, data: { paidAmount: paid, status: paid > 0.005 ? DocStatus.PARTIALLY_PAID : DocStatus.VALIDATED } });
+    }
+
+    await reverse(tx, { companyId, agencyId: d.agencyId, userId, sourceType: "credit_note", sourceId: id, reference: d.reference, label: `Annulation avoir ${d.reference}` });
+    await logAudit({
+      companyId, userId: visible ? null : userId, agencyId: d.agencyId, action: "delete", entity: "sales_document", entityId: id,
+      detail: `Avoir ${d.reference} annulé — ${Number(d.total)} FCFA`,
+    }, tx);
+  }, { timeout: 30_000 });
+  return d.reference;
+}
+
 // ─── Règlements ──────────────────────────────────────────────────────────────
 
 /** `visible` : la ligne d'audit reste au journal de l'entreprise, sans nom de compte (`visibleAudit` masque l'administrateur principal). */
@@ -96,6 +154,7 @@ export async function removeCustomerPayment(ctx: SessionContext, id: string, { v
   await ensureSalesRepTables();
   const amount = Number(p.amount);
   if (amount <= 0) throw new Error("Un remboursement client ne se supprime pas.");
+  if (p.method === "avoir") throw new Error("Imputation d'un avoir : supprimez l'avoir lui-même.");
   if (!p.documentId && (await advanceUsed(companyId, p.id)) > 0.005) throw new Error("Cette avance a déjà servi : annulez d'abord la facture.");
 
   await prisma.$transaction(async (tx) => {
