@@ -43,7 +43,7 @@ export interface CoffreFormData {
   accounts: AccountChoice[];
   balance: number;
   banks: { id: string; label: string; balance: number }[];
-  agencies: { id: string; name: string }[];
+  registers: { id: string; label: string }[];
   invoices: { id: string; label: string; remaining: number }[];
 }
 
@@ -70,8 +70,8 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
   function action(a: number): Promise<CoffreResult> | string {
     switch (operation) {
       case "transfert-agence":
-        if (!target) return "Choisissez l'agence destinataire.";
-        return coffreTransferAction({ destination: "agency", targetAgencyId: target, amount: a, slip: reference });
+        if (!target) return "Choisissez la caisse de destination.";
+        return coffreTransferAction({ destination: "agency", targetRegisterId: target, amount: a, slip: reference });
       case "versement-banque":
         if (!target) return "Choisissez le compte bancaire.";
         return coffreTransferAction({ destination: "bank", bankAccountId: target, amount: a, slip: reference });
@@ -135,7 +135,8 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       <div className="card-body">
         <Flash notice={notice} error={error} />
         <div className="form-grid-2">
-          {operation === "transfert-agence" && select("Agence destinataire *", data.agencies.map((a) => ({ id: a.id, text: a.name })), "Aucune agence disponible.")}
+          {operation === "transfert-agence" && <label className="field" style={{ gridColumn: "1 / -1" }}><span>Caisse d&apos;origine</span><input style={fieldInput} value="Caisse coffre" readOnly /></label>}
+          {operation === "transfert-agence" && select("Caisse de destination *", data.registers.map((r) => ({ id: r.id, text: r.label })), "Aucune caisse : créez-en une dans Paramétrage → Banques & caisses.")}
           {operation === "versement-banque" && select("Compte bancaire à créditer *", bankOptions, noBank)}
           {operation === "retrait-banque" && select("Compte bancaire à débiter *", bankOptions, noBank)}
           {operation === "fournisseur" && select("Facture fournisseur à régler *", data.invoices.map((i) => ({ id: i.id, text: i.label })), "Aucune facture fournisseur en attente de règlement.")}

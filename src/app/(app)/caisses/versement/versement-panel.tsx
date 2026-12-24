@@ -10,6 +10,7 @@ import { Spinner } from "@/components/spinner";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { amount, dateFr } from "@/lib/format";
 import type { CashTransfer } from "@/lib/cash-transfers";
+import { transferDestination } from "@/lib/transfer-label";
 import type { CashSession } from "../data";
 import { cancelTransferAction, declareTransferAction, verifyTransferAction, type TransferResult } from "./actions";
 
@@ -17,6 +18,10 @@ const STATUS = { pending: ["À vérifier", "amber"], verified: ["Vérifié", "gr
 
 export function VersementPanel(props: {
   openSessions: CashSession[];
+  registers: { id: string; name: string; agencyName: string; isOpen: boolean }[];
+  /** Écritures SYSCOHADA de chaque transfert. */
+  entries: Record<string, { id: string; debit: string; credit: string }[]>;
+  canSeePieces: boolean;
   transfers: CashTransfer[];
   canCreate: boolean;
   canVerify: boolean;
@@ -25,19 +30,22 @@ export function VersementPanel(props: {
   const router = useRouter();
   const [sessionId, setSessionId] = useState(props.openSessions[0]?.id ?? "");
   const [amountV, setAmountV] = useState("");
+  const [targetId, setTargetId] = useState("");
   const [slip, setSlip] = useState("");
   const [receiving, setReceiving] = useState<Record<string, string>>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const session = props.openSessions.find((s) => s.id === sessionId) ?? null;
+  const destinations = props.registers.filter((r) => r.id !== session?.registerId);
+  const target = destinations.find((r) => r.id === targetId && r.isOpen) ?? null;
   const inTransit = props.transfers.filter((t) => t.status === "pending").reduce((s, t) => s + t.amount, 0);
 
   /** Comptabilité / trésorerie, ou caissière de l'agence à qui l'envoi est fait. */
   const canReceive = (t: CashTransfer) => props.canVerify || (props.canCreate && t.destination === "agency" && !!t.targetAgencyId && props.myAgencyIds.includes(t.targetAgencyId));
 
-  /** Versement entré au coffre : annulable tant que la caisse d'origine est ouverte. */
-  const canUndo = (t: CashTransfer) => props.canVerify && t.status === "verified" && t.destination === "head_office" && props.openSessions.some((s) => s.id === t.sessionId);
+  /** Versement entré directement : annulable tant que la caisse d'origine est ouverte. */
+  const canUndo = (t: CashTransfer) => props.canVerify && t.status === "verified" && (t.destination === "head_office" || t.destination === "register") && props.openSessions.some((s) => s.id === t.sessionId);
   const cancel = async (t: CashTransfer) => await askConfirm(`Annuler le versement ${t.reference} ? L'argent revient dans la caisse.`) && run(() => cancelTransferAction(t.id), (ref) => `Versement ${ref} annulé.`);
 
   function run(action: () => Promise<TransferResult>, message: (ref: string) => string, after?: () => void) {
@@ -58,8 +66,8 @@ export function VersementPanel(props: {
     if (!session) return setError("Aucune caisse ouverte.");
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     run(
-      () => declareTransferAction({ sessionId: session.id, amount: a, slip }),
-      (ref) => `Versement ${ref} enregistré : la somme est à la caisse coffre.`,
+      () => declareTransferAction({ sessionId: session.id, targetRegisterId: target?.id, amount: a, slip }),
+      (ref) => `Versement ${ref} enregistré : la somme est dans ${target ? target.name : "la caisse coffre"}.`,
       () => { setAmountV(""); setSlip(""); },
     );
   }
@@ -70,20 +78,23 @@ export function VersementPanel(props: {
       <div className={props.canCreate ? "win-split" : undefined}>
         {props.canCreate && (
           <form className="card win-form" onSubmit={submit}>
-            <header className="card-head"><div><h2>Nouveau versement</h2><p>Transfert de fonds de la caisse de facturation vers la caisse coffre.</p></div></header>
+            <header className="card-head"><div><h2>Nouveau versement</h2><p>De la caisse de facturation vers la caisse coffre ou une autre caisse.</p></div></header>
             <div className="card-body">
               {props.openSessions.length === 0 ? (
                 <p style={{ margin: 0, color: "var(--muted)" }}>Aucune caisse ouverte. <Link href="/caisses" style={{ color: "var(--accent-strong)" }}>Ouvrez une session</Link> (le versement se fait avant la clôture).</p>
               ) : (
                 <>
                   <div className="form-grid-2">
-                    <label className="field"><span>Caisse</span>
+                    <label className="field"><span>Caisse d&apos;origine *</span>
                       <select style={fieldInput} value={sessionId} onChange={(e) => setSessionId(e.target.value)}>
                         {props.openSessions.map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
                       </select>
                     </label>
-                    <label className="field"><span>Destination</span>
-                      <input style={fieldInput} value="Caisse coffre" readOnly />
+                    <label className="field"><span>Caisse de destination *</span>
+                      <select style={fieldInput} value={target?.id ?? ""} onChange={(e) => setTargetId(e.target.value)}>
+                        <option value="">Caisse coffre</option>
+                        {destinations.map((r) => <option key={r.id} value={r.id} disabled={!r.isOpen}>{r.name} — {r.agencyName}{r.isOpen ? "" : " (fermée)"}</option>)}
+                      </select>
                     </label>
                     <label className="field"><span>Montant (FCFA) *</span>
                       <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />
@@ -101,7 +112,7 @@ export function VersementPanel(props: {
                 </>
               )}
             </div>
-            <EntryHint debit="571 Caisse coffre" credit="571 Caisse" note="Passe par le 585 ; l'argent entre au coffre dès l'enregistrement." />
+            <EntryHint debit={target ? `571 ${target.name}` : "571 Caisse coffre"} credit="571 Caisse d'origine" note="Passe par le 585 Virements de fonds ; la destination est créditée des fonds dès l'enregistrement." />
             <footer className="win-form-foot">
               <button type="submit" className="btn btn-primary" disabled={pending || !session}>
                 {pending ? <><Spinner size={13} /> Enregistrement…</> : "Enregistrer le versement"}
@@ -110,15 +121,23 @@ export function VersementPanel(props: {
           </form>
         )}
         <section className="card">
-          <header className="card-head"><div><h2>Suivi des versements</h2><p>Banque, caisse coffre ou autre agence · En attente de vérification : <b className="num">{amount(inTransit)} FCFA</b></p></div></header>
+          <header className="card-head"><div><h2>Suivi des versements</h2><p>Origine, destination et écritures SYSCOHADA · En attente de vérification : <b className="num">{amount(inTransit)} FCFA</b></p></div></header>
           <div className="table-wrap">
             <table className="tbl">
-              <thead><tr><th>Versement</th><th>Destination</th><th className="num">Montant</th><th>Vérification</th></tr></thead>
+              <thead><tr><th>Versement · origine</th><th>Destination</th><th>SYSCOHADA</th><th className="num">Montant</th><th>Vérification</th></tr></thead>
               <tbody>
                 {props.transfers.map((t) => (
                   <tr key={t.id}>
                     <td><b className="num">{t.reference}</b><br /><small className="cell-muted">{dateFr(t.createdAt)} · {t.register} · {t.createdByName}</small></td>
-                    <td>{t.destination === "bank" ? t.bankName : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre"}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
+                    <td>{transferDestination(t)}{t.slip && <><br /><small className="cell-muted">Bordereau {t.slip}</small></>}</td>
+                    <td>
+                      {(props.entries[t.id] ?? []).map((e) => (
+                        <small key={e.id} className="num" style={{ display: "block", whiteSpace: "nowrap" }}>
+                          D {e.debit} · C {e.credit}
+                          {props.canSeePieces && <> <PdfPreviewButton url={`/api/pieces/${e.id}/pdf?source=ecriture`} title={`Pièce comptable ${t.reference}`} label="Pièce" className="link-btn" /></>}
+                        </small>
+                      ))}
+                    </td>
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>
                       <span className={`pill ${STATUS[t.status][1]}`}><i />{STATUS[t.status][0]}</span>
@@ -126,10 +145,10 @@ export function VersementPanel(props: {
                       {t.checkedByName && <small className="cell-muted" style={{ display: "block" }}>{t.checkedByName}</small>}
                       {t.status === "pending" && canReceive(t) && (
                         <span style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                          {t.destination === "agency" && (
+                          {t.destination === "agency" && !t.targetRegisterId && (
                             <select aria-label={`Caisse qui reçoit ${t.reference}`} style={{ ...fieldInput, width: 190, padding: "5px 8px" }} value={receiving[t.id] ?? ""} onChange={(e) => setReceiving((r) => ({ ...r, [t.id]: e.target.value }))}>
                               <option value="">— Caisse de l&apos;agence —</option>
-                              {props.openSessions.filter((s) => s.id !== t.sessionId && (t.destination !== "agency" || s.agencyId === t.targetAgencyId)).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
+                              {props.openSessions.filter((s) => s.id !== t.sessionId && s.agencyId === t.targetAgencyId).map((s) => <option key={s.id} value={s.id}>{s.register} — {s.agency}</option>)}
                             </select>
                           )}
                           <button type="button" className="btn btn-primary btn-sm" disabled={pending}
@@ -152,7 +171,7 @@ export function VersementPanel(props: {
                     </td>
                   </tr>
                 ))}
-                {props.transfers.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun versement.</td></tr>}
+                {props.transfers.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun versement.</td></tr>}
               </tbody>
             </table>
           </div>

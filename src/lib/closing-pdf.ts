@@ -1,6 +1,7 @@
 // PDF des mouvements de clôture d'une session de caisse : toutes les opérations,
 // le comptage, l'écart et la destination du montant envoyé.
 
+import { transferDestination } from "@/lib/transfer-label";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { amount } from "@/lib/format";
@@ -23,7 +24,7 @@ export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<
   const agencyIds = ctx.agency ? [ctx.agency.id] : ctx.agencyIds;
   const sent = (await listCashTransfers(companyId, agencyIds)).filter((t) => t.sessionId === id).reverse();
   const destinations = sent.map((t) => {
-    const to = t.destination === "bank" ? `Banque ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre";
+    const to = transferDestination(t);
     return `${to} (${STATUS[t.status]})`;
   });
   await logAudit({ companyId: companyId, userId: ctx.dbUser?.id ?? null, action: "export", entity: "cash_session", entityId: id, detail: `PDF ${data.closed ? "de clôture" : "de situation"} ${data.register} du ${data.closedAt}` });

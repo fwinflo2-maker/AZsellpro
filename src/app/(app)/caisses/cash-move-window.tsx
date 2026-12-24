@@ -117,7 +117,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
         <nav aria-label="Type de sortie de caisse" style={{ display: "flex", gap: 8, marginBottom: 14, flexWrap: "wrap" }}>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-secondary" : "btn-primary"}`} aria-current={props.showTransfer ? undefined : "page"} href="/caisses/decaissement">Dépense</Link>
           <Link className={`btn btn-sm ${props.showTransfer ? "btn-primary" : "btn-secondary"}`} aria-current={props.showTransfer ? "page" : undefined} href="/caisses/decaissement?type=versement">
-            Versement à la caisse coffre{props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
+            Transfert de fonds (coffre / caisse){props.pendingTransfers ? ` · ${props.pendingTransfers} à vérifier` : ""}
           </Link>
         </nav>
       )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Building2, CalendarRange, Database, FileText, Hash, Landmark, Scale, Upload } from "lucide-react";
+import { Building2, CalendarRange, Database, FileText, Hash, Landmark, Scale, Upload, Wallet } from "lucide-react";
 import { SocieteSection } from "./sections/societe";
 import { ExercicesSection } from "./sections/exercices";
 import { ReferentielsSection } from "./sections/referentiels";
@@ -10,11 +10,15 @@ import { ModelesSection } from "./sections/modeles";
 import { ComptableSection } from "./sections/comptable";
 import { SauvegardesSection } from "./sections/sauvegardes";
 import { ImportsSection } from "./sections/imports";
+import { TresorerieSection } from "./sections/tresorerie";
 import type { ImportKind } from "@/lib/imports";
 import type { PlanVersionStatusView } from "./sections/comptable";
 
 interface Props {
   initialTab?: string;
+  registers: { id: string; code: string; name: string; agency: string; isActive: boolean }[];
+  banks: { id: string; name: string; bankName: string }[];
+  canCreateRegister: boolean; canCreateBank: boolean;
   planStatus: PlanVersionStatusView | null;
   canEdit: boolean; canDelete: boolean; canClose: boolean; canReopen: boolean; canExport: boolean;
   company: {
@@ -44,6 +48,7 @@ const TABS = [
   { key: "numerotation", label: "Numérotation", icon: Hash },
   { key: "modeles", label: "Modèles", icon: FileText },
   { key: "comptable", label: "Plan comptable", icon: Landmark },
+  { key: "tresorerie", label: "Banques & caisses", icon: Wallet },
   { key: "sauvegardes", label: "Sauvegardes", icon: Database },
   { key: "imports", label: "Imports", icon: Upload },
 ] as const;
@@ -80,6 +85,7 @@ export function ParametrageClient(props: Props) {
       {tab === "numerotation" && <NumerotationSection sequences={props.sequences} agencies={props.agencies} canEdit={canEdit} />}
       {tab === "modeles" && <ModelesSection templates={props.templates} companyName={props.company?.name ?? ""} canEdit={canEdit} canDelete={canDelete} />}
       {tab === "comptable" && <ComptableSection planStatus={props.planStatus} accounts={props.accounts} defaultAccounts={props.defaultAccounts} defaultAccountKeys={props.defaultAccountKeys} canEdit={canEdit} />}
+      {tab === "tresorerie" && <TresorerieSection registers={props.registers} banks={props.banks} agencies={props.agencies} canCreateRegister={props.canCreateRegister} canCreateBank={props.canCreateBank} />}
       {tab === "sauvegardes" && <SauvegardesSection backups={props.backups} canEdit={canEdit} canView={canEdit || canExport} />}
       {tab === "imports" && <ImportsSection specs={props.importSpecs} imports={props.imports} canEdit={canEdit} />}
     </div>

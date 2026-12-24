@@ -6,6 +6,7 @@
 // Clients / fournisseurs : lignes comptables rattachées au tiers (tiers-ledger).
 // Banque : opérations du compte. Caisse : mouvements des sessions.
 
+import { transferDestination } from "@/lib/transfer-label";
 import { prisma } from "@/lib/prisma";
 import { movementAccounts, movementParties, operatorNames } from "@/lib/cash-accounts";
 import { attributedLines } from "@/lib/tiers-ledger";
@@ -352,7 +353,7 @@ async function transfersStatement(ctx: SessionContext, id: string, from: string,
   const transfers = await listCashTransfers(ctx.companyId!, selection.ids);
   const events: (Entry & { at: Date })[] = [];
   for (const t of transfers) {
-    const to = t.destination === "bank" ? `Banque ${t.bankName ?? ""}` : t.destination === "agency" ? `Agence ${t.targetAgencyName ?? ""}` : "Caisse coffre";
+    const to = transferDestination(t);
     const route = `${t.register} → ${to}`;
     const slip = t.slip ? [`Bordereau ${t.slip}`] : [];
     const sent = new Date(t.createdAt);

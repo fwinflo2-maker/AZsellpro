@@ -8,6 +8,7 @@ import { listBackups } from "@/lib/backups";
 import { listImports, IMPORT_SPECS, type ImportKind } from "@/lib/imports";
 import { ParametrageClient } from "./parametrage-client";
 import { AdminTabs } from "../admin-tabs";
+import { notCoffre } from "@/lib/coffre";
 
 export const instant = false;
 
@@ -26,7 +27,7 @@ export default async function ParametragePage({
   const params = await searchParams;
   const initialTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
 
-  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports, planStatus] = await Promise.all([
+  const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports, planStatus, registers, banks] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId } }),
     prisma.fiscalYear.findMany({ where: { companyId }, orderBy: { startDate: "desc" } }),
     prisma.currency.findMany({ where: { companyId }, orderBy: { code: "asc" } }),
@@ -40,6 +41,8 @@ export default async function ParametragePage({
     listBackups(companyId, 30),
     listImports(companyId, undefined, 30),
     getPlanVersionStatus(companyId),
+    prisma.cashRegister.findMany({ where: { ...notCoffre, agency: { companyId } }, include: { agency: { select: { name: true } } }, orderBy: [{ agency: { name: "asc" } }, { code: "asc" }] }),
+    prisma.bankAccount.findMany({ where: { companyId, isActive: true }, orderBy: { name: "asc" } }),
   ]);
 
   const agencyLabel = new Map(agencies.map((a) => [a.id, `${a.code} — ${a.name}`]));
@@ -63,6 +66,10 @@ export default async function ParametragePage({
       <ParametrageClient
         initialTab={initialTab}
         planStatus={planStatus}
+        registers={registers.map((r) => ({ id: r.id, code: r.code, name: r.name, agency: r.agency.name, isActive: r.isActive }))}
+        banks={banks.map((b) => ({ id: b.id, name: b.name, bankName: b.bankName ?? "" }))}
+        canCreateRegister={ctx.can("cash", "edit") || ctx.can("administration", "edit")}
+        canCreateBank={ctx.can("bank", "create")}
         canEdit={ctx.can("administration", "edit")}
         canDelete={ctx.can("administration", "delete")}
         canClose={ctx.can("administration", "close")}

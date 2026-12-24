@@ -1,6 +1,7 @@
 // Fenêtre « Caisse coffre » : solde, recettes des agences à recevoir, sorties en
 // attente et derniers mouvements. Chaque opération ouvre sa propre fenêtre.
 
+import { transferDestination } from "@/lib/transfer-label";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Building2, HandCoins, Landmark, Receipt, Vault } from "lucide-react";
 import { Window, Stat, StatRow } from "@/components/window";
@@ -21,7 +22,7 @@ export default async function CaisseCoffrePage() {
   const today = todayIso();
   const statement = `type=coffre&id=${coffre.registerId}&du=${today.slice(0, 4)}-01-01&au=${today}`;
   const operations = [
-    { href: "/caisse-coffre/transfert-agence", label: "Transférer vers une agence", icon: Building2 },
+    { href: "/caisse-coffre/transfert-agence", label: "Transférer vers une caisse", icon: Building2 },
     { href: "/caisse-coffre/versement-banque", label: "Transférer vers la banque", icon: Landmark },
     { href: "/caisse-coffre/retrait-banque", label: "Retrait banque (chèque, virement, cash)", icon: ArrowDownToLine },
     { href: "/caisse-coffre/fournisseur", label: "Règlement fournisseur", icon: HandCoins },
@@ -88,7 +89,7 @@ export default async function CaisseCoffrePage() {
                 {outgoing.map((t) => (
                   <tr key={t.id}>
                     <td><b className="num">{t.reference}</b><br /><small className="cell-muted">{dateFr(t.createdAt)} · {t.createdByName}</small></td>
-                    <td>{t.destination === "bank" ? t.bankName : `Agence ${t.targetAgencyName ?? ""}`}</td>
+                    <td>{transferDestination(t)}</td>
                     <td className="num cell-strong">{amount(t.amount)}</td>
                     <td>{t.destination === "bank"
                       ? <ConfirmButton id={t.id} question={`Confirmer le dépôt en banque de ${amount(t.amount)} FCFA (${t.reference}) ?`} label="Confirmer le dépôt" />
