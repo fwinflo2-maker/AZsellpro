@@ -1,6 +1,8 @@
 import { loadCash, requireCash } from "../data";
 import { CashMoveWindow } from "../cash-move-window";
 import { listPendingRefunds } from "@/lib/counter-refunds";
+import { listBankTransfers } from "@/lib/bank-transfers";
+import { prisma } from "@/lib/prisma";
 import { listCashTransfers, listDestinationBanks, listDestinationRegisters, listOriginRegisters, transferEntries } from "@/lib/cash-transfers";
 import { canSeePieces } from "@/lib/accounting-piece";
 import { scopeAgencyIds } from "@/lib/session";
@@ -25,6 +27,17 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
     listOriginRegisters(ctx.companyId!, ctx.agencyIds),
   ]);
   const entries = await transferEntries(ctx.companyId!, transfers.slice(0, 100).map((t) => t.id));
+  const [bankTransfers, bankAccounts] = await Promise.all([
+    listBankTransfers(ctx.companyId!, agencyIds),
+    // La banque comme origine : réservé à qui peut passer une opération bancaire.
+    ctx.can("bank", "create")
+      ? prisma.bankAccount.findMany({
+          where: { companyId: ctx.companyId!, isActive: true, OR: [{ agencyId: null }, { agencyId: { in: agencyIds } }] },
+          select: { id: true, name: true, bankName: true, balance: true },
+          orderBy: { name: "asc" },
+        })
+      : [],
+  ]);
   const openSessions = sessions.filter((s) => s.status === "OPEN");
   const canCreate = ctx.can("cash", "create");
   return (
@@ -37,7 +50,7 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
       canCreate={canCreate}
       showTransfer={versement}
       pendingTransfers={transfers.filter((t) => t.status === "pending").length}
-      transfer={<VersementPanel origins={origins} agencyId={ctx.agency?.id ?? ""} openSessions={openSessions} registers={registers} banks={banks} entries={entries} canSeePieces={canSeePieces(ctx)} transfers={transfers.slice(0, 100)} canCreate={canCreate} canVerify={canVerifyTransfers(ctx)} myAgencyIds={agencyIds} />}
+      transfer={<VersementPanel origins={origins} agencyId={ctx.agency?.id ?? ""} openSessions={openSessions} registers={registers} banks={banks} bankOrigins={bankAccounts.map((b) => ({ id: b.id, name: b.name, bankName: b.bankName, balance: Number(b.balance) }))} bankTransfers={bankTransfers.slice(0, 100)} entries={entries} canSeePieces={canSeePieces(ctx)} transfers={transfers.slice(0, 100)} canCreate={canCreate} canVerify={canVerifyTransfers(ctx)} myAgencyIds={agencyIds} />}
     />
   );
 }

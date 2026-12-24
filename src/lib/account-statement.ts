@@ -15,6 +15,7 @@ import { documentBuyerMap } from "@/lib/counter-buyers";
 import { amount } from "@/lib/format";
 import { COFFRE_CODE, canUseCoffre, notCoffre } from "@/lib/coffre";
 import { listCashTransfers } from "@/lib/cash-transfers";
+import { listBankTransfers } from "@/lib/bank-transfers";
 import { POSTED_SALES_STATUSES } from "@/lib/sales-metrics";
 import type { SessionContext } from "@/lib/session";
 
@@ -363,6 +364,12 @@ async function transfersStatement(ctx: SessionContext, id: string, from: string,
       const cancelled = t.status === "cancelled";
       events.push({ at: done, date: dayFmt.format(done), time: timeFmt.format(done), type: cancelled ? "Annulation" : "Réception", number: t.reference, ref: "", label: route, detail: t.checkedByName ? [`${cancelled ? "Annulé" : "Confirmé"} par ${t.checkedByName}`] : [], debit: 0, credit: t.amount });
     }
+  }
+  // Retraits vers les caisses et virements entre banques : partis et reçus aussitôt.
+  for (const t of await listBankTransfers(ctx.companyId!, selection.ids)) {
+    const at = new Date(t.createdAt);
+    const event = { at, date: dayFmt.format(at), time: timeFmt.format(at), number: t.reference, ref: "", label: `${t.from} → ${t.to}`, detail: [] };
+    events.push({ ...event, type: "Envoi", debit: t.amount, credit: 0 }, { ...event, type: "Réception", debit: 0, credit: t.amount });
   }
   events.sort((a, b) => a.at.getTime() - b.at.getTime());
   const opening = events.filter((e) => e.at < start).reduce((s, e) => s + e.debit - e.credit, 0);
