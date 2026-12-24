@@ -19,6 +19,7 @@ interface Props {
   registers: { id: string; code: string; name: string; agency: string; isActive: boolean }[];
   banks: { id: string; name: string; bankName: string }[];
   canCreateRegister: boolean; canCreateBank: boolean;
+  coffreAgency: string | null;
   planStatus: PlanVersionStatusView | null;
   canEdit: boolean; canDelete: boolean; canClose: boolean; canReopen: boolean; canExport: boolean;
   company: {
@@ -85,7 +86,7 @@ export function ParametrageClient(props: Props) {
       {tab === "numerotation" && <NumerotationSection sequences={props.sequences} agencies={props.agencies} canEdit={canEdit} />}
       {tab === "modeles" && <ModelesSection templates={props.templates} companyName={props.company?.name ?? ""} canEdit={canEdit} canDelete={canDelete} />}
       {tab === "comptable" && <ComptableSection planStatus={props.planStatus} accounts={props.accounts} defaultAccounts={props.defaultAccounts} defaultAccountKeys={props.defaultAccountKeys} canEdit={canEdit} />}
-      {tab === "tresorerie" && <TresorerieSection registers={props.registers} banks={props.banks} agencies={props.agencies} canCreateRegister={props.canCreateRegister} canCreateBank={props.canCreateBank} />}
+      {tab === "tresorerie" && <TresorerieSection coffreAgency={props.coffreAgency} registers={props.registers} banks={props.banks} agencies={props.agencies} canCreateRegister={props.canCreateRegister} canCreateBank={props.canCreateBank} />}
       {tab === "sauvegardes" && <SauvegardesSection backups={props.backups} canEdit={canEdit} canView={canEdit || canExport} />}
       {tab === "imports" && <ImportsSection specs={props.importSpecs} imports={props.imports} canEdit={canEdit} />}
     </div>

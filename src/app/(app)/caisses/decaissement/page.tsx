@@ -1,7 +1,7 @@
 import { loadCash, requireCash } from "../data";
 import { CashMoveWindow } from "../cash-move-window";
 import { listPendingRefunds } from "@/lib/counter-refunds";
-import { listCashTransfers, listDestinationRegisters, transferEntries } from "@/lib/cash-transfers";
+import { listCashTransfers, listDestinationBanks, listDestinationRegisters, transferEntries } from "@/lib/cash-transfers";
 import { canSeePieces } from "@/lib/accounting-piece";
 import { scopeAgencyIds } from "@/lib/session";
 import { VersementPanel } from "../versement/versement-panel";
@@ -15,12 +15,13 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
   const versement = (await searchParams).type === "versement";
   const ctx = await requireCash();
   const agencyIds = scopeAgencyIds(ctx);
-  const [{ sessions }, refunds, transfers, accounts, registers] = await Promise.all([
+  const [{ sessions }, refunds, transfers, accounts, registers, banks] = await Promise.all([
     loadCash(ctx),
     listPendingRefunds(ctx.companyId!, agencyIds),
     listCashTransfers(ctx.companyId!, agencyIds),
     counterpartChoices(ctx.companyId!, "OUT"),
     listDestinationRegisters(ctx.companyId!),
+    listDestinationBanks(ctx.companyId!),
   ]);
   const entries = await transferEntries(ctx.companyId!, transfers.slice(0, 100).map((t) => t.id));
   const openSessions = sessions.filter((s) => s.status === "OPEN");
@@ -35,7 +36,7 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
       canCreate={canCreate}
       showTransfer={versement}
       pendingTransfers={transfers.filter((t) => t.status === "pending").length}
-      transfer={<VersementPanel openSessions={openSessions} registers={registers} entries={entries} canSeePieces={canSeePieces(ctx)} transfers={transfers.slice(0, 100)} canCreate={canCreate} canVerify={canVerifyTransfers(ctx)} myAgencyIds={agencyIds} />}
+      transfer={<VersementPanel openSessions={openSessions} registers={registers} banks={banks} entries={entries} canSeePieces={canSeePieces(ctx)} transfers={transfers.slice(0, 100)} canCreate={canCreate} canVerify={canVerifyTransfers(ctx)} myAgencyIds={agencyIds} />}
     />
   );
 }

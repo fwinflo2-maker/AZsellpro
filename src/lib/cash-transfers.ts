@@ -3,7 +3,7 @@
 // Un transfert a toujours une caisse d'origine et une destination.
 // Depuis une caisse de facturation : le coffre ou une autre caisse créée dans le
 // paramétrage, sortie et entrée passées ensemble (585 / 571 puis 571 / 585).
-// Depuis le coffre : une banque ou une caisse, la somme reste « en route » au
+// Vers une banque, ou du coffre vers une caisse : la somme reste « en route » au
 // 585 tant que la réception n'est pas confirmée.
 //
 // Suivi dans company_settings (clés `cash.transfer.<id>`), sans migration.
@@ -136,9 +136,7 @@ export async function declareCashTransfer(
     const { session, balance } = await openSession(tx, input.sessionId, scope.agencyIds);
     const fromCoffre = session.register.code === COFFRE_CODE;
     if (fromCoffre && !scope.coffre) throw new Error("Les sorties du coffre se font dans Trésorerie → Caisse coffre.");
-    if (!fromCoffre && input.destination !== "head_office" && input.destination !== "register") {
-      throw new Error("Depuis une caisse de facturation, choisissez la caisse coffre ou une autre caisse : la banque est alimentée depuis le coffre.");
-    }
+    if (!fromCoffre && input.destination === "agency") throw new Error("Choisissez la caisse coffre, une caisse ou une banque.");
     if (amount > balance + 0.005) throw new Error(`Montant supérieur au solde de la caisse (${round(balance)} FCFA).`);
     return createTransfer(tx, scope, session, { ...input, amount, coffre });
   }, { timeout: 20000 });

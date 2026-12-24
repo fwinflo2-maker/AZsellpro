@@ -87,8 +87,8 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
     <Window
       domain="caisses"
       eyebrow="Caisse"
-      title={isIn ? "Encaissement espèces" : "Décaissement espèces"}
-      subtitle={isIn ? "Entrée d'espèces dans la caisse ouverte (apport, remboursement, recette diverse)." : "Sortie d'espèces de la caisse ouverte (dépense, avance) — motif obligatoire."}
+      title={props.showTransfer ? "Transfert de fonds" : isIn ? "Encaissement espèces" : "Décaissement espèces"}
+      subtitle={props.showTransfer ? "Caisse d'origine, caisse de destination et écritures SYSCOHADA." : isIn ? "Entrée d'espèces dans la caisse ouverte (apport, remboursement, recette diverse)." : "Sortie d'espèces de la caisse ouverte (dépense, avance) — motif obligatoire."}
       icon={isIn ? ArrowDownToLine : ArrowUpFromLine}
     >
       <Flash notice={notice} error={error} />

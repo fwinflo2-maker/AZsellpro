@@ -16,6 +16,7 @@ export function TresorerieSection(props: {
   agencies: { id: string; code: string; name: string }[];
   canCreateRegister: boolean;
   canCreateBank: boolean;
+  coffreAgency: string | null;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -61,6 +62,14 @@ export function TresorerieSection(props: {
           <table className="tbl">
             <thead><tr><th>Caisse</th><th>Agence</th><th>Compte</th><th>État</th></tr></thead>
             <tbody>
+              {props.coffreAgency && (
+                <tr>
+                  <td className="cell-strong"><Link href="/caisse-coffre">Caisse coffre (coffre-fort)</Link><br /><small className="cell-muted">Reçoit les recettes à la clôture des caisses</small></td>
+                  <td>{props.coffreAgency}</td>
+                  <td className="num">571</td>
+                  <td><span className="pill green"><i />Active</span></td>
+                </tr>
+              )}
               {props.registers.map((r) => (
                 <tr key={r.id}>
                   <td><EditName kind="cashRegister" id={r.id}>{r.name}</EditName> <small className="cell-muted">{r.code}</small></td>
@@ -69,7 +78,7 @@ export function TresorerieSection(props: {
                   <td><span className={`pill ${r.isActive ? "green" : "gray"}`}><i />{r.isActive ? "Active" : "Désactivée"}</span></td>
                 </tr>
               ))}
-              {props.registers.length === 0 && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune caisse.</td></tr>}
+              {props.registers.length === 0 && !props.coffreAgency && <tr><td colSpan={4} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucune caisse.</td></tr>}
             </tbody>
           </table>
         </div>
@@ -77,7 +86,7 @@ export function TresorerieSection(props: {
 
       <section className="card">
         <header className="card-head">
-          <div><h2>Banques</h2><p>Comptes bancaires alimentés depuis la caisse coffre. Compte SYSCOHADA : 521 Banque.</p></div>
+          <div><h2>Banques</h2><p>Destinations des transferts ; le dépôt est confirmé par la comptabilité. Compte SYSCOHADA : 521 Banque.</p></div>
           {props.canCreateBank && <Link className="btn btn-secondary btn-sm" href="/banque/nouveau-compte">Créer un compte bancaire</Link>}
         </header>
         <div className="table-wrap">

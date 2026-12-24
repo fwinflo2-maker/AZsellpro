@@ -8,7 +8,7 @@ import { listBackups } from "@/lib/backups";
 import { listImports, IMPORT_SPECS, type ImportKind } from "@/lib/imports";
 import { ParametrageClient } from "./parametrage-client";
 import { AdminTabs } from "../admin-tabs";
-import { notCoffre } from "@/lib/coffre";
+import { ensureCoffre, notCoffre } from "@/lib/coffre";
 
 export const instant = false;
 
@@ -26,6 +26,9 @@ export default async function ParametragePage({
   const companyId = ctx.companyId!;
   const params = await searchParams;
   const initialTab = Array.isArray(params.tab) ? params.tab[0] : params.tab;
+
+  // Le coffre-fort reçoit les recettes : il existe dès la première visite.
+  const coffre = await ensureCoffre(companyId, ctx.dbUser?.id).catch(() => null);
 
   const [company, fiscalYears, currencies, taxRates, sequences, agencies, templates, accounts, settings, docSettings, backups, imports, planStatus, registers, banks] = await Promise.all([
     prisma.company.findUnique({ where: { id: companyId } }),
@@ -66,6 +69,7 @@ export default async function ParametragePage({
       <ParametrageClient
         initialTab={initialTab}
         planStatus={planStatus}
+        coffreAgency={coffre?.agencyName ?? null}
         registers={registers.map((r) => ({ id: r.id, code: r.code, name: r.name, agency: r.agency.name, isActive: r.isActive }))}
         banks={banks.map((b) => ({ id: b.id, name: b.name, bankName: b.bankName ?? "" }))}
         canCreateRegister={ctx.can("cash", "edit") || ctx.can("administration", "edit")}
