@@ -147,7 +147,7 @@ export async function journalEntryPiece(ctx: SessionContext, id: string): Promis
     ],
     kpis: [{ label: "Montant de la pièce", value: `${amount(total)} FCFA` }],
     blocks: [entryBlock(e)],
-    signatures: ["Établi par", "Le Comptable", "Le Directeur"],
+    signatures: [{ role: "Établi par", name: author?.name }, "Le Comptable", "Le Directeur"],
   });
   return { buffer, filename: number };
 }
