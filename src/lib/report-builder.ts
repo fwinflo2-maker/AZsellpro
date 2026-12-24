@@ -5,6 +5,7 @@
 // Montants de vente HT nets des avoirs (mêmes règles que sales-metrics) ;
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
+import { safeTransferReferences } from "@/lib/cash-transfers";
 import { notCoffre } from "@/lib/coffre";
 import { shownTransferCode } from "@/lib/cash-ledger-view";
 import { movementAccounts } from "@/lib/cash-accounts";
@@ -516,12 +517,13 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
 
     case "brouillard-caisse": {
       const n = await names(p.companyId);
-      const moves = await prisma.cashMovement.findMany({
+      const toSafe = await safeTransferReferences(p.companyId);
+      const moves = (await prisma.cashMovement.findMany({
         where: { createdAt: rangeOf(p), session: { register: { ...notCoffre, agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
         select: { id: true, createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
         orderBy: { createdAt: "asc" },
         take: 10000,
-      });
+      })).filter((m) => !toSafe.has(m.reference ?? ""));
       const cashiers = await cashierNames(moves.map((m) => m.session.openedById));
       // Pour une vente, on affiche les articles vendus à la place du n° de facture.
       const saleRef = (ref: string | null) => (ref ?? "").replace(/^(POS|Comptant|Remboursement) /, "");

@@ -6,6 +6,7 @@ import { loadSaleLines, listSalesReps, type SaleLine } from "@/lib/sales-reps";
 import { todayIso } from "@/lib/account-statement";
 import { shownTransferCode } from "@/lib/cash-ledger-view";
 import { notCoffre } from "@/lib/coffre";
+import { safeTransferReferences } from "@/lib/cash-transfers";
 import { accountRefs, movementAccounts, movementParties, operatorNames, type AccountRef } from "@/lib/cash-accounts";
 
 export type SalesGroupBy = "article" | "category" | "family" | "customer" | "rep" | "agency" | "payment";
@@ -430,7 +431,10 @@ export async function loadCashLedger(input: {
     }),
   ]);
   const inPeriod = (d: Date) => d >= period.gte && d < period.lt;
-  const moved = sessions.flatMap((s) => s.movements.filter((m) => inPeriod(m.createdAt)));
+  // Les versements au coffre ne figurent pas au brouillard (ils restent dans le contrôle de caisse).
+  const toSafe = await safeTransferReferences(input.companyId);
+  const listed = (m: { createdAt: Date; reference: string | null }) => inPeriod(m.createdAt) && !toSafe.has(m.reference ?? "");
+  const moved = sessions.flatMap((s) => s.movements.filter(listed));
   const [accounts, names, parties] = await Promise.all([
     movementAccounts(input.companyId, moved),
     operatorNames([...moved.map((m) => m.createdById), ...sessions.flatMap((s) => [s.openedById, s.closedById])]),
@@ -507,7 +511,7 @@ export async function loadCashLedger(input: {
       computed(`end:${s.id}`, new Date(s.closedAt.getTime() + 1000), -round(left), "Montant retiré à la clôture", null, s.closedById);
     }
     for (const m of s.movements) {
-      if (!inPeriod(m.createdAt)) continue;
+      if (!listed(m)) continue;
       lines.push({
         ...where, id: m.id, movementId: m.id, at: m.createdAt, direction: m.direction === "IN" ? "IN" : "OUT", amount: num(m.amount),
         reason: m.reason ?? "—", reference: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—",
