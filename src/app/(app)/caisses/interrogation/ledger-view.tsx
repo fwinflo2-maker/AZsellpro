@@ -10,6 +10,7 @@ import { byDay, centralisation } from "@/lib/cash-ledger-view";
 import { amountInWords } from "@/lib/document-helpers";
 import { amount, dateFr } from "@/lib/format";
 import type { CashLedger } from "./data";
+import { ClosureTable } from "./closure-table";
 
 type Account = CashLedger["cash"];
 
@@ -24,7 +25,7 @@ function dayLabel(day: string) {
 const tone = (value: number) => (value < 0 ? "bc-num bc-neg" : "bc-num");
 
 export function LedgerView({
-  cash: ledger, from, to, agencyLabel, registerLabel, showRegister, showAgency, filtered, isAdmin, canReadLedger,
+  cash: ledger, from, to, agencyLabel, registerLabel, showRegister, showAgency, filtered, isAdmin, canReadLedger, canCount,
 }: {
   cash: CashLedger;
   from: string;
@@ -38,6 +39,8 @@ export function LedgerView({
   filtered: boolean;
   isAdmin: boolean;
   canReadLedger: boolean;
+  /** La période va jusqu'à aujourd'hui. */
+  canCount: boolean;
 }) {
   const days = byDay(ledger.rows, ledger.totalCount - ledger.rows.length + 1);
   const central = centralisation(ledger.cash, ledger.byAccount, ledger.totalIn, ledger.totalOut);
@@ -58,6 +61,8 @@ export function LedgerView({
 
   return (
     <div className="rpt-main bc">
+      <ClosureTable closures={ledger.closures} canCount={canCount} showAgency={showAgency} />
+
       <section className="card rpt-sheet bc-sheet">
         <header className="bc-head">
           <dl>

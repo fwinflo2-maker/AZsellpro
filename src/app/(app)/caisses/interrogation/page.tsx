@@ -379,6 +379,7 @@ export default async function CashInterrogationPage({
           showRegister={!registerId}
           showAgency={agencies.length > 1 && !agencyId}
           filtered={filtered}
+          canCount={to >= today}
           isAdmin={isAdmin}
           canReadLedger={ctx.can("accounting", "view")}
         />

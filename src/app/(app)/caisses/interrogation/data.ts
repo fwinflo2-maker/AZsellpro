@@ -322,6 +322,20 @@ export interface CashLedgerRow {
   balanceAfter: number;
 }
 
+/** Arrêté d'une session : ce que la caisse doit contenir et ce qui a été compté. */
+export interface CashClosure {
+  id: string;
+  agency: string;
+  register: string;
+  cashier: string;
+  openedAt: string;
+  /** null : encore ouverte à la fin de la période. */
+  closedAt: string | null;
+  theoretical: number;
+  counted: number | null;
+  gap: number | null;
+}
+
 export interface CashAccountTotal {
   account: AccountRef | null;
   count: number;
@@ -342,6 +356,7 @@ export interface CashLedger {
   /** Lignes retenues par les filtres « sens » et « compte ». */
   rows: CashLedgerRow[];
   byAccount: CashAccountTotal[];
+  closures: CashClosure[];
   totalCount: number;
   truncated: boolean;
 }
@@ -389,7 +404,7 @@ export async function loadCashLedger(input: {
   direction: "" | "IN" | "OUT";
   accountCode: string;
 }): Promise<CashLedger> {
-  const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, transferIn: 0, transferOut: 0, rows: [], byAccount: [], totalCount: 0, truncated: false };
+  const empty: CashLedger = { cash: null, opening: 0, closing: 0, totalIn: 0, totalOut: 0, transferIn: 0, transferOut: 0, rows: [], byAccount: [], closures: [], totalCount: 0, truncated: false };
   if (!input.agencyIds.length) return empty;
   const period = localDays(input.range);
   const register = {
@@ -497,6 +512,27 @@ export async function loadCashLedger(input: {
   // À la même seconde, la sortie d'un virement précède son entrée.
   lines.sort((a, b) => a.at.getTime() - b.at.getTime() || (a.direction === b.direction ? 0 : a.direction === "OUT" ? -1 : 1));
 
+  const closures: CashClosure[] = [...sessions]
+    .filter((s) => s.openedAt < period.lt)
+    .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime())
+    .map((s) => {
+      const closed = !!s.closedAt && s.closedAt < period.lt;
+      const computed = round(s.movements.filter((m) => m.createdAt < period.lt)
+        .reduce((t, m) => t + (m.direction === "IN" ? 1 : -1) * num(m.amount), num(s.openingAmount)));
+      return {
+        id: s.id,
+        agency: `${s.register.agency.code} — ${s.register.agency.name}`,
+        register: `${s.register.code} — ${s.register.name}`,
+        cashier: names.get(s.openedById) ?? "—",
+        openedAt: movementTime.format(s.openedAt),
+        closedAt: closed ? movementTime.format(s.closedAt!) : null,
+        // Le théorique stocké est celui d'avant le versement de clôture.
+        theoretical: closed && s.theoreticalAmount != null ? num(s.theoreticalAmount) : computed,
+        counted: closed && s.closingAmount != null ? num(s.closingAmount) : null,
+        gap: closed && s.variance != null ? num(s.variance) : null,
+      };
+    });
+
   let running = opening;
   let totalIn = 0;
   let totalOut = 0;
@@ -531,6 +567,7 @@ export async function loadCashLedger(input: {
     transferOut: round(transferOut),
     rows: rows.slice(-rowLimit),
     byAccount: [...totals.values()].sort((a, b) => (a.account?.code ?? "~").localeCompare(b.account?.code ?? "~")),
+    closures,
     totalCount: rows.length,
     truncated: rows.length > rowLimit,
   };

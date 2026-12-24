@@ -210,6 +210,17 @@ export async function GET(request: Request) {
     blocks.push(
       {
         type: "table",
+        title: "Contrôle de caisse : théorique et physique",
+        subtitle: "Écart = physique − théorique ; il doit être de 0",
+        headers: ["Caisse", "Caissière", "Ouverture", "Clôture", "Théorique", "Physique", "Écart"],
+        rows: ledger.closures.length
+          ? ledger.closures.map((c) => [c.register, c.cashier, c.openedAt, c.closedAt ?? "Ouverte", amount(c.theoretical), c.counted === null ? "" : amount(c.counted), c.gap === null ? "" : amount(c.gap)])
+          : [["Aucune session de caisse sur la période.", "", "", "", "", "", ""]],
+        numericCols: [4, 5, 6],
+        widths: [1.6, 1.2, 1.1, 1.1, 1, 1, 0.8],
+      },
+      {
+        type: "table",
         title: "Brouillard de caisse",
         subtitle: "Montants en FCFA · comptes SYSCOHADA détaillés dans la centralisation",
         headers: ["N°", "Heure", "N° pièce", "Libellé", "Caisse", "Débit", "Crédit", "Recettes", "Dépenses", "Solde"],

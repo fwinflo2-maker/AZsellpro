@@ -3031,6 +3031,7 @@ a.sd-kpi:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgb(15 42 7
 .bc-grid td.bc-empty { text-align: center; padding: 26px; color: var(--muted); white-space: normal; }
 .bc-grid.bc-central { min-width: 520px; }
 .bc-central td:first-child { width: 100%; white-space: normal; }
+.bc-count { width: 140px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; text-align: right; background: #fffdf3; }
 .bc-words { margin: 0; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 12.5px; }
 .bc-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
