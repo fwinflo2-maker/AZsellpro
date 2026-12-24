@@ -17,7 +17,7 @@ import { STATUS_PILL, type SalesDoc } from "../types";
 type Method = "cash" | "bank" | "mobile_money" | "check";
 const rest = (d: SalesDoc) => Math.max(0, Math.round((d.total - d.paid) * 100) / 100);
 
-export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; counterId: string | null; history?: ReactNode; today: string; banks: { id: string; name: string; bankName: string | null }[] }) {
+export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: string | null; canPay: boolean; direct?: boolean; counterId: string | null; history?: ReactNode; today: string; canDate: boolean; banks: { id: string; name: string; bankName: string | null }[] }) {
   const router = useRouter();
   const initial = props.invoices.find((i) => i.id === props.initialId) ?? null;
   const [mode, setMode] = useState<"global" | "facture">(initial ? "facture" : "global");
@@ -26,6 +26,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
   const [method, setMethod] = useState<Method>("cash");
   const [reference, setReference] = useState("");
   const [bankId, setBankId] = useState("");
+  const [date, setDate] = useState(props.today);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<string | null>(null);
@@ -52,13 +53,14 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
     if (!(a > 0)) return setError("Saisissez un montant positif.");
     if (a > rest(selected) + 0.01) return setError(`Le montant dépasse le reste à payer (${amount(rest(selected))} FCFA).`);
     startTransition(async () => {
-      const res = await registerPaymentAction({ customerId: selected.customerId, documentId: selected.id, method, amount: a, reference: reference.trim() || undefined, bankAccountId: method === "bank" ? bankId || undefined : undefined });
+      const res = await registerPaymentAction({ customerId: selected.customerId, documentId: selected.id, method, amount: a, reference: reference.trim() || undefined, bankAccountId: method === "bank" ? bankId || undefined : undefined, date: props.canDate ? date : undefined });
       if (!res.ok) return setError(res.error ?? "Erreur lors de l'encaissement.");
       setNotice(res.pending ? "Règlement soumis au circuit d'approbation." : `Encaissement de ${amount(a)} FCFA enregistré sur ${selected.reference}.`);
       if (res.reference && !res.pending) setReceipt(`/api/reglements/${res.reference}/pdf?kind=client`);
       setDocId("");
       setAmountV("");
       setReference("");
+      setDate(props.today);
       router.refresh();
     });
   }
@@ -85,6 +87,7 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
           <BulkPaymentForm
             partyLabel="Client"
             date={props.today}
+            dateEditable={props.canDate}
             banks={props.banks}
             defaultMethod="cash"
             allowSurplus
@@ -115,7 +118,9 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
               )}
               <div className="form-grid-2">
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Date du règlement</span>
-                  <input style={fieldInput} value={dateFr(props.today)} readOnly />
+                  {props.canDate
+                    ? <input style={fieldInput} type="date" max={props.today} required value={date} onChange={(e) => setDate(e.target.value)} />
+                    : <input style={fieldInput} value={dateFr(props.today)} readOnly />}
                 </label>
                 <label className="field"><span>Montant reçu (FCFA) *</span>
                   <input style={fieldInput} type="number" min={0} step="any" value={amountV} onChange={(e) => setAmountV(e.target.value)} />

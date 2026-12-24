@@ -16,5 +16,5 @@ export default async function ReglementsClientsPage({ searchParams }: { searchPa
   const counter = await ensureCounterCustomer(ctx.companyId!);
   const banks = await listDestinationBanks(ctx.companyId!);
   const id = typeof sp.facture === "string" ? sp.facture : null;
-  return <ReglementClientWindow key={id ?? "none"} banks={banks} invoices={docs.filter(isPayable)} initialId={id} history={<PaymentHistory ctx={ctx} kind="customerPayment" editable={canEditValidated(ctx)} />} canPay={ctx.can("sales", "create")} direct={isCashier(ctx)} counterId={counter.id} today={new Date().toISOString().slice(0, 10)} />;
+  return <ReglementClientWindow key={id ?? "none"} banks={banks} invoices={docs.filter(isPayable)} initialId={id} history={<PaymentHistory ctx={ctx} kind="customerPayment" editable={canEditValidated(ctx)} />} canPay={ctx.can("sales", "create")} direct={isCashier(ctx)} counterId={counter.id} today={new Date().toISOString().slice(0, 10)} canDate={canEditValidated(ctx)} />;
 }

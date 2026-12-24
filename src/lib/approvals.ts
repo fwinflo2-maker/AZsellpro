@@ -428,6 +428,7 @@ async function applyPayload(
         const common = {
           method: p.method as "cash" | "bank" | "mobile_money" | "check", amount: Number(p.amount),
           reference: p.reference ? String(p.reference) : undefined, bankAccountId: p.bankAccountId ? String(p.bankAccountId) : undefined,
+          paidAt: p.paidAt ? new Date(String(p.paidAt)) : undefined,
         };
         const bulk = await import("@/lib/bulk-payments");
         if (p.kind === "customer") await bulk.allocateCustomerPayment({ ...base, remiseLimitPct: null }, { ...common, customerId: String(p.customerId) });

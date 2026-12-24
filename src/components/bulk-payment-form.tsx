@@ -24,11 +24,12 @@ export function BulkPaymentForm(props: {
   banks: { id: string; name: string; bankName: string | null }[];
   defaultMethod: Method;
   submitLabel: string;
-  /** Date du règlement, affichée (le règlement est daté du jour). */
+  /** Date du jour, affichée ; modifiable si `dateEditable` (administrateur). */
   date?: string;
+  dateEditable?: boolean;
   /** Un montant supérieur au dû reste en avance (clients). */
   allowSurplus?: boolean;
-  onPay: (input: { partyId: string; agencyId: string; method: Method; amount: number; reference?: string; bankAccountId?: string }) => Promise<BulkResult>;
+  onPay: (input: { partyId: string; agencyId: string; method: Method; amount: number; reference?: string; bankAccountId?: string; date?: string }) => Promise<BulkResult>;
 }) {
   const router = useRouter();
   const [key, setKey] = useState("");
@@ -36,6 +37,7 @@ export function BulkPaymentForm(props: {
   const [method, setMethod] = useState<Method>(props.defaultMethod);
   const [bankId, setBankId] = useState("");
   const [reference, setReference] = useState("");
+  const [chosen, setChosen] = useState(props.date ?? "");
   const [notice, setNotice] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<{ id: string; label: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +81,7 @@ export function BulkPaymentForm(props: {
       const res = await props.onPay({
         partyId: selected.partyId, agencyId: selected.agencyId, method, amount: value,
         reference: reference.trim() || undefined, bankAccountId: viaBank ? bankId || undefined : undefined,
+        date: props.dateEditable ? chosen : undefined,
       }).catch((): BulkResult => ({ ok: false, error: "Connexion interrompue : vérifiez l'historique des règlements avant de recommencer." }));
       // Même en cas d'échec partiel, la liste doit refléter ce qui est passé.
       router.refresh();
@@ -88,6 +91,7 @@ export function BulkPaymentForm(props: {
       setKey("");
       setAmountV("");
       setReference("");
+      setChosen(props.date ?? "");
     });
   }
 
@@ -116,7 +120,9 @@ export function BulkPaymentForm(props: {
         <div className="form-grid-2">
           {props.date && (
             <label className="field" style={{ gridColumn: "1 / -1" }}><span>Date du règlement</span>
-              <input style={fieldInput} value={dateFr(props.date)} readOnly />
+              {props.dateEditable
+                ? <input style={fieldInput} type="date" max={props.date} required value={chosen} onChange={(e) => setChosen(e.target.value)} />
+                : <input style={fieldInput} value={dateFr(props.date)} readOnly />}
             </label>
           )}
           <label className="field"><span>Montant global (FCFA) *</span>

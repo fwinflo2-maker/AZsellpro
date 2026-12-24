@@ -997,11 +997,12 @@ export async function registerCustomerPayment(
 
     // Encaissement espèces → rattaché à la session de caisse ouverte de l'agence
     if (input.method === "cash") {
-      await recordCashReceipt(tx, { companyId: ctx.companyId, agencyId: ctx.agencyId, userId: ctx.userId }, {
+      const movement = await recordCashReceipt(tx, { companyId: ctx.companyId, agencyId: ctx.agencyId, userId: ctx.userId }, {
         amount: input.amount,
         reference: input.reference ?? doc?.reference,
         reason: `Encaissement ${customer.name}${doc ? ` (${doc.reference})` : ""}`,
       });
+      if (input.paidAt) await tx.cashMovement.update({ where: { id: movement.id }, data: { createdAt: payment.paidAt } });
     }
 
     // Écriture : Débit caisse/banque (chèque reçu : 513 Chèques à encaisser,

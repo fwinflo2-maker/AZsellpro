@@ -12,6 +12,8 @@ import {
   type SalesLineInput,
 } from "@/lib/sales";
 import { isCashier } from "@/lib/classic-home";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { chosenDate } from "@/lib/admin-corrections";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
 
 export interface ActionResult {
@@ -41,6 +43,13 @@ function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionCon
     direct: isCashier(ctx),
     selfApproves: (total: number) => ctx.can("sales", "validate") && ctx.withinApprovalLimit(total),
   };
+}
+
+/** Date saisie à l'encaissement : libre pour l'administrateur, celle du jour sinon. */
+function chosenPaymentDate(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, date?: string) {
+  if (!date || date === new Date().toISOString().slice(0, 10)) return undefined;
+  if (!canEditValidated(ctx)) throw new Error("Seul l'administrateur peut choisir la date d'un règlement.");
+  return chosenDate(date, new Date());
 }
 
 type CreatableType = "QUOTE" | "ORDER" | "DELIVERY" | "INVOICE";
@@ -437,6 +446,8 @@ export async function registerPaymentAction(input: {
   amount: number;
   reference?: string;
   bankAccountId?: string;
+  /** Date du règlement (AAAA-MM-JJ) : choisie par l'administrateur seulement. */
+  date?: string;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -455,6 +466,7 @@ export async function registerPaymentAction(input: {
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
+    const paidAt = chosenPaymentDate(ctx, input.date);
     // PROMPT B : circuit PAIEMENT éventuel — l'encaissement n'est appliqué
     // qu'après approbation (payload rejoué par le moteur). Caissière : encaissé
     // et comptabilisé tout de suite.
@@ -466,6 +478,7 @@ export async function registerPaymentAction(input: {
         kind: "customer", customerId: input.customerId,
         documentId: input.documentId ?? null, method: input.method,
         amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null,
+        paidAt: paidAt?.toISOString() ?? null,
       },
     });
     if (req) {
@@ -473,7 +486,7 @@ export async function registerPaymentAction(input: {
       revalidatePath("/validation");
       return { ok: true, pending: true };
     }
-    const payment = await registerCustomerPayment(scope, input);
+    const payment = await registerCustomerPayment(scope, { ...input, paidAt });
     revalidatePath("/ventes", "layout");
     return { ok: true, reference: payment.id };
   } catch (e) {
@@ -489,6 +502,7 @@ export async function registerGlobalPaymentAction(input: {
   amount: number;
   reference?: string;
   bankAccountId?: string;
+  date?: string;
 }): Promise<ActionResult & { receipts?: { id: string; label: string }[] }> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
@@ -497,6 +511,7 @@ export async function registerGlobalPaymentAction(input: {
   if ("error" in scope) return { ok: false, error: scope.error };
 
   try {
+    const paidAt = chosenPaymentDate(ctx, input.date);
     // Le circuit PAIEMENT porte sur le montant global, pas sur chaque part.
     const req = scope.direct ? null : await maybeCreateApprovalRequest({
       companyId: ctx.companyId!, documentType: "PAIEMENT",
@@ -505,6 +520,7 @@ export async function registerGlobalPaymentAction(input: {
       payload: {
         kind: "customer", allocate: true, customerId: input.customerId, method: input.method,
         amount: input.amount, reference: input.reference ?? null, bankAccountId: input.bankAccountId ?? null,
+        paidAt: paidAt?.toISOString() ?? null,
       },
     });
     if (req) {
@@ -512,7 +528,7 @@ export async function registerGlobalPaymentAction(input: {
       return { ok: true, pending: true };
     }
     const { allocateCustomerPayment } = await import("@/lib/bulk-payments");
-    const parts = await allocateCustomerPayment(scope, input);
+    const parts = await allocateCustomerPayment(scope, { ...input, paidAt });
     return { ok: true, receipts: parts.map((p) => ({ id: p.paymentId, label: p.invoice ?? "avance" })) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de l'encaissement." };

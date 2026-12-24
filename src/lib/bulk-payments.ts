@@ -30,7 +30,7 @@ function failure(done: BulkPart[], e: unknown): Error {
 /** Client : le surplus éventuel reste en avance sur son compte. */
 export async function allocateCustomerPayment(
   ctx: SalesContext,
-  input: { customerId: string; method: BulkMethod; amount: number; reference?: string; bankAccountId?: string },
+  input: { customerId: string; method: BulkMethod; amount: number; reference?: string; bankAccountId?: string; paidAt?: Date },
 ): Promise<BulkPart[]> {
   const amount = cents(Number(input.amount));
   if (!(amount > 0)) throw new Error("Montant de paiement invalide.");
