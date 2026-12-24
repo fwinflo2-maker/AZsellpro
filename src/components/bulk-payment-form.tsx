@@ -4,6 +4,8 @@ import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { fieldInput } from "@/components/window";
+import { UserRound, Wallet, Truck } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Spinner } from "@/components/spinner";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { amount } from "@/lib/format";
@@ -91,6 +93,11 @@ export function BulkPaymentForm(props: {
     <form className="card win-form" onSubmit={submit}>
       <header className="card-head"><div><h2>Règlement global</h2><p>Un seul montant, réparti sur les factures les plus anciennes d&apos;abord.</p></div></header>
       <div className="card-body">
+        <CashFlowVisual
+          from={props.partyLabel === "Client" ? { icon: UserRound, label: "Client", name: selected?.party ?? "À choisir" } : { icon: Wallet, label: "Trésorerie", name: method === "cash" ? "Caisse" : "Banque" }}
+          to={props.partyLabel === "Client" ? { icon: Wallet, label: "Trésorerie", name: method === "cash" ? "Caisse" : "Banque" } : { icon: Truck, label: "Fournisseur", name: selected?.party ?? "À choisir" }}
+          value={value}
+        />
         {error && <p className="form-error">{error}</p>}
         {notice && <p role="status" style={{ margin: "0 0 10px", color: "var(--green)", fontSize: 12.5 }}>{notice}</p>}
         {receipts.length > 0 && (

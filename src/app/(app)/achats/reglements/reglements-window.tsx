@@ -3,7 +3,8 @@
 import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { Wallet } from "lucide-react";
+import { Wallet, Landmark, Truck } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -78,6 +79,11 @@ export function ReglementFournisseurWindow(props: { invoices: SupplierInvoice[];
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouveau paiement</h2><p>Choisissez la facture puis le montant versé.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: method === "cash" ? Wallet : Landmark, label: "Trésorerie", name: method === "cash" ? "Caisse" : method === "check" ? "Chèque" : method === "bank" ? "Banque" : "Mobile Money" }}
+                to={{ icon: Truck, label: "Fournisseur", name: selected?.supplier ?? "À choisir" }}
+                value={Number(amountV)}
+              />
               <label className="field"><span>Facture à régler *</span>
                 <select style={fieldInput} value={invoiceId} onChange={(e) => pick(e.target.value)} autoFocus>
                   <option value="">— Choisir une facture —</option>

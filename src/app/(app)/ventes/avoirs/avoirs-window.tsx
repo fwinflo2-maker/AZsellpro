@@ -5,7 +5,8 @@ import { DeleteButton } from "@/components/delete-button";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckCircle2, Eye, RotateCcw } from "lucide-react";
+import { CheckCircle2, Eye, RotateCcw, UserRound, Warehouse } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { DocumentPreview } from "@/components/document-preview";
@@ -81,6 +82,12 @@ export function AvoirsWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouvel avoir</h2><p>Choisissez la facture, puis les quantités retournées.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: UserRound, label: "Client", name: invoice?.customer ?? "À choisir" }}
+                to={{ icon: Warehouse, label: "Retour en stock", name: "Agence" }}
+                value={total}
+                empty="Retour"
+              />
               <label className="field"><span>Facture d&apos;origine *</span>
                 <select style={fieldInput} value={invoiceId} onChange={(e) => pick(e.target.value)} autoFocus>
                   <option value="">— Choisir une facture —</option>

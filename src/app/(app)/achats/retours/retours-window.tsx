@@ -3,7 +3,8 @@
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { RotateCcw } from "lucide-react";
+import { RotateCcw, Warehouse, Truck } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -54,6 +55,12 @@ export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string 
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouveau retour</h2><p>Choisissez la commande, puis les quantités à renvoyer.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: Warehouse, label: "Sortie de stock", name: "Agence" }}
+                to={{ icon: Truck, label: "Fournisseur", name: order?.supplier ?? "À choisir" }}
+                value={totalReturn}
+                empty="Retour"
+              />
               <label className="field"><span>Commande d&apos;origine *</span>
                 <select style={fieldInput} value={orderId} onChange={(e) => pick(e.target.value)} autoFocus>
                   <option value="">— Choisir une commande réceptionnée —</option>

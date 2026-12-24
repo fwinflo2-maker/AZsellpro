@@ -3,7 +3,8 @@
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, ShoppingCart, Trash2 } from "lucide-react";
+import { Plus, ShoppingCart, Trash2, Truck, Warehouse } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -79,6 +80,11 @@ export function NouvelleCommandeWindow(props: {
         <form className="card win-form" onSubmit={submit}>
           <header className="card-head"><div><h2>Bon de commande</h2><p>Le prix d&apos;achat de l&apos;article est proposé automatiquement.</p></div></header>
           <div className="card-body">
+            <CashFlowVisual
+              from={{ icon: Truck, label: "Fournisseur", name: props.suppliers.find((s) => s.id === supplierId)?.name ?? "À choisir" }}
+              to={{ icon: Warehouse, label: "Livraison", name: props.agencies.find((a) => a.id === agencyId)?.name ?? "Agence" }}
+              value={total}
+            />
             <div className="form-grid-2">
               <label className="field"><span>Fournisseur *</span>
                 <select style={fieldInput} value={supplierId} onChange={(e) => setSupplierId(e.target.value)} autoFocus>

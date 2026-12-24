@@ -4,7 +4,8 @@ import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Lock, Unlock, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Lock, Unlock, Wallet, Vault } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
@@ -78,6 +79,12 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             <form className="card win-form" onSubmit={openSession}>
               <header className="card-head"><div><h2>Ouvrir une caisse</h2><p>Saisissez le fond de caisse compté à l&apos;ouverture.</p></div></header>
               <div className="card-body">
+                <CashFlowVisual
+                  from={{ icon: Vault, label: "Origine", name: "Caisse coffre" }}
+                  to={{ icon: Wallet, label: "Caisse", name: closedRegisters.find((r) => r.id === registerId)?.name ?? "À choisir" }}
+                  value={Number(opening)}
+                  empty="Fond"
+                />
                 <div className="form-grid-2">
                   <label className="field"><span>Caisse</span>
                     <select style={fieldInput} value={registerId} onChange={(e) => setRegisterId(e.target.value)}>
@@ -155,6 +162,12 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
               {current.status === "OPEN" && props.canClose && (
                 <form onSubmit={closeSession} style={{ display: "flex", flexDirection: "column", gap: 8, padding: "12px 14px", border: "1px solid var(--line-2)", borderRadius: 10 }}>
                   <b style={{ fontSize: 13 }}>Clôturer la caisse</b>
+                  <CashFlowVisual
+                    from={{ icon: Wallet, label: "Caisse", name: current.register }}
+                    to={{ icon: Vault, label: "Destination", name: "Caisse coffre" }}
+                    value={Number(counted)}
+                    empty="Recette"
+                  />
                   <div className="form-grid-2">
                     <label className="field"><span>Montant compté (FCFA)</span>
                       <input style={fieldInput} type="number" min={0} value={counted} onChange={(e) => setCounted(e.target.value)} />

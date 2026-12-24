@@ -4,7 +4,8 @@ import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { HandCoins } from "lucide-react";
+import { HandCoins, UserRound, Wallet, Landmark } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -95,6 +96,11 @@ export function ReglementClientWindow(props: { invoices: SalesDoc[]; initialId: 
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouvel encaissement</h2><p>Choisissez la facture puis le montant reçu.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: UserRound, label: "Client", name: selected?.customer ?? "À choisir" }}
+                to={{ icon: method === "cash" ? Wallet : Landmark, label: method === "cash" ? "Caisse" : "Compte", name: method === "cash" ? "Caisse" : method === "bank" ? "Banque" : method === "check" ? "Chèque" : "Mobile Money" }}
+                value={Number(amountV)}
+              />
               <label className="field"><span>Facture *</span>
                 <select style={fieldInput} value={docId} onChange={(e) => pick(e.target.value)} autoFocus>
                   <option value="">— Choisir une facture —</option>

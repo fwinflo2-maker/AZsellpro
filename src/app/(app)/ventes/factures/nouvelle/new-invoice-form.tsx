@@ -5,19 +5,8 @@ import { DocumentPreview } from "@/components/document-preview";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import {
-  Barcode,
-  CheckCircle2,
-  ChevronDown,
-  FileText,
-  Landmark,
-  Printer,
-  Save,
-  Search,
-  Trash2,
-  Truck,
-  X,
-} from "lucide-react";
+import { Barcode, CheckCircle2, ChevronDown, FileText, Landmark, Printer, Save, Search, Trash2, Truck, X, Store, UserRound } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { createSalesDocAction, createValidatedInvoiceAction, type SalesDocPayload } from "../../actions";
 import { Spinner } from "@/components/spinner";
 import { PrintDocument } from "@/components/print-document";
@@ -760,6 +749,11 @@ function InvoiceForm(props: InvoiceFormProps & {
               </div>
             </header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: Store, label: "Agence", name: props.agencies.find((a) => a.id === agencyId)?.name ?? "Agence" }}
+                to={{ icon: UserRound, label: "Client", name: (isCounter ? buyerName.trim() : customer?.name) || "À choisir" }}
+                value={totals.total}
+              />
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }} role="radiogroup" aria-label="Type de client">
                 <button
                   type="button"

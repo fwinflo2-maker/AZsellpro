@@ -2,7 +2,8 @@
 
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CheckCircle2, PackageCheck, Plus, Send, Trash2, Truck, XCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, PackageCheck, Plus, Send, Trash2, Truck, XCircle, Warehouse, Store } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
@@ -106,6 +107,13 @@ export function TransfertsWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouveau transfert</h2><p>{props.direct ? "La marchandise sort du stock aussitôt ; l'agence destinataire confirme la réception." : "La demande suit ensuite le circuit : validation → expédition → réception."}</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: Warehouse, label: "Source", name: props.allAgencies.find((a) => a.id === sourceId)?.name ?? "—" }}
+                to={{ icon: Store, label: "Destination", name: props.allAgencies.find((a) => a.id === targetId)?.name ?? "À choisir" }}
+                value={lines.reduce((s, l) => s + (l.itemId ? Number(l.quantity) || 0 : 0), 0)}
+                unit="unité(s)"
+                empty="Articles"
+              />
               <div className="form-grid-2">
                 <label className="field"><span>Agence source</span>
                   <select style={fieldInput} value={sourceId} onChange={(e) => { setSourceId(e.target.value); if (targetId === e.target.value) setTargetId(""); }}>

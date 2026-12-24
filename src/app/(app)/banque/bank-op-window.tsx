@@ -4,7 +4,8 @@ import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine } from "lucide-react";
+import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, HandCoins, Landmark, Wallet, Receipt } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -90,6 +91,14 @@ export function BankOpWindow(props: { mode: "receipt" | "withdrawal" | "transfer
             <form className="card win-form" onSubmit={submit}>
               <header className="card-head"><div><h2>Nouvelle opération</h2><p>L&apos;écriture comptable est générée automatiquement.</p></div></header>
               <div className="card-body">
+                <CashFlowVisual
+                  from={props.mode === "receipt" ? { icon: HandCoins, label: "Origine", name: label.trim() || "Entrée" } : { icon: Landmark, label: "Compte débité", name: account?.name ?? "—" }}
+                  to={props.mode === "receipt" ? { icon: Landmark, label: "Compte crédité", name: account?.name ?? "—" }
+                    : props.mode === "transfer" ? { icon: Landmark, label: "Compte crédité", name: props.accounts.find((a) => a.id === targetId)?.name ?? "À choisir" }
+                    : toCash ? { icon: Wallet, label: "Caisse", name: cashSessions.find((s) => s.id === sessionId)?.label ?? "Aucune" }
+                    : { icon: Receipt, label: debit === "fee" ? "Frais" : "Charge", name: label.trim() || "À saisir" }}
+                  value={Number(amountV)}
+                />
                 <div className="form-grid-2">
                   <label className="field"><span>{props.mode === "transfer" ? "Compte débité" : "Compte"}</span>
                     <select style={fieldInput} value={accountId} onChange={(e) => { setAccountId(e.target.value); if (targetId === e.target.value) setTargetId(""); }}>

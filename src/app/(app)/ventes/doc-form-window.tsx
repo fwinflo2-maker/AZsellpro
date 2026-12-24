@@ -5,7 +5,8 @@ import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { centimesOn } from "@/lib/vat-congo";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ClipboardList, FileSignature, Plus, Trash2, Truck } from "lucide-react";
+import { ClipboardList, FileSignature, Plus, Trash2, Truck, Store, UserRound } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -109,6 +110,11 @@ export function DocFormWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Saisie</h2><p>{props.docType === "QUOTE" ? props.direct ? "Le document est généré aussitôt, prêt à imprimer." : "Créé en brouillon — facturable en un clic depuis « Documents de vente »." : "La facture est générée aussitôt, avec les contrôles de stock, de crédit et de caisse."}</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: Store, label: "Agence", name: props.agencies.find((a) => a.id === agencyId)?.name ?? "Agence" }}
+                to={{ icon: UserRound, label: "Client", name: (isCounter ? buyerName.trim() : props.customers.find((c) => c.id === customerId)?.name) || "À choisir" }}
+                value={ht + tax + centimes}
+              />
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }} role="radiogroup" aria-label="Type de client">
                 <button type="button" role="radio" aria-checked={isCounter} className={`btn btn-sm ${isCounter ? "btn-primary" : "btn-secondary"}`} disabled={!counterCustomer} onClick={() => counterCustomer && setCustomerId(counterCustomer.id)}>
                   Client comptoir (comptant)

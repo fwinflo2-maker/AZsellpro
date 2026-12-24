@@ -4,7 +4,8 @@ import { askConfirm } from "@/lib/dialogs";
 import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Landmark } from "lucide-react";
+import { Landmark, ReceiptText } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
@@ -65,6 +66,11 @@ export function RemiseChequesWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouvelle remise</h2><p>Cochez les chèques dans la liste.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: ReceiptText, label: "Chèques", name: `${selected.length} coché(s)` }}
+                to={{ icon: Landmark, label: "Banque", name: props.banks.find((b) => b.id === accountId)?.name ?? "À choisir" }}
+                value={total}
+              />
               <label className="field"><span>Compte bancaire *</span>
                 <select style={fieldInput} value={accountId} onChange={(e) => setAccountId(e.target.value)}>
                   <option value="">— Choisir un compte —</option>

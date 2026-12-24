@@ -6,6 +6,8 @@ import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Flash, fieldInput } from "@/components/window";
+import { HandCoins, Landmark, Truck, UserRound, Vault, Wallet } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Spinner } from "@/components/spinner";
 import { amount } from "@/lib/format";
 import { detectExpense, suggestAccount } from "@/lib/expense-accounts";
@@ -126,6 +128,18 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       </label>
     );
 
+  const coffre = { icon: Vault, label: "Origine", name: "Caisse coffre" };
+  const bankName = data.banks.find((b) => b.id === target)?.label ?? "Banque";
+  const party = partyName.trim() || "À saisir";
+  const flow = {
+    "transfert-agence": { from: coffre, to: { icon: Wallet, label: "Destination", name: data.registers.find((r) => r.id === target)?.label ?? "À choisir" } },
+    "versement-banque": { from: coffre, to: { icon: Landmark, label: "Destination", name: bankName } },
+    "retrait-banque": { from: { icon: Landmark, label: "Origine", name: bankName }, to: { ...coffre, label: "Destination" } },
+    fournisseur: { from: coffre, to: { icon: Truck, label: "Fournisseur", name: data.invoices.find((i) => i.id === target)?.label.split(" — ")[0] ?? "À choisir" } },
+    depense: { from: coffre, to: { icon: UserRound, label: "Bénéficiaire", name: party } },
+    entree: { from: { icon: HandCoins, label: "Origine", name: label.trim() || "Entrée" }, to: { ...coffre, label: "Destination" } },
+  }[operation];
+
   const bankOptions = data.banks.map((b) => ({ id: b.id, text: `${b.label} · solde ${amount(b.balance)}` }));
   const noBank = <>Aucun compte bancaire. <Link href="/banque/nouveau-compte" style={{ color: "var(--accent-strong)" }}>Créer un compte</Link>.</>;
 
@@ -134,6 +148,7 @@ export function CoffreForm({ operation, data }: { operation: CoffreOperation; da
       <header className="card-head"><div><h2>Nouvelle opération</h2><p>Solde du coffre : <b className="num">{amount(data.balance)} FCFA</b>. L&apos;écriture comptable est générée automatiquement.</p></div></header>
       <div className="card-body">
         <Flash notice={notice} error={error} />
+        <CashFlowVisual from={flow.from} to={flow.to} value={Number(value)} />
         <div className="form-grid-2">
           {operation === "transfert-agence" && <label className="field" style={{ gridColumn: "1 / -1" }}><span>Caisse d&apos;origine</span><input style={fieldInput} value="Caisse coffre" readOnly /></label>}
           {operation === "transfert-agence" && select("Caisse de destination *", data.registers.map((r) => ({ id: r.id, text: r.label })), "Aucune caisse : créez-en une dans Paramétrage → Banques & caisses.")}

@@ -3,7 +3,8 @@
 import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { HandCoins } from "lucide-react";
+import { HandCoins, UserRound, Wallet, Landmark } from "lucide-react";
+import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
@@ -79,6 +80,11 @@ export function AdvanceWindow(props: {
           <form className="card win-form" onSubmit={submit}>
             <header className="card-head"><div><h2>Nouvelle avance</h2><p>Sans marchandise : aucune sortie de stock.</p></div></header>
             <div className="card-body">
+              <CashFlowVisual
+                from={{ icon: UserRound, label: "Client", name: (kind === "counter" ? buyerName.trim() : props.customers.find((c) => c.id === customerId)?.name) || "À choisir" }}
+                to={{ icon: method === "cash" ? Wallet : Landmark, label: method === "cash" ? "Caisse" : "Compte", name: METHOD[method] }}
+                value={Number(amountV)}
+              />
               <div className="form-grid-2">
                 <label className="field" style={{ gridColumn: "1 / -1" }}><span>Type de client</span>
                   <select style={fieldInput} value={kind} onChange={(e) => setKind(e.target.value as "confirmed" | "counter")}>

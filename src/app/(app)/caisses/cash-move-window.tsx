@@ -157,13 +157,11 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
             <form className="card win-form" onSubmit={submit}>
               <header className="card-head"><div><h2>{isIn ? "Nouvel encaissement" : "Nouveau décaissement"}</h2><p>Mouvement tracé dans la session de caisse.</p></div></header>
               <div className="card-body">
-                {!isIn && (
-                  <CashFlowVisual
-                    from={{ icon: Wallet, label: "Caisse", name: session?.register ?? "—" }}
-                    to={{ icon: UserRound, label: "Bénéficiaire", name: partyName.trim() || "À saisir" }}
-                    value={Number(amountV)}
-                  />
-                )}
+                <CashFlowVisual
+                  from={isIn ? { icon: UserRound, label: "Déposant", name: partyName.trim() || "À saisir" } : { icon: Wallet, label: "Caisse", name: session?.register ?? "—" }}
+                  to={isIn ? { icon: Wallet, label: "Caisse", name: session?.register ?? "—" } : { icon: UserRound, label: "Bénéficiaire", name: partyName.trim() || "À saisir" }}
+                  value={Number(amountV)}
+                />
                 <div className="form-grid-2">
                   {props.openSessions.length > 1 && (
                     <label className="field" style={{ gridColumn: "1 / -1" }}><span>Caisse</span>
