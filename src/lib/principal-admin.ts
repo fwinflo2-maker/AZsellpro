@@ -128,3 +128,7 @@ export async function createPrincipalAdmin(companyId: string, login: string, pas
     return user.id;
   });
 }
+
+/** Administrateur principal ou secondaire : il choisit lui-même sa caisse, rien n'est présélectionné. */
+export const picksOwnRegister = (ctx: { isPrincipal: boolean; dbUser?: { role: { name: string } } | null }) =>
+  ctx.isPrincipal || ctx.dbUser?.role.name === SECONDARY_ADMIN_ROLE_NAME;

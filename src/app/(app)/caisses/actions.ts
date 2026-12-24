@@ -30,7 +30,13 @@ export async function openSessionAction(input: { registerId: string; openingAmou
   const s = ctxScope(ctx);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    await openCashSession(s, input);
+    // Profils multi-agences : la session s'ouvre dans l'agence de la caisse choisie.
+    const register = await prisma.cashRegister.findFirst({
+      where: { id: input.registerId, agencyId: { in: s.agencyIds }, agency: { companyId: s.companyId } },
+      select: { agencyId: true },
+    });
+    if (!register) return { ok: false, error: "Caisse hors de votre périmètre." };
+    await openCashSession({ ...s, agencyId: register.agencyId }, input);
     revalidatePath("/caisses", "layout");
     return { ok: true };
   } catch (e) {

@@ -10,6 +10,7 @@ import { VersementPanel } from "../versement/versement-panel";
 import { canVerifyTransfers } from "../versement/rights";
 import { counterpartChoices } from "@/lib/cash-accounts";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { picksOwnRegister } from "@/lib/principal-admin";
 
 export const instant = false;
 
@@ -17,7 +18,7 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
   const versement = (await searchParams).type === "versement";
   const ctx = await requireCash();
   const agencyIds = scopeAgencyIds(ctx);
-  const [{ sessions }, refunds, transfers, accounts, registers, banks, origins] = await Promise.all([
+  const [{ sessions, registers: cashRegisters }, refunds, transfers, accounts, registers, banks, origins] = await Promise.all([
     loadCash(ctx),
     listPendingRefunds(ctx.companyId!, agencyIds),
     listCashTransfers(ctx.companyId!, agencyIds),
@@ -47,7 +48,9 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
       accounts={accounts}
       refunds={refunds}
       openSessions={openSessions}
+      closedRegisters={cashRegisters.filter((r) => !openSessions.some((s) => s.registerId === r.id))}
       canCreate={canCreate}
+      mustChoose={picksOwnRegister(ctx)}
       showTransfer={versement}
       pendingTransfers={transfers.filter((t) => t.status === "pending").length}
       transfer={<VersementPanel origins={origins} agencyId={ctx.agency?.id ?? ""} openSessions={openSessions} registers={registers} banks={banks} bankOrigins={bankAccounts.map((b) => ({ id: b.id, name: b.name, bankName: b.bankName, balance: Number(b.balance) }))} bankTransfers={bankTransfers.slice(0, 100)} entries={entries} canSeePieces={canSeePieces(ctx)} transfers={transfers.slice(0, 100)} canCreate={canCreate} canVerify={canVerifyTransfers(ctx)} myAgencyIds={agencyIds} />}

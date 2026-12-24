@@ -1,27 +1,24 @@
 "use client";
 
-import { EntryHint } from "@/components/entry-hint";
 import { useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Lock, Unlock, Wallet, Vault } from "lucide-react";
-import { CashFlowVisual } from "@/components/cash-flow-visual";
+import { ArrowDownToLine, ArrowUpFromLine, BookOpen, Lock, Wallet } from "lucide-react";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
-import { closeSessionAction, openSessionAction } from "./actions";
+import { closeSessionAction } from "./actions";
 import type { CashRegister, CashSession } from "./data";
 import { EditName } from "@/components/record-editor";
+import { OpenRegisterForm } from "./open-register-form";
 
 const stamp = (iso: string) => `${dateFr(iso)} ${iso.slice(11, 16)}`;
 
-export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; canCreate: boolean; canClose: boolean; isAdmin: boolean }) {
+export function SessionsWindow(props: { sessions: CashSession[]; registers: CashRegister[]; canCreate: boolean; canClose: boolean; isAdmin: boolean; mustChoose: boolean }) {
   const router = useRouter();
   const open = props.sessions.filter((s) => s.status === "OPEN");
   const [selectedId, setSelectedId] = useState<string | null>(open[0]?.id ?? props.sessions[0]?.id ?? null);
-  const [registerId, setRegisterId] = useState("");
-  const [opening, setOpening] = useState("");
   const [counted, setCounted] = useState("");
   const [note, setNote] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -41,12 +38,6 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
       after?.();
       router.refresh();
     });
-  }
-
-  function openSession(e: FormEvent) {
-    e.preventDefault();
-    if (!registerId) return setError("Choisissez la caisse à ouvrir.");
-    run(() => openSessionAction({ registerId, openingAmount: Number(opening) || 0 }), "Caisse ouverte.", () => { setRegisterId(""); setOpening(""); });
   }
 
   function closeSession(e: FormEvent) {
@@ -154,32 +145,7 @@ export function SessionsWindow(props: { sessions: CashSession[]; registers: Cash
             </div>
           </section>
           {props.canCreate && closedRegisters.length > 0 && (
-            <form className="card win-form" onSubmit={openSession}>
-              <header className="card-head"><div><h2>Ouvrir une caisse</h2><p>Saisissez le fond de caisse compté à l&apos;ouverture.</p></div></header>
-              <div className="card-body">
-                <CashFlowVisual
-                  from={{ icon: Vault, label: "Origine", name: "Caisse coffre" }}
-                  to={{ icon: Wallet, label: "Caisse", name: closedRegisters.find((r) => r.id === registerId)?.name ?? "À choisir" }}
-                  value={Number(opening)}
-                  empty="Fond"
-                />
-                <div className="form-grid-2">
-                  <label className="field"><span>Caisse</span>
-                    <select style={fieldInput} value={registerId} onChange={(e) => setRegisterId(e.target.value)}>
-                      <option value="">— Choisir —</option>
-                      {closedRegisters.map((r) => <option key={r.id} value={r.id}>{r.name} ({r.agency})</option>)}
-                    </select>
-                  </label>
-                  <label className="field"><span>Fond de caisse (FCFA)</span>
-                    <input style={fieldInput} type="number" min={0} value={opening} onChange={(e) => setOpening(e.target.value)} placeholder="0" />
-                  </label>
-                </div>
-              </div>
-              <EntryHint debit="571 Caisse (fond d'ouverture)" credit="571 Caisse coffre" note="La part non couverte par le coffre va au 471. À la clôture, la recette passe au coffre par le 585 et l'écart au 658 ou au 758." />
-              <footer className="win-form-foot">
-                <button type="submit" className="btn btn-primary" disabled={pending}>{pending ? <><Spinner size={13} /> Ouverture…</> : <><Unlock size={14} /> Ouvrir la caisse</>}</button>
-              </footer>
-            </form>
+            <OpenRegisterForm mustChoose={props.mustChoose} registers={closedRegisters} onError={(m) => { setNotice(null); setError(m); }} onOpened={() => setNotice("Caisse ouverte.")} />
           )}
 
         </div>
