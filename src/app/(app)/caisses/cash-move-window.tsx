@@ -233,7 +233,7 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
                     <thead><tr><th>Compte</th><th className="num">Débit</th><th className="num">Crédit</th></tr></thead>
                     <tbody>
                       <tr><td>{account.code} — {account.label}</td><td className="num">{amount(Number(amountV) || 0)}</td><td /></tr>
-                      <tr><td>Caisse</td><td /><td className="num">{amount(Number(amountV) || 0)}</td></tr>
+                      <tr><td>{session ? `${session.register} — ${session.agency}` : "Caisse"}</td><td /><td className="num">{amount(Number(amountV) || 0)}</td></tr>
                     </tbody>
                   </table>
                 )}

@@ -195,7 +195,7 @@ export async function addCashMovement(
     await lockRow(tx, "cash_sessions", input.sessionId);
     const session = await tx.cashSession.findFirst({
       where: { id: input.sessionId },
-      include: { register: true },
+      include: { register: { include: { agency: { select: { name: true } } } } },
     });
     if (!session) throw new Error("Session introuvable.");
     if (session.register.agencyId !== ctx.agencyId) throw new Error("Session hors de votre agence.");
@@ -220,10 +220,13 @@ export async function addCashMovement(
       },
     });
     if (party.name) await tx.companySetting.create({ data: { companyId: ctx.companyId, key: partyKey(movement.id), value: party } });
+    // Libellé de l'écriture : agence, caisse et auteur de l'opération.
+    const author = ctx.userId ? await tx.user.findUnique({ where: { id: ctx.userId }, select: { name: true } }) : null;
+    const origin = `${session.register.agency.name} · ${session.register.name}${author?.name ? ` — par ${author.name}` : ""}`;
     await postCashEntry(tx, ctx, {
       direction: input.direction, account, amount: input.amount, sourceId: movement.id,
       sourceType: out ? "cash_expense" : "cash_receipt",
-      label: `${out ? "Dépense" : "Recette"} caisse — ${input.reason?.trim() || account.label}`,
+      label: `${out ? "Dépense" : "Recette"} ${origin} — ${input.reason?.trim() || account.label}`,
     });
     await logAudit({
         companyId: ctx.companyId,
