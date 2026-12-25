@@ -90,6 +90,9 @@ export function isCashier(ctx: SessionContext): boolean {
     && !ctx.can("administration", "view") && !ctx.can("stock", "edit") && !ctx.can("reports", "view");
 }
 
+const isSecondaryAdmin = (ctx: SessionContext): boolean =>
+  !ctx.godMode && ctx.dbUser?.role.name === SECONDARY_ADMIN_ROLE_NAME;
+
 /** Tuiles retirées du profil caissière. */
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
@@ -352,7 +355,7 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
 export function classicMenus(ctx: SessionContext): ClassicMenu[] {
   const menus: ClassicMenu[] = [];
   for (const m of MENU_DEFS) {
-    if (m.secondaryAdminHidden && ctx.dbUser?.role.name === SECONDARY_ADMIN_ROLE_NAME && !ctx.godMode) continue;
+    if (m.secondaryAdminHidden && isSecondaryAdmin(ctx)) continue;
     if (isCashier(ctx) && !CASHIER_MENUS.has(m.label)) continue;
     const items: (ClassicLink | "sep")[] = [];
     for (const it of m.items) {
@@ -384,7 +387,11 @@ const SIDE_DEFS: TileDef[] = [
   T("sale-return"),
   L("accounts", "Comptabilité", "accounts", first(need("accounting", "/comptabilite/journal"), need("cash", "/caisses"), need("bank", "/banque"))),
   L("admin", "Administration", "admin", need("administration", "/administration")),
+  // Administrateur secondaire : accès direct aux menus Rapports, Pilotage et Aide.
+  L("side-reports", "Rapports", "reports", (ctx) => (isSecondaryAdmin(ctx) && ctx.can("reports", "view") ? "/rapports/etats" : null)),
+  L("side-direction", "Pilotage", "direction", (ctx) => (isSecondaryAdmin(ctx) && canAccessDirection(ctx) ? "/direction/synthese" : null)),
   L("chat", "Messagerie", "chat", () => "/messagerie"),
+  L("side-help", "Aide", "docs", (ctx) => (isSecondaryAdmin(ctx) ? "/documentation" : null)),
   L("purge", "Suppression", "danger", (ctx) => (ctx.isPrincipal || ctx.godMode ? "/suppression" : null)),
   L("danger", "Zone de danger", "danger", (ctx) => (canResetData(ctx) ? "/administration/donnees" : null)),
 ];
