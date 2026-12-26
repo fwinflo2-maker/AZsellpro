@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { askConfirm, tell } from "@/lib/dialogs";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -52,6 +53,8 @@ export function DraftEditor({ kind, id, onClose }: { kind: DraftKind; id: string
     if (!form) return;
     setError(null);
     startTransition(async () => {
+      const lines = form.lines.map((l) => ({ itemId: l.itemId, quantity: num(l.quantity), unitPrice: num(l.unitPrice), discount: num(l.discount) }));
+      if (!(await confirmBelowCost(sales ? { lines, discount: num(form.discount) } : { purchases: lines }))) return;
       const res = await saveDraftAction(kind, id, { partyId: form.partyId, date: form.date, dueDate: form.dueDate, discount: form.discount, lines: form.lines });
       if (!res.ok) return setError(res.message);
       router.refresh();

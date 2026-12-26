@@ -2,6 +2,7 @@
 // SOURCE UNIQUE des champs, droits, enregistrement et suppression de ces fiches.
 // Un nouveau type de fiche = une entrée dans RECORDS.
 
+import { isService } from "@/lib/item-rules";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { cashMovementDef, customerPaymentDef, supplierInvoiceDef, supplierPaymentDef } from "@/lib/admin-corrections";
@@ -137,7 +138,7 @@ const RECORDS: Record<RecordKind, RecordDef> = {
           { name: "barcode", label: "Code-barres", type: "text", value: i.barcode ?? "" },
           { name: "salePrice", label: "Prix de vente HT (FCFA)", type: "number", value: String(Number(i.salePrice)) },
           ...(seesCost(ctx) ? [{ name: "purchasePrice", label: "Prix d'achat HT (FCFA)", type: "number" as const, value: String(Number(i.purchasePrice)) }] : []),
-          { name: "minStock", label: "Seuil d'alerte stock", type: "number", value: String(Number(i.minStock)) },
+          ...(isService(i.type) ? [] : [{ name: "minStock", label: "Seuil d'alerte stock", type: "number" as const, value: String(Number(i.minStock)) }]),
         ],
       };
     },
@@ -148,13 +149,15 @@ const RECORDS: Record<RecordKind, RecordDef> = {
       const sku = text(v, "sku").toUpperCase();
       if (!name || !sku) throw new Error("La désignation et le code sont obligatoires.");
       if (await prisma.item.findFirst({ where: { companyId: ctx.companyId!, sku, id: { not: i.id } } })) throw new Error(`Le code « ${sku} » est déjà utilisé.`);
+      const salePrice = positive(v, "salePrice", "Prix de vente");
+      const purchasePrice = seesCost(ctx) ? positive(v, "purchasePrice", "Prix d'achat") : Number(i.purchasePrice);
       await prisma.item.update({
         where: { id: i.id },
         data: {
           name, sku, barcode: text(v, "barcode") || null,
-          salePrice: positive(v, "salePrice", "Prix de vente"),
-          ...(seesCost(ctx) ? { purchasePrice: positive(v, "purchasePrice", "Prix d'achat") } : {}),
-          minStock: positive(v, "minStock", "Seuil"),
+          salePrice,
+          ...(seesCost(ctx) ? { purchasePrice } : {}),
+          minStock: isService(i.type) ? 0 : positive(v, "minStock", "Seuil"),
         },
       });
       await trace(ctx, "update", "item", i.id, `Article ${sku} modifié`);

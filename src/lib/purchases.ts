@@ -1,3 +1,4 @@
+import { assertPurchaseLines, isService } from "@/lib/item-rules";
 import { Prisma, PurchaseStatus } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
@@ -84,6 +85,7 @@ export async function createPurchaseOrder(
       if (!(Number(l.unitPrice) >= 0)) throw new Error("Prix invalide.");
       total += Number(l.quantity) * Number(l.unitPrice);
     }
+    await assertPurchaseLines(tx, ctx.companyId, input.lines);
 
     const reference = await nextReference(tx, ctx.companyId, "BCF", null);
     const order = await tx.purchaseOrder.create({
@@ -202,6 +204,11 @@ export async function receivePurchaseOrder(
 
       const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId } });
       if (!item) throw new Error(`Article introuvable (ligne ${line.id}).`);
+      // Ancienne commande portant une prestation : reçue, sans entrée en stock.
+      if (isService(item.type)) {
+        await tx.purchaseOrderLine.update({ where: { id: line.id }, data: { received: { increment: qty } } });
+        continue;
+      }
 
       // CMUP (SYSCOHADA, art. 44 AUDCIF) : le coût moyen unitaire pondéré de
       // l'article est recalculé à chaque entrée, sur le stock total société

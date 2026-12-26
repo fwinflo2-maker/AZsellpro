@@ -1,3 +1,4 @@
+import { isService } from "@/lib/item-rules";
 import { Prisma, TransferStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { lockRow } from "@/lib/row-lock";
@@ -56,6 +57,9 @@ export async function createTransfer(
     // Vérification du stock source disponible
     for (const l of input.lines) {
       if (!(Number(l.quantity) > 0)) throw new Error("Quantité invalide.");
+      const item = await tx.item.findFirst({ where: { id: l.itemId, companyId: ctx.companyId }, select: { type: true, name: true } });
+      if (!item) throw new Error("Article inconnu.");
+      if (isService(item.type)) throw new Error(`« ${item.name} » est une prestation de service : elle ne se transfère pas.`);
       const level = await tx.stockLevel.findUnique({
         where: { agencyId_itemId: { agencyId: source.id, itemId: l.itemId } },
       });

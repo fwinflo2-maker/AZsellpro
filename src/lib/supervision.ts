@@ -116,7 +116,7 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
       _sum: { total: true, paidAmount: true },
     }),
     prisma.stockLevel.findMany({
-      where: { agencyId: { in: scopeIds } },
+      where: { agencyId: { in: scopeIds }, item: { type: "PRODUCT" } },
       include: { item: { select: { id: true, name: true, sku: true, purchasePrice: true, minStock: true } }, agency: { select: { id: true, code: true } } },
     }),
     prisma.salesDocument.count({ where: { companyId, status: DocStatus.DRAFT, agencyId: { in: scopeIds } } }),
@@ -151,7 +151,7 @@ export async function getSupervision(companyId: string, filters: SupervisionFilt
       }),
     ]),
     prisma.stockLevel.findMany({
-      where: { agencyId: { in: scopeIds } },
+      where: { agencyId: { in: scopeIds }, item: { type: "PRODUCT" } },
       include: { item: { select: { name: true, sku: true, minStock: true } }, agency: { select: { code: true } } },
     }),
     prisma.salesDocument.findMany({

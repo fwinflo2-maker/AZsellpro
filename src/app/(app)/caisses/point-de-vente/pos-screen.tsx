@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { EntryHint, moneyAccountName } from "@/components/entry-hint";
 import Link from "next/link";
 import { centimesOn } from "@/lib/vat-congo";
@@ -49,6 +50,8 @@ interface CatalogItem {
   category: string;
   price: number;
   stock: number;
+  /** Prestation de service : vendue sans limite de quantité. */
+  service?: boolean;
   /** TVA propre à l'article (null = taux par défaut). */
   taxRate?: number | null;
 }
@@ -337,6 +340,15 @@ export function PosScreen(props: {
       : (METHODS.find((m) => m.key === method)?.label ?? method);
 
     startTransition(async () => {
+      const accepted = await confirmBelowCost({
+        lines: cart.map((l) => ({ itemId: l.item.id, quantity: l.qty, unitPrice: l.item.price })),
+        discount: totals.remiseAmt,
+      });
+      if (!accepted) {
+        checkoutLock.current = false;
+        setPending(null);
+        return;
+      }
       const res = await posCheckoutAction({
         lines: cart.map((l) => ({
           itemId: l.item.id,
@@ -632,8 +644,8 @@ export function PosScreen(props: {
                       <span className="num" style={{ fontWeight: 750, color: "var(--accent, #4f46e5)", fontSize: 13 }}>
                         {fcfa(item.price)}
                       </span>
-                      <span className={`pill ${item.stock <= 3 ? "amber" : "green"}`} style={{ fontSize: 10 }}>
-                        <i />{item.stock}
+                      <span className={`pill ${!item.service && item.stock <= 3 ? "amber" : "green"}`} style={{ fontSize: 10 }}>
+                        <i />{item.service ? "Service" : item.stock}
                       </span>
                     </div>
                   </div>

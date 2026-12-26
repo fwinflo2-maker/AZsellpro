@@ -8,6 +8,7 @@
 // compte des accents ni de la casse. Chaque import est journalisé dans
 // DataImport avec le rapport d'anomalies.
 
+import { isService } from "@/lib/item-rules";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 
@@ -280,11 +281,15 @@ export async function runImport(
           if (purchasePrice == null) { fail("prix_achat", "Prix d'achat numérique requis."); break; }
           if (salePrice == null) { fail("prix_vente", "Prix de vente numérique requis."); break; }
           const exists = await prisma.item.findFirst({ where: { companyId: ctx.companyId, sku } });
+          const service = /^(service|prestation|s)$/i.test(get(row, "type"));
+          if (exists && service && !isService(exists.type) && (await prisma.stockLevel.count({ where: { itemId: exists.id, quantity: { not: 0 } } }))) {
+            fail("type", "Cet article a encore du stock : il ne peut pas devenir une prestation de service."); break;
+          }
           const data = {
             name,
             purchasePrice, salePrice,
-            minStock: num(get(row, "stock_min")) ?? 0,
-            type: /^(service|prestation|s)$/i.test(get(row, "type")) ? "SERVICE" : "PRODUCT",
+            minStock: service ? 0 : num(get(row, "stock_min")) ?? 0,
+            type: service ? "SERVICE" : "PRODUCT",
             ...(get(row, "categorie") ? { categoryId: await categoryIdByName(prisma, ctx.companyId, get(row, "categorie")) } : {}),
           };
           if (exists) await prisma.item.update({ where: { id: exists.id }, data });
@@ -303,6 +308,7 @@ export async function runImport(
           const agencyId = agencyByCode.get(agencyCode);
           if (!agencyId) { fail("agence", `Agence « ${agencyCode} » inconnue.`); break; }
           if (qty == null) { fail("quantite", "Quantité numérique requise."); break; }
+          if (await prisma.item.count({ where: { id: itemId, type: "SERVICE" } })) { fail("sku", `« ${sku} » est une prestation de service : elle n'a pas de stock.`); break; }
           const level = await prisma.stockLevel.findUnique({ where: { agencyId_itemId: { agencyId, itemId } }, select: { quantity: true } });
           const delta = qty - Number(level?.quantity ?? 0);
           await prisma.stockLevel.upsert({

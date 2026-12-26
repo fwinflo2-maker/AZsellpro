@@ -134,14 +134,18 @@ export async function posCatalog(companyId: string, agencyId: string) {
     include: {
       item: {
         select: {
-          id: true, sku: true, name: true, barcode: true, salePrice: true,
+          id: true, sku: true, name: true, type: true, barcode: true, salePrice: true,
           purchasePrice: true, minStock: true, taxRateId: true, category: { select: { name: true } },
         },
       },
     },
   });
-  return levels
-    .filter((l) => l.item && Number(l.quantity) > 0)
+  const services = await prisma.item.findMany({
+    where: { companyId, type: "SERVICE", isActive: true },
+    select: { id: true, sku: true, name: true, barcode: true, salePrice: true, taxRateId: true, category: { select: { name: true } } },
+  });
+  const goods = levels
+    .filter((l) => l.item && l.item.type !== "SERVICE" && Number(l.quantity) > 0)
     .map((l) => ({
       id: l.item.id,
       sku: l.item.sku,
@@ -151,6 +155,20 @@ export async function posCatalog(companyId: string, agencyId: string) {
       price: Number(l.item.salePrice),
       stock: Number(l.quantity),
       taxRate: l.item.taxRateId ? rates.get(l.item.taxRateId) ?? null : null,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name, "fr"));
+      service: false,
+    }));
+  return [
+    ...goods,
+    ...services.map((i) => ({
+      id: i.id,
+      sku: i.sku,
+      name: i.name,
+      barcode: i.barcode,
+      category: i.category?.name ?? "Sans catégorie",
+      price: Number(i.salePrice),
+      stock: Number.MAX_SAFE_INTEGER,
+      taxRate: i.taxRateId ? rates.get(i.taxRateId) ?? null : null,
+      service: true,
+    })),
+  ].sort((a, b) => a.name.localeCompare(b.name, "fr"));
 }

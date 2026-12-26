@@ -2,6 +2,7 @@
 // Rien n'est effacé : le stock et l'écriture d'origine sont contre-passés (à
 // leur date), puis la facture corrigée est repassée à la date choisie.
 
+import { isService } from "@/lib/item-rules";
 import { DocStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
@@ -29,8 +30,10 @@ export async function correctInvoice(
   ctx: SessionContext,
   id: string,
   input: { customerId: string; date: Date; dueDate: Date | null; lines: Lines; totals: Computed },
+  /** Relèvement d'un prix vendu sous le coût (`lib/below-cost-fix.ts`), ouvert au vendeur. */
+  opts: { priceFix?: boolean } = {},
 ): Promise<string> {
-  if (!canEditValidated(ctx)) throw new Error("Seul l'administrateur peut modifier une facture validée.");
+  if (!opts.priceFix && !canEditValidated(ctx)) throw new Error("Seul l'administrateur peut modifier une facture validée.");
   const companyId = ctx.companyId!;
   const userId = ctx.dbUser?.id ?? null;
   if (dayOf(input.date) > dayOf(new Date())) throw new Error("La date ne peut pas être dans le futur.");
@@ -145,6 +148,7 @@ export async function moveStock(
     if (!line.itemId || qty <= 0) continue;
     const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: p.companyId } });
     if (!item) throw new Error(`Article introuvable sur la ligne « ${line.description} ».`);
+    if (isService(item.type)) continue;
     const level = await tx.stockLevel.findUnique({ where: { agencyId_itemId: { agencyId: p.agencyId, itemId: item.id } } });
     if (Number(level?.quantity ?? 0) < qty) throw new Error(`Stock insuffisant pour ${item.name} (${Number(level?.quantity ?? 0)} < ${qty}).`);
     const previous = out.get(item.id);

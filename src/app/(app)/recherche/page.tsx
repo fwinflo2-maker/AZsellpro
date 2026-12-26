@@ -85,7 +85,7 @@ export default async function RecherchePage({ searchParams }: { searchParams: Pr
       orderBy: { name: "asc" },
       take: 200,
       select: {
-        id: true, sku: true, barcode: true, name: true, salePrice: true, purchasePrice: true, minStock: true,
+        id: true, sku: true, barcode: true, name: true, salePrice: true, purchasePrice: true, minStock: true, type: true,
         category: { select: { name: true } },
         stockLevels: mode === "stock" ? { where: { agencyId: { in: agencyIds } }, select: { agencyId: true, quantity: true } } : false,
       },
@@ -105,13 +105,14 @@ export default async function RecherchePage({ searchParams }: { searchParams: Pr
             {items.map((it) => {
               const byAgency = new Map((it.stockLevels ?? []).map((l) => [l.agencyId, Number(l.quantity)]));
               const total = [...byAgency.values()].reduce((s, v) => s + v, 0);
-              const low = total <= Number(it.minStock);
+              const service = it.type === "SERVICE";
+              const low = !service && total <= Number(it.minStock);
               return (
                 <tr key={it.id}>
                   <td className="cell-muted">{it.sku}</td>
                   <td><span className="cell-strong">{it.name}</span>{it.category && <span className="cell-muted"> · {it.category.name}</span>}</td>
                   {agencies.map((a) => <td key={a.id} className="num">{(byAgency.get(a.id) ?? 0).toLocaleString("fr-FR")}</td>)}
-                  <td className="num" style={{ fontWeight: 700, color: low ? "var(--red)" : undefined }}>{total.toLocaleString("fr-FR")}</td>
+                  <td className="num" style={{ fontWeight: 700, color: low ? "var(--red)" : undefined }}>{service ? "Service" : total.toLocaleString("fr-FR")}</td>
                 </tr>
               );
             })}

@@ -296,9 +296,9 @@ async function workspaceResp(ctx: SessionContext, companyId: string, agencyIds: 
       orderBy: { closedAt: "desc" },
       include: { register: { select: { code: true, agency: { select: { code: true } } } } },
     }),
-    prisma.stockLevel.count({ where: { agencyId: { in: agencyIds }, quantity: { lte: 0 } } }),
+    prisma.stockLevel.count({ where: { agencyId: { in: agencyIds }, quantity: { lte: 0 }, item: { type: "PRODUCT" } } }),
     prisma.stockLevel.findMany({
-      where: { agencyId: { in: agencyIds }, quantity: { gt: 0 } },
+      where: { agencyId: { in: agencyIds }, quantity: { gt: 0 }, item: { type: "PRODUCT" } },
       include: { item: { select: { minStock: true } }, agency: { select: { code: true } } },
       take: 500,
     }).then((rows) => rows.filter((l) => num(l.quantity) <= num(l.item.minStock)).length),
@@ -522,7 +522,7 @@ async function workspaceCaisse(ctx: SessionContext, companyId: string, agencyIds
 async function workspaceStock(ctx: SessionContext, companyId: string, agencyIds: string[], today: Date, base: Base): Promise<WorkspaceData> {
   const [levels, transfers, movementsToday, pendingReceipts] = await Promise.all([
     prisma.stockLevel.findMany({
-      where: { agencyId: { in: agencyIds } },
+      where: { agencyId: { in: agencyIds }, item: { type: "PRODUCT" } },
       include: { item: { select: { name: true, sku: true, minStock: true, purchasePrice: true } }, agency: { select: { code: true } } },
       take: 500,
     }),
@@ -617,7 +617,7 @@ async function workspaceAcheteur(ctx: SessionContext, companyId: string, agencyI
       include: { supplier: { select: { name: true } } },
       orderBy: { createdAt: "desc" }, take: 8,
     }),
-    prisma.stockLevel.count({ where: { quantity: { lte: 0 } } }),
+    prisma.stockLevel.count({ where: { quantity: { lte: 0 }, item: { type: "PRODUCT" } } }),
     prisma.agency.findMany({ where: { companyId }, select: { id: true, code: true } }),
   ]);
   const agencyCode = new Map(agencies.map((a) => [a.id, a.code]));

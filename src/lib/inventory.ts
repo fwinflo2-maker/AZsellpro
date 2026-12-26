@@ -1,3 +1,4 @@
+import { isService } from "@/lib/item-rules";
 import { InventoryStatus, type Prisma } from "@prisma/client";
 import { categoryIdByName } from "@/lib/categories";
 import { prisma } from "@/lib/prisma";
@@ -353,6 +354,7 @@ export async function adjustStock(
       where: { id: input.itemId, companyId: ctx.companyId, isActive: true },
     });
     if (!item) throw new Error("Article introuvable ou inactif.");
+    if (isService(item.type)) throw new Error("Une prestation de service n'a pas de stock à ajuster.");
 
     const level = await tx.stockLevel.findUnique({
       where: { agencyId_itemId: { agencyId: ctx.agencyId, itemId: item.id } },
@@ -476,7 +478,8 @@ export async function upsertCatalogItem(ctx: InventoryContext, input: CatalogIte
   if (!name) throw new Error("Le nom de l'article est obligatoire.");
   const purchasePrice = Number(input.purchasePrice);
   const salePrice = Number(input.salePrice);
-  const minStock = Math.max(0, Number(input.minStock ?? 0));
+  const service = isService(input.type);
+  const minStock = service ? 0 : Math.max(0, Number(input.minStock ?? 0));
   if (!(purchasePrice >= 0) || !(salePrice >= 0)) throw new Error("Prix invalide.");
 
   return prisma.$transaction(async (tx) => {
@@ -497,6 +500,10 @@ export async function upsertCatalogItem(ctx: InventoryContext, input: CatalogIte
       if (!sku) sku = existing.sku;
       const dup = await tx.item.findFirst({ where: { companyId: ctx.companyId, sku, id: { not: existing.id } } });
       if (dup) throw new Error(`Le SKU « ${sku} » est déjà utilisé.`);
+
+      if (service && !isService(existing.type) && (await tx.stockLevel.count({ where: { itemId: existing.id, quantity: { not: 0 } } }))) {
+        throw new Error(`« ${existing.name} » a encore du stock : ramenez-le à zéro avant d'en faire une prestation de service.`);
+      }
 
       const updated = await tx.item.update({
         where: { id: existing.id },
@@ -557,7 +564,8 @@ export async function upsertCatalogItem(ctx: InventoryContext, input: CatalogIte
     });
 
     const initialQty = Math.max(0, Number(input.initialQty ?? 0));
-    if (ctx.agencyId) {
+    // Une prestation de service n'a pas de fiche de stock.
+    if (ctx.agencyId && !service) {
       await tx.stockLevel.upsert({
         where: { agencyId_itemId: { agencyId: ctx.agencyId, itemId: created.id } },
         update: { quantity: { increment: initialQty } },

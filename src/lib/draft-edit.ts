@@ -3,6 +3,7 @@
 // Les demandes de validation déjà faites sont annulées puis refaites sur le
 // nouveau montant, pour qu'un accord ne couvre jamais un contenu différent.
 
+import { assertPurchaseLines } from "@/lib/item-rules";
 import { DocStatus, DocType, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
@@ -86,7 +87,7 @@ export async function loadDraft(ctx: SessionContext, kind: DraftKind, id: string
     getDefaultVatRate(companyId),
   ]);
   const options = (price: "salePrice" | "purchasePrice", used: Set<string>) => items
-    .filter((i) => i.isActive || used.has(i.id))
+    .filter((i) => (i.isActive && (price === "salePrice" || i.type !== "SERVICE")) || used.has(i.id))
     .map((i) => ({ id: i.id, label: `${i.sku} — ${i.name}`, name: i.name, price: Number(i[price]), taxRate: rates.get(i.id) ?? defaultVat }));
 
   if (kind === "sales") {
@@ -216,6 +217,7 @@ export async function saveDraft(ctx: SessionContext, kind: DraftKind, id: string
   }
   const total = lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
   await prisma.$transaction(async (tx) => {
+    await assertPurchaseLines(tx, companyId, lines);
     const locked = await tx.purchaseOrder.updateMany({
       where: { id: o.id, status: PurchaseStatus.DRAFT },
       data: { supplierId: supplier.id, orderDate: date, expectedAt: toDate(input.dueDate), total },

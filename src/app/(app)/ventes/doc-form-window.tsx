@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { tell } from "@/lib/dialogs";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import { centimesOn } from "@/lib/vat-congo";
@@ -80,6 +81,7 @@ export function DocFormWindow(props: {
     if (isCounter && !buyerName.trim()) return setError("Indiquez le nom de l'acheteur (client comptoir).");
     if (!payload.length) return setError("Ajoutez au moins une ligne (article ou désignation libre).");
     startTransition(async () => {
+      if (!(await confirmBelowCost({ lines: payload }))) return;
       const res = await createSalesDocAction({ type: props.docType, customerId, agencyId, lines: payload,
         counterBuyerName: isCounter ? buyerName.trim() : undefined,
         counterBuyerPhone: isCounter && buyerPhone.trim() ? buyerPhone.trim() : undefined,

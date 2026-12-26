@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { tell } from "@/lib/dialogs";
 import { DocumentPreview } from "@/components/document-preview";
 import Link from "next/link";
@@ -527,7 +528,7 @@ function InvoiceForm(props: InvoiceFormProps & {
     return toPayload(payload);
   }
 
-  function submit(mode: "save" | "validate") {
+  async function submit(mode: "save" | "validate") {
     // Un double clic n'envoie qu'une facture.
     if (submitLock.current) return;
     setError(null);
@@ -559,6 +560,10 @@ function InvoiceForm(props: InvoiceFormProps & {
       setError("Vous êtes hors ligne : la saisie est conservée. Validez au retour de la connexion.");
       return;
     }
+    submitLock.current = true;
+    const accepted = await confirmBelowCost({ lines: payload.lines, discount: "discount" in payload ? Number(payload.discount) || 0 : 0 });
+    submitLock.current = false;
+    if (!accepted) return;
     const retryAgeMs = flags.current.submittedAt ? Date.now() - flags.current.submittedAt : undefined;
     flags.current.submittedAt ??= Date.now();
     keep();
@@ -1112,7 +1117,7 @@ function InvoiceForm(props: InvoiceFormProps & {
                           </td>
                           <td className="num cell-strong">{amount(lineHt)}</td>
                           <td className="num" style={{ color: overStock ? "var(--red, #e5484d)" : "var(--muted)", fontWeight: overStock ? 700 : 400 }}>
-                            {dispo === null ? "—" : item?.type === "SERVICE" ? "illimité" : amount(dispo)}
+                            {item?.type === "SERVICE" ? "Service" : dispo === null ? "—" : amount(dispo)}
                           </td>
                           <td>
                             <button

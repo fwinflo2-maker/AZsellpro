@@ -1,3 +1,7 @@
+import { BelowCostAlert } from "@/components/below-cost-alert";
+import { belowCostSales } from "@/lib/below-cost";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { scopeAgencyIds } from "@/lib/session";
 import { connection } from "next/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -103,6 +107,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const announcement = ctx ? await getAnnouncement() : null;
   const entryAccounts = ctx?.companyId ? await configuredAccounts(ctx.companyId) : {};
 
+  const belowCost = ctx?.companyId && ctx.dbUser && !ctx.godMode
+    ? await belowCostSales({ companyId: ctx.companyId, userId: ctx.dbUser.id, agencyIds: scopeAgencyIds(ctx), all: canEditValidated(ctx) })
+    : [];
+
   return (
     <ClassicShell
       avatar={avatar}
@@ -128,6 +136,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {announcement && (
         <p className={`platform-banner ${announcement.level}`} role="status">{announcement.text}</p>
       )}
+      <BelowCostAlert sales={belowCost} />
       <EntryAccounts map={entryAccounts}>{children}</EntryAccounts>
     </ClassicShell>
   );

@@ -1,5 +1,7 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
+import { isBelowCost } from "@/lib/item-rules";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -57,6 +59,8 @@ export function PrixWindow(props: { items: ItemOption[]; canEdit: boolean; canSe
     });
   }
 
+  const belowCost = props.canSeeCost ? props.items.filter((i) => isBelowCost(i.salePrice, i.purchasePrice)) : [];
+
   function save() {
     setError(null);
     setNotice(null);
@@ -67,6 +71,7 @@ export function PrixWindow(props: { items: ItemOption[]; canEdit: boolean; canSe
     }));
     if (payload.some((p) => !(p.salePrice >= 0) || (p.purchasePrice != null && !(p.purchasePrice >= 0)))) return setError("Un prix saisi est invalide.");
     startTransition(async () => {
+      if (!(await confirmBelowCost({ items: payload }))) return;
       const res = await updatePricesAction(payload);
       if (!res.ok) return setError(res.error ?? "Erreur.");
       setNotice(`${payload.length} prix mis à jour.`);
@@ -85,6 +90,9 @@ export function PrixWindow(props: { items: ItemOption[]; canEdit: boolean; canSe
       actions={<Link className="btn btn-secondary btn-sm" href="/stocks/rapports/liste-prix-vente"><Printer size={14} /> Imprimer la liste de prix</Link>}
     >
       <Flash notice={notice} error={error} />
+      {belowCost.length > 0 && (
+        <Flash notice={null} error={`${belowCost.length} article(s) avec un prix d'achat supérieur ou égal au prix de vente : ${belowCost.slice(0, 5).map((i) => i.rawName).join(", ")}${belowCost.length > 5 ? "…" : ""}. Vérifiez leurs prix.`} />
+      )}
 
       <section className="card">
         <header className="card-head">

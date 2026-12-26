@@ -1,3 +1,4 @@
+import { isService } from "@/lib/item-rules";
 import { DocStatus, DocType, Prisma } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
@@ -423,12 +424,13 @@ export async function validateInvoice(
       }
     }
 
-    // Sortie de stock par ligne Article
+    // Sortie de stock par ligne Article (les prestations de service n'ont pas de stock)
     for (const line of doc.lines) {
       const qty = Number(line.quantity);
       if (!line.itemId || qty <= 0) continue;
       const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId } });
       if (!item) throw new Error(`Article introuvable sur la ligne « ${line.description} ».`);
+      if (isService(item.type)) continue;
 
       const level = await tx.stockLevel.findUnique({
         where: { agencyId_itemId: { agencyId: doc.agencyId, itemId: item.id } },
@@ -700,6 +702,7 @@ async function validateCreditNote(ctx: SalesContext & { userId?: string | null }
       if (!line.itemId || qty <= 0) continue;
       const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId } });
       if (!item) throw new Error(`Article introuvable sur la ligne « ${line.description} ».`);
+      if (isService(item.type)) continue;
       await tx.stockLevel.upsert({
         where: { agencyId_itemId: { agencyId: doc.agencyId, itemId: item.id } },
         create: { agencyId: doc.agencyId, itemId: item.id, quantity: qty },
@@ -890,12 +893,14 @@ export async function validateSalesDocument(
     if (d.type === DocType.ORDER || d.type === DocType.DELIVERY) {
       for (const line of d.lines ?? []) {
         if (!line.itemId) continue;
+        const item = await tx.item.findFirst({ where: { id: line.itemId, companyId: ctx.companyId }, select: { type: true, name: true } });
+        if (isService(item?.type)) continue;
         const qty = Number(line.quantity);
         const level = await tx.stockLevel.findUnique({
           where: { agencyId_itemId: { agencyId: d.agencyId, itemId: line.itemId } },
         });
         if (Number(level?.quantity ?? 0) < qty) {
-          throw new Error(`Stock insuffisant sur une ligne (article ${line.itemId}, dispo ${level?.quantity ?? 0} < ${qty}).`);
+          throw new Error(`Stock insuffisant pour ${item?.name ?? "un article"} (dispo ${level?.quantity ?? 0} < ${qty}).`);
         }
       }
     }

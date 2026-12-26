@@ -374,7 +374,7 @@ export async function directionStocks(companyId: string, agencyIds: string[]) {
 
   const [levels, transfers, lastInventories] = await Promise.all([
     prisma.stockLevel.findMany({
-      where: { agencyId: scope },
+      where: { agencyId: scope, item: { type: "PRODUCT" } },
       include: {
         item: { select: { id: true, name: true, sku: true, purchasePrice: true, minStock: true, salePrice: true } },
         agency: { select: { code: true, name: true } },
@@ -537,7 +537,7 @@ export async function evaluateDirectionAlerts(companyId: string, agencyIds: stri
         break;
       }
       case "STOCK_RUPTURE": {
-        const ruptures = await prisma.stockLevel.count({ where: { agencyId: scope, quantity: { lte: 0 } } });
+        const ruptures = await prisma.stockLevel.count({ where: { agencyId: scope, quantity: { lte: 0 }, item: { type: "PRODUCT" } } });
         if (ruptures > 0) {
           alerts.push({ code: rule.code, label: "Rupture de stock", severity: rule.severity, message: `${ruptures} ligne(s) de stock en rupture ou négatives.`, count: ruptures });
         }

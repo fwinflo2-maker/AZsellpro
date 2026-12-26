@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -50,6 +51,7 @@ export function NouvelleCommandeWindow(props: {
     if (!supplierId) return setError("Choisissez un fournisseur.");
     if (!payload.length) return setError("Ajoutez au moins un article avec une quantité.");
     startTransition(async () => {
+      if (!(await confirmBelowCost({ purchases: payload }))) return;
       const res = await createPurchaseOrderAction({ supplierId, agencyId, expectedAt: expectedAt || undefined, lines: payload });
       if (!res.ok) return setError(res.error ?? "Erreur.");
       if (res.invoiceId) setCreated({ id: res.invoiceId, reference: res.reference ?? "" });

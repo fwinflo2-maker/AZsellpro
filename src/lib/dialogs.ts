@@ -5,11 +5,11 @@
 
 type Kind = "message" | "confirm" | "text";
 
-function open(kind: Kind, message: string, initial = ""): Promise<string | null> {
+function open(kind: Kind, message: string, initial = "", danger = false): Promise<string | null> {
   return new Promise((resolve) => {
     const previous = document.activeElement;
     const dialog = document.createElement("dialog");
-    dialog.className = "app-dialog";
+    dialog.className = danger ? "app-dialog is-danger" : "app-dialog";
     dialog.setAttribute("data-no-busy", "");
 
     const form = document.createElement("form");
@@ -70,8 +70,8 @@ export function tell(message: string): void {
 }
 
 /** Demande de confirmation (remplace window.confirm). */
-export async function askConfirm(message: string): Promise<boolean> {
-  return (await open("confirm", message)) !== null;
+export async function askConfirm(message: string, options: { danger?: boolean } = {}): Promise<boolean> {
+  return (await open("confirm", message, "", options.danger)) !== null;
 }
 
 /** Question à réponse libre (remplace window.prompt) ; null si annulé. */

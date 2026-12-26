@@ -2,6 +2,7 @@
 // règlements, factures et commandes fournisseurs. Une écriture comptable n'est
 // jamais effacée : elle est contre-passée puis repassée corrigée.
 
+import { assertPurchaseLines } from "@/lib/item-rules";
 import { DocStatus, PurchaseStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { assertCheckNotDeposited } from "@/lib/check-deposits";
@@ -512,6 +513,9 @@ export async function correctPurchaseOrder(
       for (const x of list) map.set(key(x), (map.get(key(x)) ?? 0) + value(x));
       return map;
     };
+    // Les lignes déjà présentes restent modifiables, même si l'article est devenu une prestation.
+    await assertPurchaseLines(tx, companyId, input.lines.filter((l) => !o.lines.some((x) => x.itemId === l.itemId)));
+
     const received = sum(o.lines, (l) => l.itemId, (l) => Number(l.received));
     const oldPrice = sum(o.lines, (l) => l.itemId, (l) => Number(l.received) * Number(l.unitPrice));
     const ordered = sum(input.lines, (l) => l.itemId, (l) => l.quantity);

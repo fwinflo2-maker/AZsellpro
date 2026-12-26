@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { DeleteButton } from "@/components/delete-button";
 import { useMemo, useRef, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -135,6 +136,8 @@ export function ArticlesWindow(props: {
     }
     const wasEditing = editing;
     startTransition(async () => {
+      const cost = props.canSeeCost || !wasEditing ? pp : undefined;
+      if (!(await confirmBelowCost({ items: [{ id: wasEditing?.id, name: f.name.trim(), salePrice: sp, purchasePrice: cost }] }))) return;
       const res = await upsertItemAction({
         id: wasEditing?.id,
         sku: f.sku.trim() || undefined,
@@ -238,10 +241,12 @@ export function ArticlesWindow(props: {
                   <span>Code-barres (EAN / scan)</span>
                   <input style={fieldInput} value={f.barcode} onChange={(e) => set("barcode", e.target.value)} placeholder="Optionnel" />
                 </label>
-                <label className="field">
-                  <span>Seuil d&apos;alerte stock</span>
-                  <input style={fieldInput} type="number" min={0} step="any" value={f.minStock} onChange={(e) => set("minStock", e.target.value)} />
-                </label>
+                {f.type === "PRODUCT" && (
+                  <label className="field">
+                    <span>Seuil d&apos;alerte stock</span>
+                    <input style={fieldInput} type="number" min={0} step="any" value={f.minStock} onChange={(e) => set("minStock", e.target.value)} />
+                  </label>
+                )}
                 {!editing && f.type === "PRODUCT" && props.agencies.length > 0 && (
                   <>
                     <label className="field">

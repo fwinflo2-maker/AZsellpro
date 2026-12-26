@@ -1,5 +1,6 @@
 "use client";
 
+import { confirmBelowCost } from "@/lib/below-cost-confirm";
 import { askConfirm, tell } from "@/lib/dialogs";
 import { useEffect, useState, useTransition, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
@@ -58,7 +59,14 @@ function RecordDialog({ kind, id, onClose }: { kind: RecordKind; id: string; onC
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    finish(() => saveRecordAction(kind, id, values));
+    finish(async () => {
+      if (kind === "item") {
+        const price = (name: string) => (values[name] === undefined ? undefined : Number(values[name]));
+        const accepted = await confirmBelowCost({ items: [{ id, salePrice: price("salePrice"), purchasePrice: price("purchasePrice") }] });
+        if (!accepted) return { ok: false, message: "Modification non enregistrée." };
+      }
+      return saveRecordAction(kind, id, values);
+    });
   }
 
   return (
