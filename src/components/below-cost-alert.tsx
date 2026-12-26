@@ -16,6 +16,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
   if (!sales.length) return null;
+  const mine = sales.filter((s) => s.mine).length;
 
   function confirmSale(sale: BelowCostSale) {
     startTransition(async () => {
@@ -42,11 +43,19 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
       <h2 style={{ display: "flex", gap: 8, alignItems: "center", margin: 0, fontSize: 15, color: "var(--red, #dc2626)" }}>
         <AlertTriangle size={18} /> {sales.length} vente(s) au-dessous du prix d&apos;achat
       </h2>
+      {mine > 0 && !readOnly && (
+        <p style={{ margin: "6px 0 0", color: "var(--red, #dc2626)", fontWeight: 700, fontSize: 13 }}>
+          Vous avez vendu au-dessous du prix d&apos;achat : modifiez le prix de vente, ou confirmez-le s&apos;il est voulu.
+        </p>
+      )}
       <ul style={{ listStyle: "none", margin: "8px 0 0", padding: 0, maxHeight: 260, overflowY: "auto" }}>
         {sales.map((s) => (
           <li key={s.id} style={{ padding: "6px 0", fontSize: 13 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
-              <span><Link href={`/documents/${s.id}`}><b>{s.reference}</b></Link> · {new Date(s.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })} · {s.customer} · vendu par {s.seller} — {s.lines.map((l) => l.name).join(", ")}</span>
+              <span><Link href={`/documents/${s.id}`}><b>{s.reference}</b></Link> · {new Date(s.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })} · {s.customer} ·{" "}
+                <b style={{ color: "var(--red, #dc2626)" }}>{s.mine ? "Vous avez fait" : `${s.seller} a fait`} une vente au-dessous du prix d&apos;achat</b>
+                {" "}— {s.lines.map((l) => l.name).join(", ")}
+              </span>
               {!readOnly && <span style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => { setEditing(editing === s.id ? null : s.id); setPrices({}); }}>
                   {editing === s.id ? "Fermer" : "Modifier le prix"}
