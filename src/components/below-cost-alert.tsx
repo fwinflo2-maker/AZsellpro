@@ -10,7 +10,7 @@ import { fieldInput } from "@/components/window";
 import type { BelowCostSale } from "@/lib/below-cost";
 
 /** Reste affichée tant que le prix n'est pas confirmé, ou relevé au-dessus du prix d'achat. */
-export function BelowCostAlert({ sales }: { sales: BelowCostSale[] }) {
+export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSale[]; readOnly?: boolean }) {
   const router = useRouter();
   const [editing, setEditing] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
@@ -47,12 +47,12 @@ export function BelowCostAlert({ sales }: { sales: BelowCostSale[] }) {
           <li key={s.id} style={{ padding: "6px 0", fontSize: 13 }}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
               <span><Link href={`/documents/${s.id}`}><b>{s.reference}</b></Link> · {new Date(s.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })} · {s.customer} · vendu par {s.seller} — {s.lines.map((l) => l.name).join(", ")}</span>
-              <span style={{ display: "flex", gap: 8 }}>
+              {!readOnly && <span style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => { setEditing(editing === s.id ? null : s.id); setPrices({}); }}>
                   {editing === s.id ? "Fermer" : "Modifier le prix"}
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => confirmSale(s)}>Confirmer ce prix</button>
-              </span>
+              </span>}
             </div>
             {editing === s.id && (
               <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 }}>

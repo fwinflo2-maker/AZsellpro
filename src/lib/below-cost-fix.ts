@@ -9,12 +9,12 @@ import { canEditValidated, correctInvoice } from "@/lib/admin-invoice-edit";
 import { belowCostSales } from "@/lib/below-cost";
 import { applyDiscount, computeLines } from "@/lib/sales";
 import { documentCentimes } from "@/lib/vat-congo";
-import { scopeAgencyIds, type SessionContext } from "@/lib/session";
+import type { SessionContext } from "@/lib/session";
 
 export async function fixSalePrices(ctx: SessionContext, documentId: string, prices: { lineId: string; unitPrice: number }[]) {
   const companyId = ctx.companyId!;
   // La liste de l'alerte fait foi : sa propre vente (ou administrateur), encore signalée.
-  const flagged = (await belowCostSales({ companyId, userId: ctx.dbUser!.id, agencyIds: scopeAgencyIds(ctx), all: canEditValidated(ctx) }))
+  const flagged = (await belowCostSales({ companyId, userId: ctx.dbUser!.id, agencyIds: ctx.agencyIds, all: canEditValidated(ctx) }))
     .find((s) => s.id === documentId);
   if (!flagged) throw new Error("Cette vente n'est plus dans vos alertes.");
   const doc = await prisma.salesDocument.findFirst({ where: { id: documentId, companyId, type: DocType.INVOICE }, include: { lines: true } });
