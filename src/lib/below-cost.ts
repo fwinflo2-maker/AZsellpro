@@ -3,6 +3,9 @@
 import { DocStatus, DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isBelowCost } from "@/lib/item-rules";
+import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { getWorkspaceHome } from "@/lib/workspaces";
+import type { SessionContext } from "@/lib/session";
 
 export interface BelowCostInput {
   /** Lignes d'une vente (prix unitaire HT, remise en %). */
@@ -49,6 +52,9 @@ export async function findBelowCost(companyId: string, input: BelowCostInput): P
   return [...names];
 }
 
+/** Administrateurs, direction et directeur d'agence : toutes les ventes de leurs agences. */
+export const seesAllBelowCost = (ctx: SessionContext) => canEditValidated(ctx) || getWorkspaceHome(ctx).role === "resp";
+
 export interface BelowCostSale {
   id: string;
   reference: string;
@@ -83,7 +89,7 @@ export async function belowCostSales(p: {
   companyId: string;
   userId: string;
   agencyIds: string[];
-  /** Administrateur : toutes les ventes ; sinon les siennes. */
+  /** `seesAllBelowCost` : toutes les ventes des agences ; sinon les siennes. */
   all: boolean;
 }): Promise<BelowCostSale[]> {
   const since = new Date(Date.now() - 90 * 86_400_000);

@@ -1,6 +1,5 @@
 import { BelowCostAlert } from "@/components/below-cost-alert";
-import { belowCostSales } from "@/lib/below-cost";
-import { canEditValidated } from "@/lib/admin-invoice-edit";
+import { belowCostSales, seesAllBelowCost } from "@/lib/below-cost";
 import { connection } from "next/server";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
@@ -108,7 +107,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   // Toutes les agences autorisées, pas seulement l'agence active ; en mode God, en lecture seule.
   const belowCost = ctx?.companyId && (ctx.dbUser || ctx.godMode)
-    ? await belowCostSales({ companyId: ctx.companyId, userId: ctx.dbUser?.id ?? "god", agencyIds: ctx.agencyIds, all: canEditValidated(ctx) })
+    ? await belowCostSales({ companyId: ctx.companyId, userId: ctx.dbUser?.id ?? "god", agencyIds: ctx.agencyIds, all: seesAllBelowCost(ctx) })
     : [];
 
   return (
