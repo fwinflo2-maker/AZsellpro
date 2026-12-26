@@ -106,9 +106,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const announcement = ctx ? await getAnnouncement() : null;
   const entryAccounts = ctx?.companyId ? await configuredAccounts(ctx.companyId) : {};
 
-  // Toutes les agences autorisées, pas seulement l'agence active ; en mode God, en lecture seule.
+  // Toutes les agences autorisées, pas seulement l'agence active. En mode God, la vue
+  // est celle du compte ouvert (diagnostic), pas celle d'un administrateur.
   const belowCost = ctx?.companyId && (ctx.dbUser || ctx.godMode)
-    ? await belowCostSales({ companyId: ctx.companyId, userId: ctx.dbUser?.id ?? "god", agencyIds: ctx.agencyIds, all: canEditValidated(ctx) })
+    ? await belowCostSales({ companyId: ctx.companyId, userId: ctx.dbUser?.id ?? "god", agencyIds: ctx.agencyIds, all: canEditValidated(ctx.dbUser ? { ...ctx, godMode: false } : ctx) })
     : [];
 
   return (

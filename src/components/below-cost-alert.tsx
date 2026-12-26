@@ -21,7 +21,11 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   const mine = sales.filter((s) => s.mine).length;
   const open = sales.find((s) => s.id === editing);
 
+  // Mode God : même écran que l'utilisateur, mais rien ne s'enregistre à sa place.
+  const diagnostic = () => tell("Mode God : affichage de diagnostic. Seul l'utilisateur peut confirmer ou modifier sa vente.");
+
   function confirmSale(sale: BelowCostSale) {
+    if (readOnly) return void diagnostic();
     startTransition(async () => {
       if (!(await askConfirm(`Confirmer la vente ${sale.reference} au-dessous du prix d'achat ?`, { danger: true }))) return;
       await acknowledgeBelowCostAction(sale.id);
@@ -30,6 +34,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   }
 
   function save(sale: BelowCostSale) {
+    if (readOnly) return void diagnostic();
     const changes = sale.lines.filter((l) => l.flagged).map((l) => ({ lineId: l.id, unitPrice: Number(prices[l.id] ?? l.unitPrice) }));
     startTransition(async () => {
       const res = await fixSalePricesAction(sale.id, changes);
@@ -46,7 +51,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
       <h2 style={{ display: "flex", gap: 8, alignItems: "center", margin: 0, fontSize: 15, color: "var(--red, #dc2626)" }}>
         <AlertTriangle size={18} /> {sales.length} vente(s) au-dessous du prix d&apos;achat
       </h2>
-      {mine > 0 && !readOnly && (
+      {mine > 0 && (
         <p style={{ margin: "6px 0 0", color: "var(--red, #dc2626)", fontWeight: 700, fontSize: 13 }}>
           Vous avez vendu au-dessous du prix d&apos;achat : modifiez le prix de vente, ou confirmez-le s&apos;il est voulu.
         </p>
@@ -60,12 +65,12 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
                 {" "}— {s.lines.filter((l) => l.flagged).map((l) => l.name).join(", ")}
                 {s.confirmedBySeller && !s.mine && <span className="pill" style={{ marginLeft: 8 }}>Prix confirmé par {s.seller}</span>}
               </span>
-              {!readOnly && <span style={{ display: "flex", gap: 8 }}>
+              <span style={{ display: "flex", gap: 8 }}>
                 <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => { setEditing(s.id); setPrices({}); }}>
                   Modifier
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => confirmSale(s)}>Confirmer ce prix</button>
-              </span>}
+              </span>
             </div>
           </li>
         ))}
@@ -89,7 +94,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
                         <td className="cell-strong" style={l.flagged ? { color: "var(--red, #dc2626)" } : undefined}>{l.name}</td>
                         <td className="num">{l.quantity}</td>
                         <td className="num">
-                          {l.flagged && !readOnly
+                          {l.flagged
                             ? <input aria-label={`Prix de vente ${l.name}`} style={{ ...fieldInput, textAlign: "right", borderColor: "var(--red, #dc2626)", minWidth: 120 }} type="number" min={l.unitPrice} step="any" value={prices[l.id] ?? String(l.unitPrice)} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))} />
                             : amount(l.unitPrice)}
                         </td>
