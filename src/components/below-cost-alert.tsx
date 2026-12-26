@@ -7,6 +7,8 @@ import { AlertTriangle } from "lucide-react";
 import { acknowledgeBelowCostAction, checkBelowCostAction, fixSalePricesAction } from "@/app/(app)/below-cost-actions";
 import { askConfirm, tell } from "@/lib/dialogs";
 import { fieldInput } from "@/components/window";
+import { Popup } from "@/components/popup";
+import { amount } from "@/lib/format";
 import type { BelowCostSale } from "@/lib/below-cost";
 
 /** Reste affichée tant que le prix n'est pas confirmé, ou relevé au-dessus du prix d'achat. */
@@ -17,6 +19,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   const [pending, startTransition] = useTransition();
   if (!sales.length) return null;
   const mine = sales.filter((s) => s.mine).length;
+  const open = sales.find((s) => s.id === editing);
 
   function confirmSale(sale: BelowCostSale) {
     startTransition(async () => {
@@ -27,7 +30,7 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   }
 
   function save(sale: BelowCostSale) {
-    const changes = sale.lines.map((l) => ({ lineId: l.id, unitPrice: Number(prices[l.id] ?? l.unitPrice) }));
+    const changes = sale.lines.filter((l) => l.flagged).map((l) => ({ lineId: l.id, unitPrice: Number(prices[l.id] ?? l.unitPrice) }));
     startTransition(async () => {
       const res = await fixSalePricesAction(sale.id, changes);
       tell(res.message);
@@ -54,29 +57,57 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", justifyContent: "space-between" }}>
               <span><Link href={`/documents/${s.id}`}><b>{s.reference}</b></Link> · {new Date(s.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })} · {s.customer} ·{" "}
                 <b style={{ color: "var(--red, #dc2626)" }}>{s.mine ? "Vous avez fait" : `${s.seller} a fait`} une vente au-dessous du prix d&apos;achat</b>
-                {" "}— {s.lines.map((l) => l.name).join(", ")}
+                {" "}— {s.lines.filter((l) => l.flagged).map((l) => l.name).join(", ")}
+                {s.confirmedBySeller && !s.mine && <span className="pill" style={{ marginLeft: 8 }}>Prix confirmé par {s.seller}</span>}
               </span>
               {!readOnly && <span style={{ display: "flex", gap: 8 }}>
-                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => { setEditing(editing === s.id ? null : s.id); setPrices({}); }}>
-                  {editing === s.id ? "Fermer" : "Modifier le prix"}
+                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => { setEditing(s.id); setPrices({}); }}>
+                  Modifier
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={() => confirmSale(s)}>Confirmer ce prix</button>
               </span>}
             </div>
-            {editing === s.id && (
-              <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end", marginTop: 8 }}>
-                {s.lines.map((l) => (
-                  <label key={l.id} className="field" style={{ width: 220 }}>
-                    <span>{l.name} — prix de vente HT</span>
-                    <input style={fieldInput} type="number" min={l.unitPrice} step="any" value={prices[l.id] ?? String(l.unitPrice)} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))} />
-                  </label>
-                ))}
-                <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => save(s)}>Enregistrer le nouveau prix</button>
-              </div>
-            )}
           </li>
         ))}
       </ul>
+      {open && (
+        <Popup wide label={`Facture ${open.reference}`} onClose={() => setEditing(null)}>
+          <form className="card win-form" onSubmit={(e) => { e.preventDefault(); save(open); }}>
+            <header className="card-head">
+              <div>
+                <h2>Facture {open.reference}</h2>
+                <p>{open.customer} · {new Date(open.date).toLocaleDateString("fr-FR", { timeZone: "UTC" })} · vendu par {open.seller} · total {amount(open.total)} FCFA</p>
+              </div>
+            </header>
+            <div className="card-body">
+              <div className="table-wrap">
+                <table className="tbl tbl-compact">
+                  <thead><tr><th>Article</th><th className="num">Qté</th><th className="num">Prix unitaire HT</th><th className="num">Remise %</th></tr></thead>
+                  <tbody>
+                    {open.lines.map((l) => (
+                      <tr key={l.id}>
+                        <td className="cell-strong" style={l.flagged ? { color: "var(--red, #dc2626)" } : undefined}>{l.name}</td>
+                        <td className="num">{l.quantity}</td>
+                        <td className="num">
+                          {l.flagged && !readOnly
+                            ? <input aria-label={`Prix de vente ${l.name}`} style={{ ...fieldInput, textAlign: "right", borderColor: "var(--red, #dc2626)", minWidth: 120 }} type="number" min={l.unitPrice} step="any" value={prices[l.id] ?? String(l.unitPrice)} onChange={(e) => setPrices((p) => ({ ...p, [l.id]: e.target.value }))} />
+                            : amount(l.unitPrice)}
+                        </td>
+                        <td className="num">{l.discount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p style={{ margin: "10px 0 0", fontSize: 12.5, color: "var(--red, #dc2626)" }}>Les lignes en rouge sont vendues sous le prix d&apos;achat : saisissez le nouveau prix de vente.</p>
+              <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", marginTop: 14, flexWrap: "wrap" }}>
+                <Link className="btn btn-secondary btn-sm" href={`/documents/${open.id}`}>Voir la facture imprimable</Link>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={pending}>Enregistrer la modification</button>
+              </div>
+            </div>
+          </form>
+        </Popup>
+      )}
     </section>
   );
 }

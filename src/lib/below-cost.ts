@@ -3,6 +3,9 @@
 import { DocStatus, DocType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isBelowCost } from "@/lib/item-rules";
+import { notify } from "@/lib/notifications";
+import { getWorkspaceHome } from "@/lib/workspaces";
+import type { SessionContext } from "@/lib/session";
 
 export interface BelowCostInput {
   /** Lignes d'une vente (prix unitaire HT, remise en %). */
@@ -57,7 +60,11 @@ export interface BelowCostSale {
   seller: string;
   /** Vente faite par l'utilisateur connecté : c'est à lui de corriger. */
   mine: boolean;
-  lines: { id: string; name: string; unitPrice: number }[];
+  total: number;
+  /** Le vendeur a confirmé son prix (affiché à la direction). */
+  confirmedBySeller: boolean;
+  /** Toutes les lignes de la facture ; `flagged` = vendue sous le prix d'achat. */
+  lines: { id: string; name: string; quantity: number; unitPrice: number; discount: number; flagged: boolean }[];
 }
 
 const seenKey = (userId: string) => `alert.below_cost.seen.${userId}`;
@@ -99,10 +106,10 @@ export async function belowCostSales(p: {
       ...(p.all ? {} : { createdById: p.userId }),
     },
     select: {
-      id: true, reference: true, issueDate: true, createdById: true, subtotal: true, discount: true,
+      id: true, reference: true, issueDate: true, createdById: true, total: true, subtotal: true, discount: true,
       customer: { select: { name: true } },
       creator: { select: { name: true } },
-      lines: { select: { id: true, itemId: true, unitPrice: true, discount: true, item: { select: { name: true, purchasePrice: true } } } },
+      lines: { select: { id: true, itemId: true, description: true, quantity: true, unitPrice: true, discount: true, item: { select: { name: true, purchasePrice: true } } } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -113,18 +120,30 @@ export async function belowCostSales(p: {
   });
   const costs = new Map(moves.map((m) => [`${m.reference}|${m.itemId}`, Number(m.unitCost ?? 0)]));
   const seen = new Set(await seenIds(p.companyId, p.userId));
+  const confirmations = p.all
+    ? await prisma.companySetting.findMany({
+        where: { companyId: p.companyId, key: { in: [...new Set(docs.map((d) => seenKey(d.createdById ?? "")))] } },
+        select: { key: true, value: true },
+      })
+    : [];
+  const confirmed = new Map(confirmations.map((c) => [c.key, Array.isArray(c.value) ? c.value : []]));
 
   return docs.flatMap((d) => {
     if (seen.has(d.id)) return [];
     const net = Number(d.subtotal);
     const keep = net > 0 ? net / (net + Number(d.discount)) : 1;
-    const lines = d.lines
-      .filter((l) => l.item && isBelowCost(
+    const lines = d.lines.map((l) => ({
+      id: l.id,
+      name: l.item?.name ?? l.description,
+      quantity: Number(l.quantity),
+      unitPrice: Number(l.unitPrice),
+      discount: Number(l.discount),
+      flagged: Boolean(l.item) && isBelowCost(
         Number(l.unitPrice) * (1 - Number(l.discount) / 100) * keep,
-        costs.get(`${d.reference}|${l.itemId}`) ?? Number(l.item.purchasePrice),
-      ))
-      .map((l) => ({ id: l.id, name: l.item!.name, unitPrice: Number(l.unitPrice) }));
-    if (!lines.length) return [];
+        costs.get(`${d.reference}|${l.itemId}`) || Number(l.item!.purchasePrice),
+      ),
+    }));
+    if (!lines.some((l) => l.flagged)) return [];
     return [{
       id: d.id,
       reference: d.reference,
@@ -132,7 +151,22 @@ export async function belowCostSales(p: {
       customer: d.customer.name,
       seller: d.creator?.name ?? "—",
       mine: d.createdById === p.userId,
+      total: Number(d.total),
+      confirmedBySeller: Boolean(confirmed.get(seenKey(d.createdById ?? ""))?.includes(d.id)),
       lines,
     }];
   });
+}
+
+/** Prévient la direction et les comptes administrateurs de ce qui a été décidé sur une vente signalée. */
+export async function notifyDirection(companyId: string, actorId: string, documentId: string, title: string, body: string) {
+  const users = await prisma.user.findMany({
+    where: { companyId, isActive: true, id: { not: actorId } },
+    select: { id: true, role: { select: { name: true } } },
+  });
+  for (const u of users) {
+    const role = getWorkspaceHome({ profile: { roleLabel: u.role.name } } as SessionContext).role;
+    if (role !== "admin" && role !== "dg") continue;
+    await notify({ companyId, userId: u.id, type: "alert", title, body, href: `/documents/${documentId}` });
+  }
 }
