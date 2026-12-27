@@ -5,6 +5,7 @@
 // Montants de vente HT nets des avoirs (mêmes règles que sales-metrics) ;
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
+import { settleWaitingCounterReturns } from "@/lib/counter-refunds";
 import { safeTransferReferences } from "@/lib/cash-transfers";
 import { notCoffre } from "@/lib/coffre";
 import { shownTransferCode } from "@/lib/cash-ledger-view";
@@ -516,6 +517,7 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
     }
 
     case "brouillard-caisse": {
+      await settleWaitingCounterReturns({ companyId: p.companyId, agencyIds: p.agencyIds });
       const n = await names(p.companyId);
       const toSafe = await safeTransferReferences(p.companyId);
       const moves = (await prisma.cashMovement.findMany({

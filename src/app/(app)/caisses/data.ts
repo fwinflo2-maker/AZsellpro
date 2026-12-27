@@ -1,5 +1,6 @@
 // Chargement serveur commun aux fenêtres Caisse.
 
+import { settleWaitingCounterReturns } from "@/lib/counter-refunds";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import type { Prisma } from "@prisma/client";
@@ -71,6 +72,7 @@ function serialize(s: SessionPayload, accounts: Map<string, AccountRef>, names: 
 
 export async function loadCash(ctx: SessionContext): Promise<{ sessions: CashSession[]; registers: CashRegister[] }> {
   const agencyIds = scopeAgencyIds(ctx);
+  await settleWaitingCounterReturns({ companyId: ctx.companyId!, agencyIds, userId: ctx.dbUser?.id });
   const [registers, sessions] = await Promise.all([listRegisters(ctx.companyId!, agencyIds), listSessions(agencyIds, 50)]);
   const movements = sessions.flatMap((s) => s.movements);
   const [accounts, names, parties] = await Promise.all([

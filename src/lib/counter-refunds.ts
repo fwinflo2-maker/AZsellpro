@@ -262,11 +262,13 @@ export async function settleCounterReturn(
 // dont l'argent a pu être sorti à la main, restent à confirmer un par un.
 const AUTOMATIC_SINCE = "2026-12-27";
 
-/** Rembourse les retours comptoir restés en attente, à l'ouverture des écrans de caisse. */
+/** Rembourse les retours comptoir restés en attente : à appeler avant toute lecture des mouvements de caisse. */
 export async function settleWaitingCounterReturns(ctx: { companyId: string; agencyIds: string[]; userId?: string | null }) {
   const waiting = (await listPendingRefunds(ctx.companyId, ctx.agencyIds)).filter((r) => r.counter && r.date >= AUTOMATIC_SINCE);
   for (const r of waiting) {
     // Caisse fermée ou insuffisante : le retour reste affiché « à rembourser ».
-    await refundCounterReturn(ctx, { creditNoteId: r.id }).catch(() => null);
+    await refundCounterReturn(ctx, { creditNoteId: r.id }).catch((e) => {
+      console.error(`[RETOUR] ${r.reference} non remboursé : ${e instanceof Error ? e.message : e}`);
+    });
   }
 }

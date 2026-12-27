@@ -1,6 +1,7 @@
 // PDF des mouvements de clôture d'une session de caisse : toutes les opérations,
 // le comptage, l'écart et la destination du montant envoyé.
 
+import { settleWaitingCounterReturns } from "@/lib/counter-refunds";
 import { transferDestination } from "@/lib/transfer-label";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
@@ -16,6 +17,7 @@ const STATUS = { pending: "à confirmer", verified: "réception confirmée", can
 export async function buildClosingPdf(ctx: SessionContext, id: string): Promise<Buffer | null> {
   const companyId = ctx.companyId;
   if (!companyId) return null;
+  await settleWaitingCounterReturns({ companyId, agencyIds: ctx.agencyIds, userId: ctx.dbUser?.id });
   const data = await buildSessionStatement(ctx, id);
   if (!data) return null;
   const company = await prisma.company.findUnique({ where: { id: companyId } });
