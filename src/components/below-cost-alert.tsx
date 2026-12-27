@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AlertTriangle } from "lucide-react";
@@ -8,6 +8,7 @@ import { acknowledgeBelowCostAction, checkBelowCostAction, fixSalePricesAction }
 import { askConfirm, tell } from "@/lib/dialogs";
 import { fieldInput } from "@/components/window";
 import { Popup } from "@/components/popup";
+import { playAlertSound } from "@/components/alert-sound";
 import { amount } from "@/lib/format";
 import type { BelowCostSale } from "@/lib/below-cost";
 
@@ -17,6 +18,9 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   const [editing, setEditing] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
+  // Le son accompagne l'alerte à son apparition, et à chaque nouvelle vente signalée.
+  const signature = sales.map((s) => s.id).join();
+  useEffect(() => (signature ? playAlertSound() : undefined), [signature]);
   if (!sales.length) return null;
   const mine = sales.filter((s) => s.mine).length;
   const open = sales.find((s) => s.id === editing);

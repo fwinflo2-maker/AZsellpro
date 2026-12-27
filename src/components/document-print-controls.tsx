@@ -14,8 +14,8 @@ export function DocumentPrintControls({ pdfUrl, modeUrl, format = "a4" }: {
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
       <nav aria-label="Format d'impression" style={{ display: "flex", gap: 6 }}>
-        <Link className={`btn btn-sm ${format === "a4" ? "btn-primary" : "btn-secondary"}`} href={formatUrl("a4")} aria-current={format === "a4" ? "page" : undefined}>A4</Link>
-        <Link className={`btn btn-sm ${format === "thermal" ? "btn-primary" : "btn-secondary"}`} href={formatUrl("thermal")} aria-current={format === "thermal" ? "page" : undefined}>Thermique 80 mm</Link>
+        <Link className={`btn btn-sm ${format === "a4" ? "btn-primary" : "btn-secondary"}`} href={formatUrl("a4")} replace aria-current={format === "a4" ? "page" : undefined}>A4</Link>
+        <Link className={`btn btn-sm ${format === "thermal" ? "btn-primary" : "btn-secondary"}`} href={formatUrl("thermal")} replace aria-current={format === "thermal" ? "page" : undefined}>Thermique 80 mm</Link>
       </nav>
       {pdfUrl && (
         <>

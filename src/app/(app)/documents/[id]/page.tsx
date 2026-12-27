@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { connection } from "next/server";
-import { ArrowLeft } from "lucide-react";
+import { FilePlus2 } from "lucide-react";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { getPrintDocument } from "@/lib/documents";
 import { prisma } from "@/lib/prisma";
@@ -34,9 +34,11 @@ export default async function DocumentPrintPage({ params, searchParams }: {
   return (
     <div>
       <div className="print-toolbar no-print">
-        <Link href="/ventes" className="btn btn-secondary btn-sm" style={{ textDecoration: "none" }}>
-          <ArrowLeft size={14} /> Retour aux ventes
-        </Link>
+        {data.doc.type === "INVOICE" && ctx.can("sales", "create") && (
+          <Link href="/ventes/factures/nouvelle" className="btn btn-secondary btn-sm" style={{ textDecoration: "none" }}>
+            <FilePlus2 size={14} /> Nouvelle facture
+          </Link>
+        )}
         <span className="pt-title">{data.doc.typeLabel} {data.doc.reference} — aperçu {format === "thermal" ? "thermique 80 mm" : "A4"}</span>
         <PrintButton pdfUrl={`/api/documents/${data.doc.id}/pdf`} modeUrl={`/documents/${data.doc.id}`} format={format} />
       </div>

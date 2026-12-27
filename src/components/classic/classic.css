@@ -218,7 +218,14 @@
   .cl-tile-col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+.cl-work > nav.cl-context { position: sticky; top: 0; z-index: 20; display: flex; gap: 6px; align-items: center; max-width: none; margin: 0; padding: 7px 26px; overflow-x: auto; white-space: nowrap; background: #f4f8fd; border-bottom: 1px solid #c6d8ee; }
+.cl-context > * { flex: none; }
+.cl-context-link { display: inline-flex; gap: 5px; align-items: center; padding: 4px 9px; border-radius: 6px; font-size: 12px; color: #0f2a4a; text-decoration: none; border: 1px solid transparent; }
+.cl-context-link:hover { background: #e6f0fb; }
+.cl-context-link.is-active { background: #fff; border-color: #0b6fd6; font-weight: 700; }
+
 @media print {
+  .cl-work > nav.cl-context { display: none; }
   .cl-app { display: block; height: auto; }
   .cl-menubar, .cl-banner, .cl-side, .cl-collapse, .cl-status { display: none !important; }
   .cl-body { display: block; }

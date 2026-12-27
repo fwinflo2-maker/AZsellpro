@@ -11,6 +11,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Bell, Building2, ChevronLeft, ChevronRight, ClipboardCheck, LogOut, Menu, MessagesSquare, Search } from "lucide-react";
 import { AssistantRobot } from "@/components/assistant-robot";
+import { BackButton } from "@/components/back-button";
 import { OfflineIndicator } from "@/components/offline-indicator";
 import type { ClassicLink, ClassicMenu, SearchMode } from "@/lib/classic-home";
 import { ClassicGlyph } from "./icons";
@@ -148,6 +149,22 @@ export function ClassicShell({ children, avatar = null, canValidate = false, min
 
   const brand = company?.name ?? "AZsellpro+";
 
+  // Options du même domaine que l'écran ouvert : on passe de l'une à l'autre
+  // sans revenir au tableau de bord ni aux menus du haut.
+  const path = pathname.startsWith("/documents/") ? "/ventes" : pathname;
+  let related: ClassicLink[] = [];
+  let current = "";
+  for (const m of menus) {
+    const links = m.items.filter((it): it is ClassicLink => it !== "sep");
+    for (const it of links) {
+      const base = it.href.split("?")[0];
+      if (base !== "/espace" && (path === base || path.startsWith(`${base}/`)) && base.length > current.length) {
+        current = base;
+        related = links;
+      }
+    }
+  }
+
   return (
     <div className={`cl-app ${collapsed ? "is-collapsed" : ""}`}>
       {/* ── Barre de menus ─────────────────────────────────────────────── */}
@@ -279,7 +296,20 @@ export function ClassicShell({ children, avatar = null, canValidate = false, min
         <button className="cl-collapse" onClick={toggleCollapsed} aria-label={collapsed ? "Déplier les raccourcis" : "Replier les raccourcis"}>
           {collapsed ? <ChevronRight size={14} /> : <ChevronLeft size={14} />}
         </button>
-        <main className="cl-work">{children}</main>
+        <main className="cl-work">
+          {pathname !== "/espace" && (
+            <nav className="cl-context no-print" aria-label="Retour et options voisines">
+              <BackButton />
+              {related.map((it) => (
+                <Link key={it.id} href={it.href} className={`cl-context-link ${it.href.split("?")[0] === current ? "is-active" : ""}`}>
+                  <ClassicGlyph icon={it.icon} size={13} />
+                  <span>{it.label}</span>
+                </Link>
+              ))}
+            </nav>
+          )}
+          {children}
+        </main>
       </div>
 
       {/* ── Barre d'état ───────────────────────────────────────────────── */}

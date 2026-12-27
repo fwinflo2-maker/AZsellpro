@@ -6,6 +6,7 @@ import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { getSupplierInvoicePrintDocument } from "@/lib/documents";
 import { prisma } from "@/lib/prisma";
 import { PrintDocument } from "@/components/print-document";
+import { BackButton } from "@/components/back-button";
 import { DocumentPrintControls } from "@/components/document-print-controls";
 
 export const instant = false;
@@ -31,6 +32,7 @@ export default async function ApercuFactureAchatPage({ params, searchParams }: {
   return (
     <div>
       <div className="print-toolbar no-print">
+        <BackButton fallback="/achats/factures" />
         <span className="pt-title">Facture fournisseur {data.doc.reference} — aperçu {format === "thermal" ? "thermique 80 mm" : "A4"}</span>
         <DocumentPrintControls pdfUrl={`/api/achats/${id}/pdf?kind=invoice`} modeUrl={`/apercu/achat/${id}`} format={format} />
       </div>
