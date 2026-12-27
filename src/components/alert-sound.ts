@@ -1,43 +1,54 @@
 "use client";
 
-// Signal sonore d'une alerte. Le navigateur refuse tout son avant un premier
-// geste : dans ce cas il est joué au premier clic ou à la première touche.
+// Carillon doux d'une alerte, répété tant qu'elle n'est pas traitée.
+// Le navigateur refuse tout son avant un premier geste : dans ce cas il
+// commence au premier clic ou à la première touche.
 
-export function playAlertSound(): () => void {
+const EVERY_MS = 8000;
+
+export function playAlertSound({ repeat = true }: { repeat?: boolean } = {}): () => void {
   const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
   if (!Ctor) return () => {};
   const ctx = new Ctor();
-  let played = false;
-  let cancelled = false;
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let started = false;
+  let stopped = false;
   const events = ["pointerdown", "keydown"] as const;
-  const stop = () => events.forEach((e) => window.removeEventListener(e, start));
-  const beep = () => {
-    if (played || cancelled || ctx.state !== "running") return;
-    played = true;
-    stop();
-    [0, 0.28, 0.56].forEach((delay, i) => {
+  const unlisten = () => events.forEach((e) => window.removeEventListener(e, start));
+
+  // Deux notes rondes (do, mi), montée et extinction progressives, volume bas.
+  const chime = () => {
+    if (stopped || ctx.state !== "running") return;
+    [523.25, 659.25].forEach((frequency, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
-      const at = ctx.currentTime + delay;
-      osc.type = "square";
-      osc.frequency.value = i === 1 ? 660 : 880;
+      const at = ctx.currentTime + i * 0.18;
+      osc.type = "sine";
+      osc.frequency.value = frequency;
       gain.gain.setValueAtTime(0.0001, at);
-      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.22);
+      gain.gain.exponentialRampToValueAtTime(0.06, at + 0.05);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.9);
       osc.connect(gain).connect(ctx.destination);
       osc.start(at);
-      osc.stop(at + 0.24);
+      osc.stop(at + 0.95);
     });
-    setTimeout(() => void ctx.close(), 1200);
+  };
+  const begin = () => {
+    if (started || stopped || ctx.state !== "running") return;
+    started = true;
+    unlisten();
+    chime();
+    if (repeat) timer = setInterval(chime, EVERY_MS);
   };
   function start() {
-    void ctx.resume().then(beep).catch(() => {});
+    void ctx.resume().then(begin).catch(() => {});
   }
   events.forEach((e) => window.addEventListener(e, start));
   start();
   return () => {
-    cancelled = true;
-    stop();
-    if (!played) void ctx.close();
+    stopped = true;
+    clearInterval(timer);
+    unlisten();
+    void ctx.close();
   };
 }

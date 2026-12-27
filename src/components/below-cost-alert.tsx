@@ -18,9 +18,10 @@ export function BelowCostAlert({ sales, readOnly = false }: { sales: BelowCostSa
   const [editing, setEditing] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
-  // Le son accompagne l'alerte à son apparition, et à chaque nouvelle vente signalée.
-  const signature = sales.map((s) => s.id).join();
-  useEffect(() => (signature ? playAlertSound() : undefined), [signature]);
+  // Le carillon dure tant qu'une vente reste à traiter ; il se tait pendant la
+  // modification. En mode God (rien ne peut s'enregistrer), il ne sonne qu'une fois.
+  const signature = editing ? "" : sales.map((s) => s.id).join();
+  useEffect(() => (signature ? playAlertSound({ repeat: !readOnly }) : undefined), [signature, readOnly]);
   if (!sales.length) return null;
   const mine = sales.filter((s) => s.mine).length;
   const open = sales.find((s) => s.id === editing);
