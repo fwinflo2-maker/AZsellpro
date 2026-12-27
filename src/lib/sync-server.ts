@@ -5,6 +5,7 @@ import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken, REFRE
 import { logAudit } from "@/lib/audit";
 import { notify } from "@/lib/notifications";
 import { nextReference } from "@/lib/refs";
+import { isService } from "@/lib/item-rules";
 import { postJournalEntry } from "@/lib/accounting";
 import { computeLines, registerCustomerPayment, resolveSalesAccounts } from "@/lib/sales";
 import {
@@ -587,7 +588,8 @@ async function applyPosSaleOp(params: {
 
     // Déduction de stock : autorisée en caisse hors ligne avec alerte si négatif.
     for (const l of totals.lines) {
-      if (!l.itemId) continue;
+      // Une prestation de service n'a pas de stock : ni sortie ni mouvement.
+      if (!l.itemId || isService(itemMap.get(l.itemId)?.type)) continue;
       const level = await tx.stockLevel.findUnique({
         where: { agencyId_itemId: { agencyId, itemId: l.itemId } },
       });
@@ -834,6 +836,7 @@ export async function pushSyncOperations(params: {
         if (!itemId || delta === 0 || !Number.isFinite(delta)) throw new Error("Ajustement de stock invalide.");
         const item = await prisma.item.findFirst({ where: { id: itemId, companyId: params.companyId } });
         if (!item) throw new Error("Article introuvable.");
+        if (isService(item.type)) throw new Error("Une prestation de service n'a pas de stock à ajuster.");
         await prisma.$transaction(async (tx) => {
           const existingLevel = await tx.stockLevel.findUnique({
             where: { agencyId_itemId: { agencyId: targetAgencyId, itemId } },
