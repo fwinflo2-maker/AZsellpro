@@ -1,13 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { getSessionContext } from "@/lib/session";
+import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import {
   createPurchaseOrder,
   orderPurchaseOrder,
   receivePurchaseOrder,
   returnPurchaseOrder,
+  refundSupplierReturn,
   createSupplierInvoice,
   paySupplierInvoice,
   type PurchaseLineInput,
@@ -262,6 +263,21 @@ export async function paySupplierGlobalAction(input: {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   } finally {
     revalidatePath("/achats", "layout");
+  }
+}
+
+export async function supplierRefundAction(input: { returnReference: string; amount: number }): Promise<ActionResult> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses." };
+  try {
+    await refundSupplierReturn({ companyId: ctx.companyId!, agencyIds: scopeAgencyIds(ctx), userId: ctx.dbUser?.id ?? null }, input);
+    revalidatePath("/achats", "layout");
+    revalidatePath("/caisses", "layout");
+    revalidatePath("/comptabilite", "layout");
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
 }
 

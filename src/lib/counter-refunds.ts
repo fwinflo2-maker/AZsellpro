@@ -26,6 +26,10 @@ export interface PendingRefund {
   /** Somme à rendre (comptoir) ou maximum que l'on peut rendre (client en compte). */
   amount: number;
   counter: boolean;
+  /** Suivi du retour : montant de l'avoir, déjà rendu en espèces, déduit de la dette. */
+  total: number;
+  refunded: number;
+  deducted: number;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
@@ -86,6 +90,9 @@ export async function listPendingRefunds(
         date: n.issueDate.toISOString().slice(0, 10),
         amount: round(amount),
         counter,
+        total: Number(n.total),
+        refunded: Number(n.paidAmount),
+        deducted: round(used),
       };
     })
     .filter((r) => r.amount > 0.005);
@@ -149,7 +156,8 @@ export async function refundCounterReturn(
     });
     if (locked.count !== 1) throw new Error("Ce retour vient d'être remboursé.");
 
-    const label = `Remboursement retour ${due.reference} — ${due.buyer}`.slice(0, 190);
+    const rest = round(due.amount - value);
+    const label = `Remboursement retour ${due.reference} — ${due.buyer}${rest > 0 ? ` (reste ${rest} FCFA)` : ""}`.slice(0, 190);
     const payment = await tx.customerPayment.create({
       data: {
         companyId: ctx.companyId,
@@ -207,9 +215,34 @@ export async function refundCounterReturn(
 }
 
 /**
+ * Client comptoir : le retour n'est validé que si la caisse peut rendre toute la
+ * somme — le stock et la caisse restent ainsi en cohérence.
+ */
+export async function assertCounterRefundable(
+  ctx: { companyId: string; agencyId: string; userId?: string | null },
+  documentId: string,
+) {
+  const note = await prisma.salesDocument.findFirst({
+    where: { id: documentId, companyId: ctx.companyId, type: DocType.CREDIT_NOTE, status: DocStatus.DRAFT, customer: { code: COUNTER_CUSTOMER_CODE } },
+    select: { total: true, parentId: true },
+  });
+  if (!note) return;
+  const parent = note.parentId
+    ? await prisma.salesDocument.findFirst({ where: { id: note.parentId, companyId: ctx.companyId }, select: { total: true, paidAmount: true } })
+    : null;
+  const unpaid = parent ? Math.max(0, Number(parent.total) - Number(parent.paidAmount)) : 0;
+  const value = round(Number(note.total) - unpaid);
+  if (value <= 0.005) return;
+  try {
+    await payingCashSession(prisma, ctx.agencyId, ctx.userId, value);
+  } catch (e) {
+    throw new Error(`Retour non validé : ${value} FCFA doivent sortir de la caisse. ${e instanceof Error ? e.message : ""}`);
+  }
+}
+
+/**
  * Client comptoir : l'argent sort de la caisse dès la validation de l'avoir, quel
- * que soit l'écran qui le valide. Sans caisse ouverte ou approvisionnée, le
- * retour reste « à rembourser » et l'erreur est rendue à l'écran.
+ * que soit l'écran qui le valide.
  */
 export async function settleCounterReturn(
   ctx: { companyId: string; agencyId: string; userId?: string | null },
@@ -222,5 +255,18 @@ export async function settleCounterReturn(
     return { refunded: (await refundCounterReturn(scope, { creditNoteId: documentId })).amount };
   } catch (e) {
     return { refundError: e instanceof Error ? e.message : "Erreur." };
+  }
+}
+
+// Depuis cette date le comptoir est remboursé d'office ; les retours antérieurs,
+// dont l'argent a pu être sorti à la main, restent à confirmer un par un.
+const AUTOMATIC_SINCE = "2026-12-27";
+
+/** Rembourse les retours comptoir restés en attente, à l'ouverture des écrans de caisse. */
+export async function settleWaitingCounterReturns(ctx: { companyId: string; agencyIds: string[]; userId?: string | null }) {
+  const waiting = (await listPendingRefunds(ctx.companyId, ctx.agencyIds)).filter((r) => r.counter && r.date >= AUTOMATIC_SINCE);
+  for (const r of waiting) {
+    // Caisse fermée ou insuffisante : le retour reste affiché « à rembourser ».
+    await refundCounterReturn(ctx, { creditNoteId: r.id }).catch(() => null);
   }
 }

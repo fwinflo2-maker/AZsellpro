@@ -25,6 +25,8 @@ import { ComboSelect } from "@/components/combo-select";
 import { loadCashSummary, loadSaleCollections } from "./summary";
 import { SummaryView } from "./summary-view";
 import { LedgerView } from "./ledger-view";
+import { PendingReturnsNote } from "@/components/pending-returns-note";
+import { settleWaitingCounterReturns } from "@/lib/counter-refunds";
 import { todayIso } from "@/lib/account-statement";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 
@@ -54,6 +56,8 @@ export default async function CashInterrogationPage({
   const { from, to, adjusted, range } = resolvePeriod(get("du"), get("au"));
   const view = get("vue") === "ventes" ? "ventes" : get("vue") === "synthese" ? "synthese" : "caisse";
   const allAgencyIds = scopeAgencyIds(ctx);
+  // Les retours comptoir en attente sortent de la caisse avant la lecture du brouillard.
+  await settleWaitingCounterReturns({ companyId: ctx.companyId, agencyIds: allAgencyIds, userId: ctx.dbUser?.id });
   const [agencies, allRegisters, reps, categories, items, customers] = await Promise.all([
     prisma.agency.findMany({
       where: { id: { in: allAgencyIds }, companyId: ctx.companyId },
@@ -385,6 +389,7 @@ export default async function CashInterrogationPage({
           canReadLedger={ctx.can("accounting", "view")}
         />
       )}
+      {view === "caisse" && <PendingReturnsNote companyId={ctx.companyId} agencyIds={allAgencyIds} />}
     </Window>
   );
 }

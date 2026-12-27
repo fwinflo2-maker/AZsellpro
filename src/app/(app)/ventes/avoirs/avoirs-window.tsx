@@ -12,7 +12,7 @@ import { Spinner } from "@/components/spinner";
 import { DocumentPreview } from "@/components/document-preview";
 import { amount } from "@/lib/format";
 import { createCreditNoteAction, validateSalesDocAction } from "../actions";
-import { refundReturnAction } from "../../caisses/actions";
+import { askRefund } from "@/components/ask-refund";
 import { RefundPanel } from "@/components/refund-panel";
 import type { PendingRefund } from "@/lib/counter-refunds";
 import { STATUS_PILL, type SalesDoc } from "../types";
@@ -31,7 +31,6 @@ export function AvoirsWindow(props: {
   const router = useRouter();
   const [invoiceId, setInvoiceId] = useState(props.invoices.some((i) => i.id === props.initialId) ? props.initialId! : "");
   const [qty, setQty] = useState<Record<number, string>>({});
-  const [cash, setCash] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -43,21 +42,16 @@ export function AvoirsWindow(props: {
   function pick(id: string) {
     setInvoiceId(id);
     setQty({});
-    setCash("");
     setError(null);
   }
 
-  /** Sort l'argent de la caisse ; en cas d'échec le retour reste dans la liste « à rembourser ». */
-  async function payBack(creditNoteId: string, done: string, value: number) {
-    const res = await refundReturnAction({ creditNoteId, amount: value });
-    if (res.ok) setNotice(`${done} ${amount(res.amount ?? value)} FCFA sortis de la caisse.`);
-    else { setNotice(done); setError(`Argent non rendu : ${res.error}`); }
-  }
-
   /** Message après validation : la somme sortie de caisse d'office (client comptoir). */
-  function announce(done: string, res: { refunded?: number; refundError?: string }) {
-    setNotice(res.refunded ? `${done} ${amount(res.refunded)} FCFA sortis de la caisse.` : done);
-    if (res.refundError) setError(`Argent non rendu : ${res.refundError}`);
+  async function announce(id: string | undefined, done: string, res: { refunded?: number; refundError?: string }) {
+    if (res.refunded) return setNotice(`${done} ${amount(res.refunded)} FCFA sortis de la caisse.`);
+    if (res.refundError) { setNotice(done); return setError(`Argent non rendu : ${res.refundError}`); }
+    const asked = id ? await askRefund(id) : {};
+    setNotice(asked.notice ? `${done} ${asked.notice}` : done);
+    if (asked.error) setError(asked.error);
   }
 
   function submit(e: FormEvent) {
@@ -74,11 +68,8 @@ export function AvoirsWindow(props: {
       const res = await createCreditNoteAction({ customerId: invoice.customerId, agencyId: invoice.agencyId, parentId: invoice.id, lines });
       if (!res.ok) return setError(res.error ?? "Erreur lors de la création de l'avoir.");
       const ref = res.reference ?? "";
-      const value = Number(cash) || 0;
       if (!props.direct) setNotice(`Avoir ${ref} créé en brouillon — validez-le ci-contre pour réintégrer le stock et passer l'écriture.`);
-      else if (res.documentId && props.canRefund && invoice.customerId !== props.counterId && value > 0) {
-        await payBack(res.documentId, `Avoir ${ref} généré : stock réintégré.`, value);
-      } else announce(`Avoir ${ref} généré : stock réintégré.`, res);
+      else await announce(res.documentId, `Avoir ${ref} généré : stock réintégré.`, res);
       setInvoiceId("");
       setQty({});
       router.refresh();
@@ -92,7 +83,7 @@ export function AvoirsWindow(props: {
     startTransition(async () => {
       const res = await validateSalesDocAction(d.id);
       if (!res.ok) { setPendingId(null); return setError(res.error ?? "Erreur."); }
-      announce(d.customerId === props.counterId ? `Avoir ${d.reference} validé.` : `Avoir ${d.reference} validé. S'il reste une somme à rendre, saisissez-la ci-dessous.`, res);
+      await announce(d.id, `Avoir ${d.reference} validé.`, res);
       setPendingId(null);
       router.refresh();
     });
@@ -143,14 +134,11 @@ export function AvoirsWindow(props: {
                     </table>
                   </div>
                   <div className="totals-box"><div className="grand"><span>Montant TTC de l&apos;avoir</span><b className="num">{amount(total)} FCFA</b></div></div>
-                  {invoice.customerId === props.counterId ? (
-                    <p style={{ margin: "8px 0 0", fontSize: 12.5, fontWeight: 600 }}>Client comptoir : la totalité ({amount(total)} FCFA) sort de la caisse à la validation.</p>
-                  ) : props.direct && props.canRefund && (
-                    <label className="field" style={{ marginTop: 10 }}><span>Somme à rendre en espèces (FCFA)</span>
-                      <input style={fieldInput} type="number" min={0} max={total} step="any" placeholder="0" value={cash} onChange={(e) => setCash(e.target.value)} />
-                      <small style={{ color: "var(--muted)" }}>Total ou partie, dans la limite de ce que le client a payé. Le reste diminue sa dette.</small>
-                    </label>
-                  )}
+                  <p style={{ margin: "8px 0 0", fontSize: 12.5, fontWeight: 600 }}>
+                    {invoice.customerId === props.counterId
+                      ? `Client comptoir : la totalité (${amount(total)} FCFA) sort de la caisse à la validation.`
+                      : "Client en compte : la somme à rembourser vous sera demandée à la validation."}
+                  </p>
                 </>
               )}
             </div>

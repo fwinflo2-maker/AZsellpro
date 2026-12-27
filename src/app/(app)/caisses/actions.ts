@@ -5,7 +5,7 @@ import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
 import { openCashSession, addCashMovement, closeCashSession } from "@/lib/cash";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
-import { refundCounterReturn } from "@/lib/counter-refunds";
+import { listPendingRefunds, refundCounterReturn } from "@/lib/counter-refunds";
 
 export interface ActionResult {
   ok: boolean;
@@ -71,6 +71,17 @@ export async function addMovementAction(input: {
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
+}
+
+/** Somme que l'on peut encore rendre sur un retour (0 : rien). */
+export async function refundableAction(creditNoteId: string): Promise<ActionResult & { amount?: number; buyer?: string; counter?: boolean }> {
+  const ctx = await getSessionContext();
+  if (!ctx) return { ok: false, error: "Session expirée." };
+  if (!ctx.can("cash", "create")) return { ok: false, error: "Le remboursement se fait par la caisse : il reste inscrit « à rembourser »." };
+  const s = ctxScope(ctx);
+  if ("error" in s) return { ok: false, error: s.error };
+  const due = (await listPendingRefunds(s.companyId, s.agencyIds)).find((r) => r.id === creditNoteId);
+  return { ok: true, amount: due?.amount ?? 0, buyer: due?.buyer, counter: due?.counter };
 }
 
 export async function refundReturnAction(input: { creditNoteId: string; sessionId?: string; amount?: number }): Promise<ActionResult & { amount?: number }> {

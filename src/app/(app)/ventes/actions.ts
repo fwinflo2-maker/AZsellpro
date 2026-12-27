@@ -15,7 +15,7 @@ import { isCashier } from "@/lib/classic-home";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { chosenDate } from "@/lib/admin-corrections";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
-import { settleCounterReturn } from "@/lib/counter-refunds";
+import { assertCounterRefundable, settleCounterReturn } from "@/lib/counter-refunds";
 
 export interface ActionResult {
   ok: boolean;
@@ -215,8 +215,9 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
     createdId = doc.id;
     let refund = {};
     if (scope.direct) {
+      await assertCounterRefundable(scope, doc.id);
       await validateSalesDocument(scope, doc.id);
-      if (ctx.can("cash", "create")) refund = await settleCounterReturn(scope, doc.id);
+      refund = await settleCounterReturn(scope, doc.id);
       revalidatePath("/caisses", "layout");
     }
     revalidatePath("/ventes", "layout");
@@ -367,9 +368,10 @@ export async function validateSalesDocAction(documentId: string): Promise<Action
     if (!cashier && !ctx.withinApprovalLimit(Number(doc.total))) {
       return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
+    if (doc.type === "CREDIT_NOTE") await assertCounterRefundable(scope, documentId);
     await validateSalesDocument(scope, documentId);
     let refund = {};
-    if (doc.type === "CREDIT_NOTE" && ctx.can("cash", "create")) {
+    if (doc.type === "CREDIT_NOTE") {
       refund = await settleCounterReturn(scope, documentId);
       revalidatePath("/caisses", "layout");
     }

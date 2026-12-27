@@ -48,7 +48,7 @@ export function RefundPanel(props: {
       <header className="card-head"><div><h2>Retours à rembourser</h2><p>Client comptoir : la somme complète. Client en compte : la somme à préciser.</p></div></header>
       <div className="table-wrap">
         <table className="tbl">
-          <thead><tr><th>Avoir</th><th>Facture</th><th>Client</th><th>Date</th><th className="num">Maximum</th><th className="num">Somme rendue</th><th /></tr></thead>
+          <thead><tr><th>Avoir</th><th>Facture</th><th>Client</th><th>Date</th><th className="num">Avoir</th><th className="num">Déjà rendu</th><th className="num">Reste</th><th className="num">À rendre maintenant</th><th /></tr></thead>
           <tbody>
             {props.refunds.map((r) => (
               <tr key={r.id}>
@@ -56,7 +56,9 @@ export function RefundPanel(props: {
                 <td className="cell-muted num">{r.invoiceReference ?? "—"}</td>
                 <td>{r.buyer}</td>
                 <td className="cell-muted">{dateFr(r.date)}</td>
-                <td className="num">{amount(r.amount)}</td>
+                <td className="num">{amount(r.total)}{r.deducted > 0 && <div className="dc-sub">dont {amount(r.deducted)} déduit de la dette</div>}</td>
+                <td className="num">{amount(r.refunded)}</td>
+                <td className="num cell-strong">{amount(r.amount)}</td>
                 <td className="num">
                   {r.counter ? <b>{amount(r.amount)}</b> : (
                     <input style={{ ...fieldInput, width: 130 }} type="number" min={0} max={r.amount} step="any" aria-label={`Somme à rendre pour ${r.reference}`}

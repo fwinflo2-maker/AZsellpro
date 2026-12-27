@@ -558,6 +558,120 @@ export async function orderCashPaid(
   return { paid: Math.max(0, paid), invoiceReference: invoice?.reference ?? null };
 }
 
+// ─── Argent rendu par le fournisseur sur un retour ─────────────────────────
+
+const RETURN_KEY = "purchase.return.";
+
+interface ReturnRecord { orderId: string; orderReference: string; supplierId: string; agencyId: string; total: number; date: string }
+
+const cents = (n: number) => Math.round(n * 100) / 100;
+
+/** Retours fournisseurs pour lesquels de l'argent reste à recevoir. */
+export async function listSupplierRefunds(companyId: string, agencyIds: string[], db: Prisma.TransactionClient | typeof prisma = prisma) {
+  const rows = await db.companySetting.findMany({ where: { companyId, key: { startsWith: RETURN_KEY } }, select: { key: true, value: true } });
+  const records = rows
+    .map((r) => ({ reference: r.key.slice(RETURN_KEY.length), ...(r.value as unknown as ReturnRecord) }))
+    .filter((r) => agencyIds.includes(r.agencyId));
+  const out = [];
+  for (const r of records) {
+    const [received, applied] = await Promise.all([
+      db.supplierPayment.aggregate({ where: { companyId, amount: { lt: 0 }, reference: { startsWith: `Remboursement ${r.reference} ` } }, _sum: { amount: true } }),
+      db.supplierPayment.aggregate({ where: { companyId, method: "avoir_fournisseur", reference: r.reference }, _sum: { amount: true } }),
+    ]);
+    const refunded = cents(-Number(received._sum.amount ?? 0));
+    if (refunded >= r.total - 0.005) continue;
+    const { paid } = await orderCashPaid(db, companyId, r.orderId, r.orderReference);
+    const amount = cents(Math.min(r.total - refunded, paid));
+    if (amount <= 0.005) continue;
+    const supplier = await db.supplier.findFirst({ where: { id: r.supplierId, companyId }, select: { name: true } });
+    out.push({ ...r, supplier: supplier?.name ?? "Fournisseur", refunded, deducted: cents(Number(applied._sum.amount ?? 0)), amount });
+  }
+  return out;
+}
+
+/** Entrée en caisse de tout ou partie de ce que le fournisseur doit sur un retour (571 / 401). */
+async function receiveSupplierRefund(
+  tx: Prisma.TransactionClient,
+  ctx: { companyId: string; userId?: string | null },
+  returnRef: string,
+  value: number,
+) {
+  const row = await tx.companySetting.findFirst({ where: { companyId: ctx.companyId, key: `${RETURN_KEY}${returnRef}` }, select: { value: true } });
+  if (!row) throw new Error("Retour introuvable.");
+  const agencyId = (row.value as unknown as ReturnRecord).agencyId;
+  const due = (await listSupplierRefunds(ctx.companyId, [agencyId], tx)).find((r) => r.reference === returnRef);
+  if (!due) throw new Error("Rien à encaisser sur ce retour : rien n'a été payé ou tout est déjà reçu.");
+  if (!(value > 0) || value > due.amount + 0.005) throw new Error(`Au plus ${due.amount} FCFA peuvent être encaissés sur ce retour.`);
+
+  // Ce qui dépasse le solde libre du retour avait été déduit d'une facture : on le reprend.
+  let excess = cents(value - Math.max(0, due.total - due.refunded - due.deducted));
+  if (excess > 0.005) {
+    const applications = await tx.supplierPayment.findMany({ where: { companyId: ctx.companyId, method: "avoir_fournisseur", reference: returnRef } });
+    for (const a of applications) {
+      if (excess <= 0.005) break;
+      const take = Math.min(excess, Number(a.amount));
+      if (take >= Number(a.amount) - 0.005) await tx.supplierPayment.delete({ where: { id: a.id } });
+      else await tx.supplierPayment.update({ where: { id: a.id }, data: { amount: { decrement: take } } });
+      if (a.invoiceId) {
+        const invoice = await tx.supplierInvoice.findUniqueOrThrow({ where: { id: a.invoiceId }, select: { paidAmount: true, total: true } });
+        const paidAmount = cents(Number(invoice.paidAmount) - take);
+        await tx.supplierInvoice.update({
+          where: { id: a.invoiceId },
+          data: { paidAmount, status: paidAmount >= Number(invoice.total) - 0.005 ? "PAID" : paidAmount > 0.005 ? "PARTIAL" : "UNPAID" },
+        });
+      }
+      excess = cents(excess - take);
+    }
+  }
+
+  const rest = cents(due.amount - value);
+  const label = `Remboursement fournisseur ${due.supplier} — retour ${returnRef}${rest > 0 ? ` (reste ${rest} FCFA)` : ""}`.slice(0, 190);
+  const { invoiceReference } = await orderCashPaid(tx, ctx.companyId, due.orderId, due.orderReference);
+  await recordCashReceipt(tx, { companyId: ctx.companyId, agencyId, userId: ctx.userId }, { amount: value, reference: invoiceReference ?? returnRef, reason: label });
+  const payment = await tx.supplierPayment.create({
+    data: {
+      companyId: ctx.companyId,
+      agencyId,
+      supplierId: due.supplierId,
+      method: "cash",
+      amount: -value,
+      reference: `Remboursement ${returnRef} ${due.orderReference}`,
+      paidAt: new Date(),
+    },
+  });
+  const { supplierCode } = await resolvePurchaseAccounts(tx, ctx.companyId);
+  await postJournalEntry(tx, {
+    companyId: ctx.companyId,
+    journalCode: "CA",
+    entryDate: payment.paidAt,
+    reference: returnRef,
+    label,
+    sourceType: "supplier_payment",
+    sourceId: payment.id,
+    agencyId,
+    createdById: ctx.userId ?? null,
+    lines: [
+      { accountCode: "571", debit: value, agencyId },
+      { accountCode: await auxAccountCode(tx, ctx.companyId, "supplier", due.supplierId, supplierCode), credit: value, agencyId },
+    ],
+  });
+}
+
+/** Encaisse plus tard le reste d'un retour fournisseur. */
+export async function refundSupplierReturn(
+  ctx: { companyId: string; agencyIds: string[]; userId?: string | null },
+  input: { returnReference: string; amount: number },
+) {
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.companySetting.findFirst({ where: { companyId: ctx.companyId, key: `${RETURN_KEY}${input.returnReference}` }, select: { value: true } });
+    const record = row?.value as unknown as ReturnRecord | undefined;
+    if (!record || !ctx.agencyIds.includes(record.agencyId)) throw new Error("Retour hors de votre périmètre.");
+    // Verrou : le même reste ne s'encaisse pas deux fois.
+    await lockRow(tx, "purchase_orders", record.orderId);
+    await receiveSupplierRefund(tx, ctx, input.returnReference, cents(input.amount));
+  });
+}
+
 // ─── Retour fournisseur : stock OUT + écriture AC inverse si facturée ──────
 
 export async function returnPurchaseOrder(
@@ -679,40 +793,15 @@ export async function returnPurchaseOrder(
         ],
       });
 
-      // Argent rendu par le fournisseur : entrée en caisse, au plus ce qui a été payé sur la commande.
-      if (refund > 0) {
-        if (refund > total + 0.005) throw new Error(`Le remboursement dépasse le montant du retour (${total} FCFA TTC).`);
-        const { paid, invoiceReference } = await orderCashPaid(tx, ctx.companyId, order.id, order.reference);
-        if (refund > paid + 0.005) throw new Error(`Au plus ${paid} FCFA : c'est ce qui a été payé sur cette commande.`);
-        const label = `Remboursement fournisseur ${order.supplier.name} — retour ${returnRef}`.slice(0, 190);
-        await recordCashReceipt(tx, { companyId: ctx.companyId, agencyId: order.agencyId, userId: ctx.userId }, { amount: refund, reference: invoiceReference ?? returnRef, reason: label });
-        const payment = await tx.supplierPayment.create({
-          data: {
-            companyId: ctx.companyId,
-            agencyId: order.agencyId,
-            supplierId: order.supplierId,
-            method: "cash",
-            amount: -refund,
-            reference: `Remboursement ${returnRef} ${order.reference}`,
-            paidAt: new Date(),
-          },
-        });
-        await postJournalEntry(tx, {
+      // Suivi du retour : ce qui n'est pas rendu maintenant reste à encaisser.
+      await tx.companySetting.create({
+        data: {
           companyId: ctx.companyId,
-          journalCode: "CA",
-          entryDate: payment.paidAt,
-          reference: returnRef,
-          label,
-          sourceType: "supplier_payment",
-          sourceId: payment.id,
-          agencyId: order.agencyId,
-          createdById: ctx.userId ?? null,
-          lines: [
-            { accountCode: "571", debit: refund, agencyId: order.agencyId },
-            { accountCode: await auxAccountCode(tx, ctx.companyId, "supplier", order.supplierId, supplierCode), credit: refund, agencyId: order.agencyId },
-          ],
-        });
-      }
+          key: `${RETURN_KEY}${returnRef}`,
+          value: { orderId: order.id, orderReference: order.reference, supplierId: order.supplierId, agencyId: order.agencyId, total, date: new Date().toISOString().slice(0, 10) },
+        },
+      });
+      if (refund > 0) await receiveSupplierRefund(tx, ctx, returnRef, refund);
 
       const openInvoice = await tx.supplierInvoice.findFirst({
         where: {

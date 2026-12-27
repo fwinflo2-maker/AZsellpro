@@ -11,6 +11,7 @@ import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { DocumentPreview } from "@/components/document-preview";
 import { amount } from "@/lib/format";
+import { askRefund } from "@/components/ask-refund";
 import { convertSalesDocAction, invoiceSalesDocAction, validateSalesDocAction } from "./actions";
 import { STATUS_PILL, isCreditable, isPayable, type SalesDoc } from "./types";
 
@@ -94,7 +95,14 @@ export function DocumentsWindow(props: { docs: SalesDoc[]; initialTab: string; c
                         style={{ display: "inline-grid", marginRight: 4, verticalAlign: "middle", color: "var(--accent-strong)" }}><Printer size={14} /></Link>
                       <button type="button" className="btn btn-secondary btn-sm" style={{ marginRight: 6 }} aria-label={`Aperçu ${d.reference}`} onClick={() => setPreview(d)}><Eye size={13} /> Aperçu</button>
                       {d.statusKey === "DRAFT" && (props.canValidate || props.cashier) && d.type !== "ORDER" && d.type !== "DELIVERY" && (
-                        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(d.id, validateSalesDocAction, `${d.reference} validé.`)}>
+                        <button className="btn btn-secondary btn-sm" disabled={busy} onClick={() => run(d.id, async (id) => {
+                          const res = await validateSalesDocAction(id);
+                          if (res.ok && d.type === "CREDIT_NOTE") {
+                            const asked = await askRefund(id);
+                            if (asked.error) return { ok: false, error: asked.error };
+                          }
+                          return res;
+                        }, `${d.reference} validé.`)}>
                           {busy ? <Spinner size={13} /> : <CheckCircle2 size={13} />} Valider
                         </button>
                       )}

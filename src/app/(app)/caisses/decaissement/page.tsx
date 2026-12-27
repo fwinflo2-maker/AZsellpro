@@ -1,6 +1,6 @@
 import { loadCash, requireCash } from "../data";
 import { CashMoveWindow } from "../cash-move-window";
-import { listPendingRefunds } from "@/lib/counter-refunds";
+import { listPendingRefunds, settleWaitingCounterReturns } from "@/lib/counter-refunds";
 import { listBankTransfers } from "@/lib/bank-transfers";
 import { prisma } from "@/lib/prisma";
 import { listCashTransfers, listDestinationBanks, listDestinationRegisters, listOriginRegisters, transferEntries } from "@/lib/cash-transfers";
@@ -18,6 +18,7 @@ export default async function DecaissementEspecesPage({ searchParams }: { search
   const versement = (await searchParams).type === "versement";
   const ctx = await requireCash();
   const agencyIds = scopeAgencyIds(ctx);
+  await settleWaitingCounterReturns({ companyId: ctx.companyId!, agencyIds, userId: ctx.dbUser?.id });
   const [{ sessions, registers: cashRegisters }, refunds, transfers, accounts, registers, banks, origins] = await Promise.all([
     loadCash(ctx),
     listPendingRefunds(ctx.companyId!, agencyIds),
