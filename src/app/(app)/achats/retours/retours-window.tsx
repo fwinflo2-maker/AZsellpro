@@ -11,21 +11,27 @@ import { amount } from "@/lib/format";
 import { returnPurchaseOrderAction } from "../actions";
 import { ORDER_LABEL, ORDER_PILL, type Order } from "../types";
 
-export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string | null; canReturn: boolean; history?: ReactNode }) {
+export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string | null; canReturn: boolean; history?: ReactNode; paid: Record<string, number>; rates: Record<string, number> }) {
   const router = useRouter();
   const [orderId, setOrderId] = useState(props.orders.some((o) => o.id === props.initialId) ? props.initialId! : "");
   const [qty, setQty] = useState<Record<string, string>>({});
   const [reason, setReason] = useState("");
+  // null : la somme suit le maximum ; une saisie la remplace (remboursement partiel).
+  const [refundV, setRefundV] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const order = props.orders.find((o) => o.id === orderId) ?? null;
   const lines = order?.lines.filter((l) => l.received > 0) ?? [];
   const totalReturn = lines.reduce((s, l) => s + (Number(qty[l.id]) || 0) * l.unitPrice, 0);
+  const totalTtc = lines.reduce((s, l) => s + (Number(qty[l.id]) || 0) * l.unitPrice * (1 + (props.rates[l.id] ?? 0) / 100), 0);
+  const maxRefund = order ? Math.max(0, Math.round(Math.min(totalTtc, props.paid[order.id] ?? 0) * 100) / 100) : 0;
+  const refund = maxRefund > 0 ? Number(refundV ?? maxRefund) || 0 : 0;
 
   function pick(id: string) {
     setOrderId(id);
     setQty({});
+    setRefundV(null);
     setError(null);
   }
 
@@ -36,10 +42,12 @@ export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string 
     if (!order) return setError("Choisissez la commande concernée.");
     const payload = lines.map((l) => ({ lineId: l.id, quantity: Math.min(l.received, Number(qty[l.id]) || 0) })).filter((l) => l.quantity > 0);
     if (!payload.length) return setError("Indiquez au moins une quantité à retourner.");
+    if (refund > maxRefund + 0.005) return setError(`Remboursement : au plus ${amount(maxRefund)} FCFA.`);
     startTransition(async () => {
-      const res = await returnPurchaseOrderAction({ orderId: order.id, lines: payload, reason: reason.trim() || undefined });
+      const res = await returnPurchaseOrderAction({ orderId: order.id, lines: payload, reason: reason.trim() || undefined, refundAmount: refund });
       if (!res.ok) return setError(res.error ?? "Erreur lors du retour.");
-      setNotice(`Retour fournisseur ${res.reference ?? ""} enregistré — stock et comptabilité mis à jour.`);
+      setNotice(`Retour fournisseur ${res.reference ?? ""} enregistré — stock et comptabilité mis à jour.${refund > 0 ? ` ${amount(refund)} FCFA entrés en caisse.` : ""}`);
+      setRefundV(null);
       setQty({});
       setReason("");
       setOrderId("");
@@ -89,6 +97,14 @@ export function RetoursAchatsWindow(props: { orders: Order[]; initialId: string 
                     <input style={fieldInput} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Défectueux, non conforme, surplus…" />
                   </label>
                   <div className="totals-box"><div className="grand"><span>Montant HT retourné</span><b className="num">{amount(totalReturn)} FCFA</b></div></div>
+                  {maxRefund > 0 ? (
+                    <label className="field" style={{ marginTop: 10 }}><span>Somme rendue en espèces par le fournisseur (FCFA)</span>
+                      <input style={fieldInput} type="number" min={0} max={maxRefund} step="any" value={refundV ?? String(maxRefund)} onChange={(e) => setRefundV(e.target.value)} />
+                      <small style={{ color: "var(--muted)" }}>Total ou partie, au plus {amount(maxRefund)} FCFA. Elle entre dans la caisse ouverte (571 / 401) ; 0 = à déduire du compte fournisseur.</small>
+                    </label>
+                  ) : lines.some((l) => Number(qty[l.id]) > 0) && (
+                    <p style={{ margin: "8px 0 0", fontSize: 12.5, color: "var(--muted)" }}>Aucune somme à encaisser : rien n&apos;a été payé sur cette commande (ou elle n&apos;est pas facturée).</p>
+                  )}
                 </>
               )}
             </div>

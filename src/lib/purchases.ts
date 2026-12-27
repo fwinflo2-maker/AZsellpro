@@ -4,7 +4,7 @@ import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
 import { syncPaymentBank } from "@/lib/bank-payments";
 import { lockRow } from "@/lib/row-lock";
-import { recordCashPayout } from "@/lib/cash";
+import { recordCashPayout, recordCashReceipt } from "@/lib/cash";
 import { nextReference } from "@/lib/refs";
 import { postJournalEntry } from "@/lib/accounting";
 import { notify } from "@/lib/notifications";
@@ -540,6 +540,24 @@ export async function paySupplierInvoice(
   });
 }
 
+/** Espèces nettes versées au fournisseur pour une commande (paiements moins remboursements). */
+export async function orderCashPaid(
+  db: Prisma.TransactionClient | typeof prisma,
+  companyId: string,
+  orderId: string,
+  orderReference: string,
+) {
+  const links = await db.companySetting.findMany({ where: { companyId, key: { startsWith: "purchase.invoice.order." } }, select: { key: true, value: true } });
+  const invoiceIds = links.filter((l) => l.value === orderId).map((l) => l.key.slice("purchase.invoice.order.".length));
+  const [payments, refunds, invoice] = await Promise.all([
+    db.supplierPayment.aggregate({ where: { companyId, invoiceId: { in: invoiceIds }, method: { not: "avoir_fournisseur" } }, _sum: { amount: true } }),
+    db.supplierPayment.aggregate({ where: { companyId, invoiceId: null, amount: { lt: 0 }, reference: { endsWith: ` ${orderReference}` } }, _sum: { amount: true } }),
+    db.supplierInvoice.findFirst({ where: { companyId, id: { in: invoiceIds } }, select: { reference: true } }),
+  ]);
+  const paid = Math.round((Number(payments._sum.amount ?? 0) + Number(refunds._sum.amount ?? 0)) * 100) / 100;
+  return { paid: Math.max(0, paid), invoiceReference: invoice?.reference ?? null };
+}
+
 // ─── Retour fournisseur : stock OUT + écriture AC inverse si facturée ──────
 
 export async function returnPurchaseOrder(
@@ -547,6 +565,8 @@ export async function returnPurchaseOrder(
   orderId: string,
   returnedLines: { lineId: string; quantity: number }[],
   reason?: string,
+  /** Espèces rendues par le fournisseur : tout ou partie du retour. */
+  refundAmount = 0,
 ) {
   const cleanLines = returnedLines.filter((l) => Number(l.quantity) > 0);
   if (!cleanLines.length) throw new Error("Sélectionnez au moins une quantité à retourner.");
@@ -620,6 +640,10 @@ export async function returnPurchaseOrder(
     }
 
     returnHt = Math.round(returnHt * 100) / 100;
+    const refund = Math.round(Math.max(0, refundAmount) * 100) / 100;
+    if (refund > 0 && order.status !== PurchaseStatus.INVOICED) {
+      throw new Error("Commande non facturée : rien n'a été payé, il n'y a rien à rembourser.");
+    }
 
     // Mise à jour du statut si non encore facturée
     if (order.status !== PurchaseStatus.INVOICED) {
@@ -655,6 +679,41 @@ export async function returnPurchaseOrder(
         ],
       });
 
+      // Argent rendu par le fournisseur : entrée en caisse, au plus ce qui a été payé sur la commande.
+      if (refund > 0) {
+        if (refund > total + 0.005) throw new Error(`Le remboursement dépasse le montant du retour (${total} FCFA TTC).`);
+        const { paid, invoiceReference } = await orderCashPaid(tx, ctx.companyId, order.id, order.reference);
+        if (refund > paid + 0.005) throw new Error(`Au plus ${paid} FCFA : c'est ce qui a été payé sur cette commande.`);
+        const label = `Remboursement fournisseur ${order.supplier.name} — retour ${returnRef}`.slice(0, 190);
+        await recordCashReceipt(tx, { companyId: ctx.companyId, agencyId: order.agencyId, userId: ctx.userId }, { amount: refund, reference: invoiceReference ?? returnRef, reason: label });
+        const payment = await tx.supplierPayment.create({
+          data: {
+            companyId: ctx.companyId,
+            agencyId: order.agencyId,
+            supplierId: order.supplierId,
+            method: "cash",
+            amount: -refund,
+            reference: `Remboursement ${returnRef} ${order.reference}`,
+            paidAt: new Date(),
+          },
+        });
+        await postJournalEntry(tx, {
+          companyId: ctx.companyId,
+          journalCode: "CA",
+          entryDate: payment.paidAt,
+          reference: returnRef,
+          label,
+          sourceType: "supplier_payment",
+          sourceId: payment.id,
+          agencyId: order.agencyId,
+          createdById: ctx.userId ?? null,
+          lines: [
+            { accountCode: "571", debit: refund, agencyId: order.agencyId },
+            { accountCode: await auxAccountCode(tx, ctx.companyId, "supplier", order.supplierId, supplierCode), credit: refund, agencyId: order.agencyId },
+          ],
+        });
+      }
+
       const openInvoice = await tx.supplierInvoice.findFirst({
         where: {
           companyId: ctx.companyId,
@@ -666,7 +725,7 @@ export async function returnPurchaseOrder(
       });
       if (openInvoice) {
         const remaining = Number(openInvoice.total) - Number(openInvoice.paidAmount);
-        const applied = Math.min(total, Math.max(0, remaining));
+        const applied = Math.min(total - refund, Math.max(0, remaining));
         if (applied > 0.005) {
           await tx.supplierPayment.create({
             data: {
@@ -709,7 +768,7 @@ export async function returnPurchaseOrder(
       href: "/achats",
     }, tx);
 
-    return { reference: returnRef, totalHt: returnHt };
+    return { reference: returnRef, totalHt: returnHt, refund };
   });
 }
 

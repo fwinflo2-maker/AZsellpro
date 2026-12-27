@@ -73,17 +73,18 @@ export async function addMovementAction(input: {
   }
 }
 
-export async function refundReturnAction(input: { creditNoteId: string; sessionId: string }): Promise<ActionResult> {
+export async function refundReturnAction(input: { creditNoteId: string; sessionId?: string; amount?: number }): Promise<ActionResult & { amount?: number }> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
   if (!ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses." };
   const s = ctxScope(ctx);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    await refundCounterReturn(s, input);
+    const done = await refundCounterReturn(s, input);
     revalidatePath("/caisses", "layout");
     revalidatePath("/ventes", "layout");
-    return { ok: true };
+    revalidatePath("/comptabilite", "layout");
+    return { ok: true, amount: done.amount };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }

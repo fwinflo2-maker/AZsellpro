@@ -340,6 +340,7 @@ async function supplierPayment(ctx: SessionContext, id: string) {
     include: { supplier: true, invoice: true },
   });
   if (!p) throw new Error("Règlement introuvable.");
+  if (Number(p.amount) <= 0) throw new Error("Un remboursement fournisseur ne se modifie pas.");
   return p;
 }
 

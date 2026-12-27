@@ -60,7 +60,7 @@ function codeFromReason(reason: string): string | null {
   if (/^fond de caisse/i.test(reason)) return "571";
   if (/^retrait/i.test(reason)) return "521";
   if (/^remboursement retour/i.test(reason)) return "411";
-  if (/^règlement fournisseur/i.test(reason)) return "401";
+  if (/^(règlement|remboursement) fournisseur/i.test(reason)) return "401";
   if (/acompte|avance client/i.test(reason)) return "419";
   if (/^encaissement/i.test(reason)) return "411";
   return null;

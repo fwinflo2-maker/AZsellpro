@@ -1,6 +1,5 @@
 "use client";
 
-import { askConfirm } from "@/lib/dialogs";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -9,7 +8,8 @@ import { CashFlowVisual } from "@/components/cash-flow-visual";
 import { Window, Flash, fieldInput } from "@/components/window";
 import { Spinner } from "@/components/spinner";
 import { amount, dateFr } from "@/lib/format";
-import { addMovementAction, refundReturnAction } from "./actions";
+import { addMovementAction } from "./actions";
+import { RefundPanel } from "@/components/refund-panel";
 import type { PendingRefund } from "@/lib/counter-refunds";
 import { detectExpense, detectReceipt, suggestAccount } from "@/lib/expense-accounts";
 import { AccountSelect } from "@/components/account-select";
@@ -53,22 +53,6 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
   // Décaissement : solde disponible, sorties de la session et solde après l'opération.
   const spent = moves.reduce((t, m) => t + m.amount, 0);
   const after = session ? session.theoretical - (Number(amountV) || 0) : 0;
-
-  async function refund(r: PendingRefund) {
-    setError(null);
-    setNotice(null);
-    // La caisse choisie si elle est de l'agence du retour, sinon la première ouverte de cette agence.
-    if (props.mustChoose && !session) return setError("Choisissez d'abord la caisse.");
-    const from = session?.agencyId === r.agencyId ? session : props.openSessions.find((s) => s.agencyId === r.agencyId);
-    if (!from) return setError(`Ouvrez une caisse dans l'agence du retour ${r.reference} pour le rembourser.`);
-    if (!await askConfirm(`Rendre ${amount(r.amount)} FCFA à ${r.buyer} depuis ${from.register} ?`)) return;
-    startTransition(async () => {
-      const res = await refundReturnAction({ creditNoteId: r.id, sessionId: from.id });
-      if (!res.ok) return setError(res.error ?? "Erreur.");
-      setNotice(`Retour ${r.reference} remboursé : ${amount(r.amount)} FCFA sortis de ${from.register}.`);
-      router.refresh();
-    });
-  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -134,30 +118,14 @@ export function CashMoveWindow(props: { direction: "IN" | "OUT"; accounts: Accou
         </nav>
       )}
       {props.showTransfer ? props.transfer : (<>
-      {refunds.length > 0 && (
-        <section className="card" style={{ marginBottom: 14 }}>
-          <header className="card-head"><div><h2>Retours comptoir à rembourser</h2><p>{refunds.length} avoir(s) validé(s) : rendez l&apos;argent à l&apos;acheteur.</p></div></header>
-          <div className="table-wrap">
-            <table className="tbl">
-              <thead><tr><th>Avoir</th><th>Facture</th><th>Acheteur</th><th>Date</th><th className="num">À rendre</th><th /></tr></thead>
-              <tbody>
-                {refunds.map((r) => (
-                  <tr key={r.id}>
-                    <td className="cell-strong num"><Link href={`/documents/${r.id}`}>{r.reference}</Link></td>
-                    <td className="cell-muted num">{r.invoiceReference ?? "—"}</td>
-                    <td>{r.buyer}</td>
-                    <td className="cell-muted">{dateFr(r.date)}</td>
-                    <td className="num cell-strong">{amount(r.amount)}</td>
-                    <td style={{ textAlign: "right" }}>
-                      {props.canCreate && <button type="button" className="btn btn-primary btn-sm" disabled={pending} onClick={() => refund(r)}>Rembourser</button>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </section>
-      )}
+      <RefundPanel
+        refunds={refunds}
+        canPay={props.canCreate}
+        // La caisse choisie si elle est de l'agence du retour, sinon le serveur en prend une ouverte.
+        sessionFor={(r) => (session?.agencyId === r.agencyId ? session.id : undefined)}
+        onNotice={(n) => { setError(null); setNotice(n); }}
+        onError={(m) => { setNotice(null); setError(m); }}
+      />
       {props.openSessions.length > 0 && openForm && (
         <div style={{ marginBottom: 14 }}>
           <button type="button" className="btn btn-secondary btn-sm" aria-expanded={openingOther} onClick={() => setOpeningOther((v) => !v)}>

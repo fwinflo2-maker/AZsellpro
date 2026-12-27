@@ -269,9 +269,11 @@ export async function returnPurchaseOrderAction(input: {
   orderId: string;
   lines: { lineId: string; quantity: number }[];
   reason?: string;
+  refundAmount?: number;
 }): Promise<ActionResult> {
   const ctx = await getSessionContext();
   if (!ctx) return { ok: false, error: "Session expirée." };
+  if (input.refundAmount && !ctx.can("cash", "create")) return { ok: false, error: "Permission « créer » refusée sur les caisses : enregistrez le retour sans remboursement." };
   if (!perm(ctx, "edit") && !perm(ctx, "validate")) {
     return { ok: false, error: "Permission « modifier » ou « valider » refusée sur les achats." };
   }
@@ -283,7 +285,8 @@ export async function returnPurchaseOrderAction(input: {
   const s = scope(ctx, order.agencyId);
   if ("error" in s) return { ok: false, error: s.error };
   try {
-    const res = await returnPurchaseOrder(s, input.orderId, input.lines, input.reason);
+    const res = await returnPurchaseOrder(s, input.orderId, input.lines, input.reason, Number(input.refundAmount) || 0);
+    revalidatePath("/caisses", "layout");
     revalidatePath("/achats", "layout");
     revalidatePath("/stocks");
     revalidatePath("/comptabilite", "layout");

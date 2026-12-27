@@ -1,12 +1,15 @@
-// Remboursement des retours du client comptoir.
+// Remboursement en espèces des retours clients.
 //
-// La vente au comptoir est encaissée dès sa validation ; son retour doit donc
-// ressortir de la caisse. L'avoir validé reste « à rembourser » jusqu'au
-// décaissement : sortie de la session de caisse, écriture CA 411 / 571 et
-// règlement client négatif (les encaissements sont ainsi nets des retours).
+// Client comptoir : la vente est encaissée dès sa validation, son retour ressort
+// donc de la caisse EN TOTALITÉ. Client en compte : la somme rendue est saisie,
+// au plus ce qu'il a réellement payé sur la facture ; le reste de l'avoir diminue
+// sa dette. Sortie de la session de caisse, écriture CA 411 / 571 et règlement
+// client négatif (les encaissements sont ainsi nets des retours).
 
-import { DocType, DocStatus, SessionStatus } from "@prisma/client";
+import { DocType, DocStatus, SessionStatus, type Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { lockRow } from "@/lib/row-lock";
+import { payingCashSession } from "@/lib/cash";
 import { logAudit } from "@/lib/audit";
 import { postJournalEntry } from "@/lib/accounting";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
@@ -20,78 +23,129 @@ export interface PendingRefund {
   buyer: string;
   agencyId: string;
   date: string;
+  /** Somme à rendre (comptoir) ou maximum que l'on peut rendre (client en compte). */
   amount: number;
+  counter: boolean;
 }
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-/** Avoirs comptoir validés dont l'argent n'a pas encore été rendu. */
-export async function listPendingRefunds(companyId: string, agencyIds: string[]): Promise<PendingRefund[]> {
-  const notes = await prisma.salesDocument.findMany({
+/** Avoirs validés pour lesquels de l'argent peut encore être rendu. */
+export async function listPendingRefunds(
+  companyId: string,
+  agencyIds: string[],
+  db: Prisma.TransactionClient | typeof prisma = prisma,
+): Promise<PendingRefund[]> {
+  const notes = await db.salesDocument.findMany({
     where: {
       companyId,
       agencyId: { in: agencyIds },
       type: DocType.CREDIT_NOTE,
       status: { in: [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID] },
-      customer: { code: COUNTER_CUSTOMER_CODE },
     },
-    select: { id: true, reference: true, parentId: true, agencyId: true, issueDate: true, total: true, paidAmount: true },
+    select: {
+      id: true, reference: true, parentId: true, agencyId: true, issueDate: true, total: true, paidAmount: true,
+      customer: { select: { code: true, name: true } },
+    },
     orderBy: { issueDate: "asc" },
   });
   if (!notes.length) return [];
-  const parentIds = notes.flatMap((n) => (n.parentId ? [n.parentId] : []));
-  const [parents, applied, buyers] = await Promise.all([
-    prisma.salesDocument.findMany({ where: { companyId, id: { in: parentIds } }, select: { id: true, reference: true } }),
+  const parentIds = [...new Set(notes.flatMap((n) => (n.parentId ? [n.parentId] : [])))];
+  const [parents, applied, paid, siblings, buyers] = await Promise.all([
+    db.salesDocument.findMany({ where: { companyId, id: { in: parentIds } }, select: { id: true, reference: true } }),
     // Part de l'avoir déjà imputée sur une facture restée impayée.
-    prisma.customerPayment.findMany({
+    db.customerPayment.findMany({
       where: { companyId, method: "avoir", reference: { in: notes.map((n) => n.reference) } },
       select: { reference: true, amount: true },
     }),
+    // Argent réellement versé par le client sur les factures d'origine.
+    db.customerPayment.groupBy({ by: ["documentId"], where: { companyId, documentId: { in: parentIds }, method: { not: "avoir" } }, _sum: { amount: true } }),
+    // Argent déjà rendu sur les autres retours de ces mêmes factures.
+    db.salesDocument.groupBy({ by: ["parentId"], where: { companyId, parentId: { in: parentIds }, type: DocType.CREDIT_NOTE }, _sum: { paidAmount: true } }),
     documentBuyerMap([...notes.map((n) => n.id), ...parentIds]),
   ]);
   const parentRef = new Map(parents.map((p) => [p.id, p.reference]));
+  const paidOn = new Map(paid.map((p) => [p.documentId, Number(p._sum.amount ?? 0)]));
+  const refundedOn = new Map(siblings.map((p) => [p.parentId, Number(p._sum.paidAmount ?? 0)]));
   return notes
     .map((n) => {
+      const counter = n.customer.code === COUNTER_CUSTOMER_CODE;
+      const left = Number(n.total) - Number(n.paidAmount);
       const used = applied.filter((a) => a.reference === n.reference).reduce((s, a) => s + Number(a.amount), 0);
+      const amount = counter
+        ? left - used
+        : Math.min(left, (paidOn.get(n.parentId) ?? 0) - (refundedOn.get(n.parentId) ?? 0));
       return {
         id: n.id,
         reference: n.reference,
         invoiceReference: n.parentId ? parentRef.get(n.parentId) ?? null : null,
-        buyer: (buyers.get(n.id) ?? (n.parentId ? buyers.get(n.parentId) : undefined))?.name ?? "Client comptoir",
+        buyer: counter
+          ? (buyers.get(n.id) ?? (n.parentId ? buyers.get(n.parentId) : undefined))?.name ?? "Client comptoir"
+          : n.customer.name,
         agencyId: n.agencyId,
         date: n.issueDate.toISOString().slice(0, 10),
-        amount: round(Number(n.total) - used - Number(n.paidAmount)),
+        amount: round(amount),
+        counter,
       };
     })
     .filter((r) => r.amount > 0.005);
 }
 
-/** Rend les espèces d'un retour comptoir depuis la session de caisse choisie. */
+/** Rend les espèces d'un retour : caisse choisie, sinon une caisse ouverte de l'agence. */
 export async function refundCounterReturn(
   ctx: { companyId: string; agencyIds: string[]; userId?: string | null },
-  input: { creditNoteId: string; sessionId: string },
+  input: { creditNoteId: string; sessionId?: string; amount?: number },
 ) {
-  const due = (await listPendingRefunds(ctx.companyId, ctx.agencyIds)).find((r) => r.id === input.creditNoteId);
-  if (!due) throw new Error("Ce retour n'est plus à rembourser.");
-
   return prisma.$transaction(async (tx) => {
+    const origin = await tx.salesDocument.findFirst({
+      where: { id: input.creditNoteId, companyId: ctx.companyId },
+      select: { parentId: true },
+    });
+    // Verrou : deux retours d'une même facture ne se remboursent pas en même temps.
+    await lockRow(tx, "sales_documents", origin?.parentId ?? input.creditNoteId);
+    const due = (await listPendingRefunds(ctx.companyId, ctx.agencyIds, tx)).find((r) => r.id === input.creditNoteId);
+    if (!due) throw new Error("Ce retour n'est plus à rembourser.");
+    const value = due.counter ? due.amount : round(input.amount ?? due.amount);
+    if (!(value > 0)) throw new Error("Saisissez la somme à rendre.");
+    if (value > due.amount + 0.005) throw new Error(`Au plus ${due.amount} FCFA peuvent être rendus sur ce retour.`);
+    const sessionId = input.sessionId ?? await payingCashSession(tx, due.agencyId, ctx.userId, value);
+    await lockRow(tx, "cash_sessions", sessionId);
+
     const session = await tx.cashSession.findFirst({
-      where: { id: input.sessionId },
+      where: { id: sessionId },
       include: { register: true, movements: { select: { direction: true, amount: true } } },
     });
     if (!session || session.register.agencyId !== due.agencyId) throw new Error("Choisissez une caisse de l'agence du retour.");
     if (session.status !== SessionStatus.OPEN) throw new Error("Session déjà clôturée.");
     const balance = session.movements.reduce((s, m) => s + (m.direction === "IN" ? 1 : -1) * Number(m.amount), Number(session.openingAmount));
-    if (due.amount > balance + 0.005) throw new Error(`Solde de caisse insuffisant (${round(balance)} FCFA).`);
+    if (value > balance + 0.005) throw new Error(`Solde de caisse insuffisant (${round(balance)} FCFA).`);
 
     const note = await tx.salesDocument.findFirstOrThrow({
       where: { id: due.id, companyId: ctx.companyId },
-      select: { id: true, customerId: true, paidAmount: true },
+      select: { id: true, customerId: true, paidAmount: true, total: true, parentId: true },
     });
+    // Ce qui dépasse le solde libre de l'avoir avait été déduit de la facture : on le reprend.
+    const applications = await tx.customerPayment.findMany({
+      where: { companyId: ctx.companyId, method: "avoir", reference: due.reference },
+    });
+    const used = applications.reduce((s, a) => s + Number(a.amount), 0);
+    let excess = round(value - Math.max(0, Number(note.total) - Number(note.paidAmount) - used));
+    for (const a of applications) {
+      if (excess <= 0.005 || !note.parentId) break;
+      const take = Math.min(excess, Number(a.amount));
+      if (take >= Number(a.amount) - 0.005) await tx.customerPayment.delete({ where: { id: a.id } });
+      else await tx.customerPayment.update({ where: { id: a.id }, data: { amount: { decrement: take } } });
+      const parent = await tx.salesDocument.findUniqueOrThrow({ where: { id: note.parentId }, select: { paidAmount: true, total: true } });
+      const paidAmount = round(Number(parent.paidAmount) - take);
+      const status = paidAmount >= Number(parent.total) - 0.005 ? DocStatus.PAID : paidAmount > 0.005 ? DocStatus.PARTIALLY_PAID : DocStatus.VALIDATED;
+      await tx.salesDocument.update({ where: { id: note.parentId }, data: { paidAmount, status } });
+      excess = round(excess - take);
+    }
+
     // Verrou contre un double remboursement : le montant déjà rendu ne doit pas avoir changé.
     const locked = await tx.salesDocument.updateMany({
       where: { id: note.id, paidAmount: note.paidAmount },
-      data: { paidAmount: { increment: due.amount } },
+      data: { paidAmount: { increment: value } },
     });
     if (locked.count !== 1) throw new Error("Ce retour vient d'être remboursé.");
 
@@ -103,7 +157,7 @@ export async function refundCounterReturn(
         customerId: note.customerId,
         documentId: note.id,
         method: "cash",
-        amount: -due.amount,
+        amount: -value,
         reference: `Remboursement ${due.reference}`,
         paidAt: new Date(),
         createdById: ctx.userId ?? null,
@@ -113,7 +167,7 @@ export async function refundCounterReturn(
       data: {
         sessionId: session.id,
         direction: "OUT",
-        amount: due.amount,
+        amount: value,
         reason: label,
         reference: due.reference,
         createdById: ctx.userId ?? null,
@@ -135,8 +189,8 @@ export async function refundCounterReturn(
       agencyId: due.agencyId,
       createdById: ctx.userId ?? null,
       lines: [
-        { accountCode: customerCode, debit: due.amount, agencyId: due.agencyId },
-        { accountCode: cashCode, credit: due.amount, agencyId: due.agencyId },
+        { accountCode: customerCode, debit: value, agencyId: due.agencyId },
+        { accountCode: cashCode, credit: value, agencyId: due.agencyId },
       ],
     });
     await logAudit({
@@ -146,8 +200,8 @@ export async function refundCounterReturn(
       action: "create",
       entity: "customer_payment",
       entityId: payment.id,
-      detail: `${label} — ${due.amount} FCFA`,
+      detail: `${label} — ${value} FCFA`,
     }, tx);
-    return { amount: due.amount, reference: due.reference };
+    return { amount: value, reference: due.reference };
   });
 }
