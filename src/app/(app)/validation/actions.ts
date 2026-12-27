@@ -1,5 +1,6 @@
 "use server";
 
+import { settleCounterReturn } from "@/lib/counter-refunds";
 import { revalidatePath } from "next/cache";
 import { getSessionContext, scopeAgencyIds } from "@/lib/session";
 import { prisma } from "@/lib/prisma";
@@ -44,6 +45,8 @@ export async function validatePendingAction(input: {
           return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
         }
         await validateSalesDocument(scope, input.id);
+        // Retour comptoir : l'argent sort de la caisse ; à défaut il reste « à rembourser ».
+        if (ctx.can("cash", "create")) await settleCounterReturn(scope, input.id);
         break;
       }
       case "transfer": {

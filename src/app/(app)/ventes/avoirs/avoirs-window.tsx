@@ -48,10 +48,16 @@ export function AvoirsWindow(props: {
   }
 
   /** Sort l'argent de la caisse ; en cas d'échec le retour reste dans la liste « à rembourser ». */
-  async function payBack(creditNoteId: string, done: string, value?: number) {
+  async function payBack(creditNoteId: string, done: string, value: number) {
     const res = await refundReturnAction({ creditNoteId, amount: value });
-    if (res.ok) setNotice(`${done} ${amount(res.amount ?? 0)} FCFA sortis de la caisse.`);
+    if (res.ok) setNotice(`${done} ${amount(res.amount ?? value)} FCFA sortis de la caisse.`);
     else { setNotice(done); setError(`Argent non rendu : ${res.error}`); }
+  }
+
+  /** Message après validation : la somme sortie de caisse d'office (client comptoir). */
+  function announce(done: string, res: { refunded?: number; refundError?: string }) {
+    setNotice(res.refunded ? `${done} ${amount(res.refunded)} FCFA sortis de la caisse.` : done);
+    if (res.refundError) setError(`Argent non rendu : ${res.refundError}`);
   }
 
   function submit(e: FormEvent) {
@@ -70,9 +76,9 @@ export function AvoirsWindow(props: {
       const ref = res.reference ?? "";
       const value = Number(cash) || 0;
       if (!props.direct) setNotice(`Avoir ${ref} créé en brouillon — validez-le ci-contre pour réintégrer le stock et passer l'écriture.`);
-      else if (res.documentId && props.canRefund && (invoice.customerId === props.counterId || value > 0)) {
-        await payBack(res.documentId, `Avoir ${ref} généré : stock réintégré.`, value || undefined);
-      } else setNotice(`Avoir ${ref} généré : stock réintégré.`);
+      else if (res.documentId && props.canRefund && invoice.customerId !== props.counterId && value > 0) {
+        await payBack(res.documentId, `Avoir ${ref} généré : stock réintégré.`, value);
+      } else announce(`Avoir ${ref} généré : stock réintégré.`, res);
       setInvoiceId("");
       setQty({});
       router.refresh();
@@ -86,8 +92,7 @@ export function AvoirsWindow(props: {
     startTransition(async () => {
       const res = await validateSalesDocAction(d.id);
       if (!res.ok) { setPendingId(null); return setError(res.error ?? "Erreur."); }
-      if (d.customerId === props.counterId && props.canRefund) await payBack(d.id, `Avoir ${d.reference} validé.`);
-      else setNotice(`Avoir ${d.reference} validé. S'il reste une somme à rendre, saisissez-la ci-dessous.`);
+      announce(d.customerId === props.counterId ? `Avoir ${d.reference} validé.` : `Avoir ${d.reference} validé. S'il reste une somme à rendre, saisissez-la ci-dessous.`, res);
       setPendingId(null);
       router.refresh();
     });

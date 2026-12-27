@@ -15,6 +15,7 @@ import { isCashier } from "@/lib/classic-home";
 import { canEditValidated } from "@/lib/admin-invoice-edit";
 import { chosenDate } from "@/lib/admin-corrections";
 import { maybeCreateApprovalRequest } from "@/lib/approvals";
+import { settleCounterReturn } from "@/lib/counter-refunds";
 
 export interface ActionResult {
   ok: boolean;
@@ -26,6 +27,9 @@ export interface ActionResult {
   pending?: boolean;
   /** La pièce est enregistrée mais une suite a échoué (acompte…). */
   warning?: string;
+  /** Somme sortie de la caisse (retour du client comptoir), ou pourquoi elle ne l'a pas été. */
+  refunded?: number;
+  refundError?: string;
 }
 
 function ctxFromSession(ctx: NonNullable<Awaited<ReturnType<typeof getSessionContext>>>, agencyId?: string) {
@@ -209,9 +213,14 @@ export async function createCreditNoteAction(input: SalesDocPayload): Promise<Ac
       lines: input.lines,
     });
     createdId = doc.id;
-    if (scope.direct) await validateSalesDocument(scope, doc.id);
+    let refund = {};
+    if (scope.direct) {
+      await validateSalesDocument(scope, doc.id);
+      if (ctx.can("cash", "create")) refund = await settleCounterReturn(scope, doc.id);
+      revalidatePath("/caisses", "layout");
+    }
     revalidatePath("/ventes", "layout");
-    return { ok: true, reference: doc.reference, documentId: doc.id };
+    return { ok: true, reference: doc.reference, documentId: doc.id, ...refund };
   } catch (e) {
     if (scope.direct && createdId) {
       // Avoir déjà validé (seule la suite a échoué) : on le garde. Sinon on retire le brouillon.
@@ -359,8 +368,13 @@ export async function validateSalesDocAction(documentId: string): Promise<Action
       return { ok: false, error: `Montant ${Number(doc.total).toLocaleString("fr-FR")} FCFA supérieur à votre plafond d'approbation.` };
     }
     await validateSalesDocument(scope, documentId);
+    let refund = {};
+    if (doc.type === "CREDIT_NOTE" && ctx.can("cash", "create")) {
+      refund = await settleCounterReturn(scope, documentId);
+      revalidatePath("/caisses", "layout");
+    }
     revalidatePath("/ventes", "layout");
-    return { ok: true };
+    return { ok: true, ...refund };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur lors de la validation." };
   }

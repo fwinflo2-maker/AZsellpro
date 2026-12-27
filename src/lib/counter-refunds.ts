@@ -205,3 +205,22 @@ export async function refundCounterReturn(
     return { amount: value, reference: due.reference };
   });
 }
+
+/**
+ * Client comptoir : l'argent sort de la caisse dès la validation de l'avoir, quel
+ * que soit l'écran qui le valide. Sans caisse ouverte ou approvisionnée, le
+ * retour reste « à rembourser » et l'erreur est rendue à l'écran.
+ */
+export async function settleCounterReturn(
+  ctx: { companyId: string; agencyId: string; userId?: string | null },
+  documentId: string,
+): Promise<{ refunded?: number; refundError?: string }> {
+  const scope = { companyId: ctx.companyId, agencyIds: [ctx.agencyId], userId: ctx.userId };
+  try {
+    const due = (await listPendingRefunds(scope.companyId, scope.agencyIds)).find((r) => r.id === documentId);
+    if (!due?.counter) return {};
+    return { refunded: (await refundCounterReturn(scope, { creditNoteId: documentId })).amount };
+  } catch (e) {
+    return { refundError: e instanceof Error ? e.message : "Erreur." };
+  }
+}
