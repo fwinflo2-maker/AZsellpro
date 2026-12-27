@@ -118,11 +118,15 @@ function BootLogo({ formed, branding }: { formed: boolean; branding: AgencyBrand
           // eslint-disable-next-line @next/next/no-img-element
           <img src={branding.clientLogo} alt="" className="sp-logo__glyph" style={{ width: "1.4em", height: "1.4em", objectFit: "contain" }} />
         )}
-        <span>
-          <span className="sp-sell">AZ</span>
-          <span className="sp-pro">sell</span>
-          <span className="sp-plus">pro+</span>
-        </span>
+        {/* Logo AZsellpro+ (identité visuelle) affiché à l'ouverture. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/logo-header.png"
+          alt="AZsellpro+ — Gestion commerciale et comptable"
+          className="sp-logo__brand"
+          width={680}
+          height={173}
+        />
       </div>
       <div className="sp-logo__tag">{T.readyTag} · {splashConfig.branding.protocol}</div>
       <div className="sp-logo__agency">{branding.agencyName}</div>
