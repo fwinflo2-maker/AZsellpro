@@ -69,12 +69,6 @@ export async function listCashTransfers(companyId: string, agencyIds: string[]):
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/** Références des versements vers la caisse coffre (et de leurs annulations) : hors brouillard. */
-export async function safeTransferReferences(companyId: string): Promise<Set<string>> {
-  const rows = await prisma.companySetting.findMany({ where: { companyId, key: { startsWith: PREFIX } }, select: { value: true } });
-  return new Set(rows.map((r) => r.value as unknown as CashTransfer).filter((t) => t.destination === "head_office").map((t) => t.reference));
-}
-
 /**
  * Références des transferts qui ne font ni entrer ni sortir d'espèces de
  * l'entreprise : de caisse à caisse (coffre compris) et transferts annulés.

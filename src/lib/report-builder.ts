@@ -6,10 +6,7 @@
 // comptes d'exploitation lus dans les écritures (analytique agence).
 
 import { settleWaitingCounterReturns } from "@/lib/counter-refunds";
-import { safeTransferReferences } from "@/lib/cash-transfers";
-import { notCoffre } from "@/lib/coffre";
-import { shownTransferCode } from "@/lib/cash-ledger-view";
-import { movementAccounts } from "@/lib/cash-accounts";
+import { loadCashLedger } from "@/app/(app)/caisses/interrogation/data";
 import { computeSig, SIG_LINES } from "@/lib/exploitation-syscohada";
 import { DocType } from "@prisma/client";
 import { documentRef, partiesByReference } from "@/lib/movement-party";
@@ -518,45 +515,27 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
 
     case "brouillard-caisse": {
       await settleWaitingCounterReturns({ companyId: p.companyId, agencyIds: p.agencyIds });
-      const n = await names(p.companyId);
-      const toSafe = await safeTransferReferences(p.companyId);
-      const moves = (await prisma.cashMovement.findMany({
-        where: { createdAt: rangeOf(p), session: { register: { ...notCoffre, agencyId: { in: p.agencyIds }, agency: { companyId: p.companyId } } } },
-        select: { id: true, createdAt: true, direction: true, amount: true, reason: true, reference: true, session: { select: { openedById: true, register: { select: { code: true, name: true, agencyId: true } } } } },
-        orderBy: { createdAt: "asc" },
-        take: 10000,
-      })).filter((m) => !toSafe.has(m.reference ?? ""));
-      const cashiers = await cashierNames(moves.map((m) => m.session.openedById));
+      // Mêmes lignes et mêmes soldes qu'à l'écran (Caisses → Brouillard) : source unique.
+      const ledger = await loadCashLedger({ companyId: p.companyId, agencyIds: p.agencyIds, range: rangeOf(p), registerId: "", direction: "", accountCode: "" });
       // Pour une vente, on affiche les articles vendus à la place du n° de facture.
-      const saleRef = (ref: string | null) => (ref ?? "").replace(/^(POS|Comptant|Remboursement) /, "");
+      const saleRef = (ref: string) => ref.replace(/^(POS|Comptant|Remboursement) /, "");
       const docs = await prisma.salesDocument.findMany({
-        where: { companyId: p.companyId, reference: { in: [...new Set(moves.map((m) => saleRef(m.reference)).filter(Boolean))] } },
+        where: { companyId: p.companyId, reference: { in: [...new Set(ledger.rows.map((r) => saleRef(r.reference)))] } },
         select: { reference: true, lines: { select: { quantity: true, description: true } } },
       });
       const soldItems = new Map(docs.map((d) => [d.reference, d.lines.map((l) => `${l.description} × ${num(l.quantity)}`).join("\n")]));
-      const counterparts = await movementAccounts(p.companyId, moves);
-      // Heure de Brazzaville, sur une seule ligne (espace insécable).
-      const at = new Intl.DateTimeFormat("fr-FR", { timeZone: "Africa/Brazzaville", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
-      let balance = 0;
-      /** Virements vers une banque : leur annulation revient aussi de la banque. */
-      const toBank = new Map(moves.flatMap((m) => (m.reference && /^versement banque /i.test(m.reason ?? "") ? [[m.reference, m.reason!] as const] : [])));
-      const counterpart = (m: (typeof moves)[number]) => {
-        const code = counterparts.get(m.id)?.code ?? "—";
-        return code.startsWith("585") ? shownTransferCode(m.reason ?? "", toBank.get(m.reference ?? "") ?? "") : code;
-      };
-      const rows: ReportRow[] = moves.map((m) => {
-        const a = num(m.amount);
-        balance += m.direction === "IN" ? a : -a;
-        const items = soldItems.get(saleRef(m.reference));
-        const reason = m.reason === "sale" ? "Vente" : m.reason === "credit_note" ? "Avoir" : m.reason ?? "—";
+      const rows: ReportRow[] = ledger.rows.map((r) => {
+        const ref = saleRef(r.reference);
+        const reason = r.reason === "sale" ? "Vente" : r.reason === "credit_note" ? "Avoir" : r.reason;
+        const base = reason.replace(` (${ref})`, "");
         return {
-          date: at.format(m.createdAt).replace(/,?\s+/, "\u00a0"), piece: m.reference && !m.reference.startsWith("Cpte ") ? m.reference : "—", register: `${m.session.register.code} — ${m.session.register.name}`, cashier: cashiers.get(m.session.openedById) ?? "—",
-          agency: n.agency.get(m.session.register.agencyId) ?? "—",
-          label: (() => { const ref = saleRef(m.reference); const base = reason.replace(` (${ref})`, ""); return base; })(),
-          item: items ?? "",
-          debit: m.direction === "IN" ? "571" : counterpart(m),
-          credit: m.direction === "IN" ? counterpart(m) : "571",
-          inA: m.direction === "IN" ? a : 0, outA: m.direction === "OUT" ? a : 0, balance: round(balance),
+          // Une seule ligne (espace insécable).
+          date: r.date.replace(/,?\s+/, "\u00a0"), piece: r.reference, register: r.register, cashier: r.cashier, agency: r.agency.replace(/^.*? — /, ""),
+          label: r.transfer ? `${base} (${r.transfer})` : base,
+          item: soldItems.get(ref) ?? "",
+          debit: r.direction === "IN" ? "571" : r.account?.code ?? "—",
+          credit: r.direction === "IN" ? r.account?.code ?? "—" : "571",
+          inA: r.direction === "IN" ? r.amount : 0, outA: r.direction === "OUT" ? r.amount : 0, balance: r.balanceAfter,
         };
       });
       return {
@@ -565,9 +544,9 @@ async function build(id: string, p: ReportParams): Promise<ReportResult> {
           { key: "item", label: "Article vendu", wrap: true }, { key: "debit", label: "Débit" }, { key: "credit", label: "Crédit" }, { key: "inA", label: "Entrée", kind: "money" }, { key: "outA", label: "Sortie", kind: "money" }, { key: "balance", label: "Solde progressif", kind: "money" },
         ],
         rows,
-        totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: round(balance) },
+        totals: { ...sumRows(rows, ["inA", "outA"], "Total", "date"), balance: ledger.closing },
         fit: true,
-        note: "Mouvements de la période, transferts entre caisses compris, caisse coffre exclue : sortie d'une caisse et entrée dans l'autre (hors fonds de caisse initiaux, voir l'état « Caisse (sessions) »).",
+        note: `Solde au début de la période : ${ledger.opening.toLocaleString("fr-FR")} FCFA. Transferts compris (versements vers la caisse coffre inclus) ; fonds de caisse et écarts de clôture compris.`,
       };
     }
 
