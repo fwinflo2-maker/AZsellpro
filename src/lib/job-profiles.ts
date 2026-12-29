@@ -4,6 +4,7 @@
 // un profil déjà présent sous le même nom n'est jamais modifié, ce qui
 // préserve les droits ajustés par l'administrateur).
 
+import { isGodReadOnly } from "@/lib/god-readonly";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { PERM_MODULES, PERMISSION_ACTIONS, SPECIAL_RIGHT_CODES, type PermissionAction, type PermModule, type SpecialRightCode } from "@/lib/profiles";
@@ -188,6 +189,7 @@ type Tx = Prisma.TransactionClient;
 
 /** Crée les profils métiers manquants d'une entreprise. Retourne le nombre créé. */
 export async function ensureJobProfiles(companyId: string, tx?: Tx): Promise<number> {
+  if (await isGodReadOnly()) return 0;
   const db = tx ?? prisma;
   const existing = await db.role.findMany({ where: { companyId }, select: { name: true } });
   const have = new Set(existing.map((r) => r.name.replace(/[’‘]/g, "'").toLowerCase()));

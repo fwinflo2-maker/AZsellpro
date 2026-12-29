@@ -15,6 +15,7 @@
 // passés) : un échec réseau n'annule pas la vente ; la facture reste « à
 // certifier » et se relance depuis la fenêtre Facturation certifiée.
 
+import { isGodReadOnly, readOnlyError } from "@/lib/god-readonly";
 import { prisma } from "@/lib/prisma";
 import { documentCentimes } from "@/lib/vat-congo";
 import { logAudit } from "@/lib/audit";
@@ -198,6 +199,8 @@ export async function certifyDocument(companyId: string, documentId: string, use
   if (!config.enabled || !config.apiKey) throw new Error("Facturation certifiée SFEC non activée (Paramétrage → Facturation certifiée).");
   const previous = await getCertification(companyId, documentId);
   if (previous?.status === "certified") return previous;
+  // Avant l'appel à la DGID : une certification ne s'annule pas.
+  if (await isGodReadOnly()) throw readOnlyError();
   const attempts = (previous?.attempts ?? 0) + 1;
 
   let result: SfecCertification;

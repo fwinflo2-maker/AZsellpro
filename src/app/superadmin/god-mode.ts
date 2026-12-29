@@ -16,8 +16,11 @@ import { getSuperAdminContext } from "@/lib/superadmin";
 
 const GOD_HOURS = 2;
 
-/** `userId` : entre avec la session d'un sous-compte précis de l'entreprise (sinon l'administrateur principal). */
-export async function enterGodModeAction(companyId: string, userId?: string): Promise<{ ok: boolean; error?: string }> {
+/**
+ * `write` : modification activée à la connexion (sinon diagnostic en lecture seule).
+ * `userId` : entre avec la session d'un sous-compte précis de l'entreprise (sinon l'administrateur principal).
+ */
+export async function enterGodModeAction(companyId: string, userId?: string, write = false): Promise<{ ok: boolean; error?: string }> {
   // Une entreprise suspendue reste accessible : seul le superadministrateur y entre.
   const ctx = await getSuperAdminContext();
   if (!ctx) return { ok: false, error: "Session superadministrateur expirée." };
@@ -37,6 +40,7 @@ export async function enterGodModeAction(companyId: string, userId?: string): Pr
     return { ok: false, error: userId ? "Compte introuvable ou désactivé." : "Créez d'abord l'administrateur principal de cette entreprise." };
   }
 
+  const mode = write === true ? "modification activée" : "diagnostic, lecture seule";
   const h = await headers();
   const session = await createUserSession(user.id, {
     ip: h.get("x-forwarded-for")?.split(",")[0].trim() ?? null,
@@ -45,12 +49,12 @@ export async function enterGodModeAction(companyId: string, userId?: string): Pr
   });
   await logAudit({
     companyId, userId: user.id, action: "login", entity: PRINCIPAL_AUDIT_ENTITY, entityId: user.id,
-    detail: `Mode God ouvert par ${ctx.admin.email}${userId ? ` (compte ${user.email})` : ""}`,
+    detail: `Mode God ouvert par ${ctx.admin.email}${userId ? ` (compte ${user.email})` : ""} — ${mode}`,
   });
 
   const store = await cookies();
   const opts = { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", maxAge: GOD_HOURS * 3600, path: "/" };
-  store.set(COOKIE_SESSION, signSession(user.id, session.id, true), opts);
+  store.set(COOKIE_SESSION, signSession(user.id, session.id, true, write === true), opts);
   store.set(COOKIE_PROFILE, profileCookieValue(buildSessionProfile(user as never)), { ...opts, httpOnly: false });
   return { ok: true };
 }

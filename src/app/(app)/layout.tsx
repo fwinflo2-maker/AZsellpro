@@ -127,10 +127,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       {/* Agences réservées à l'administrateur principal : aucun lien n'y mène pour les autres. */}
       {ctx && !ctx.canManageAgencies && <style>{'a[href="/administration/agences"]{display:none!important}'}</style>}
       <WelcomeSound />
-      {ctx?.dbUser && ctx.can("sales", "create") && <InvoiceDraftSync userId={ctx.dbUser.id} />}
+      {ctx?.dbUser && !ctx.readOnly && ctx.can("sales", "create") && <InvoiceDraftSync userId={ctx.dbUser.id} />}
       {ctx?.godMode && (
         <form action={leaveGodModeAction} className="platform-banner warning" role="status" style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "center", flexWrap: "wrap" }}>
-          <span><b>Mode God</b> — vous êtes dans « {company?.name} » avec tous les droits.</span>
+          <span><b>Mode God</b> — vous êtes dans « {company?.name} » {ctx.readOnly ? "en mode diagnostic (lecture seule)." : "avec la modification activée."}</span>
           <button type="submit" className="btn btn-secondary btn-sm">Quitter</button>
         </form>
       )}

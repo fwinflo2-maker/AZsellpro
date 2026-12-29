@@ -1,4 +1,6 @@
 import { isService } from "@/lib/item-rules";
+import { isGodReadOnly } from "@/lib/god-readonly";
+import type { Customer } from "@prisma/client";
 import { DocStatus, DocType, Prisma } from "@prisma/client";
 import { accountUsedBySource, auxAccountCode } from "@/lib/tiers-accounts";
 import { prisma } from "@/lib/prisma";
@@ -818,8 +820,10 @@ export function isCounterCustomer(customer: { code: string } | null | undefined)
 
 export async function ensureCounterCustomer(companyId: string) {
   const existing = await prisma.customer.findFirst({ where: { companyId, code: COUNTER_CUSTOMER_CODE } });
+  const readOnly = await isGodReadOnly();
+  if (!existing && readOnly) return { id: "", code: COUNTER_CUSTOMER_CODE, name: "Client comptoir" } as Customer;
   if (existing) {
-    if (!existing.isActive) return prisma.customer.update({ where: { id: existing.id }, data: { isActive: true } });
+    if (!existing.isActive && !readOnly) return prisma.customer.update({ where: { id: existing.id }, data: { isActive: true } });
     return existing;
   }
   return prisma.customer.create({

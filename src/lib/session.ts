@@ -42,6 +42,8 @@ export interface SessionContext {
   isPrincipal: boolean;
   /** Superadministrateur entré dans l'entreprise avec tous les droits. */
   godMode: boolean;
+  /** Mode God sans modification : diagnostic en lecture seule. */
+  readOnly: boolean;
   /** Réservé à l'administrateur principal dès que l'entreprise en a un. */
   canManageAgencies: boolean;
   /** Plafond numérique du droit spécial (null si absent ou illimité). */
@@ -129,6 +131,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
     sessionId: payload.sid ?? null,
     isPrincipal,
     godMode: payload.god === true,
+    readOnly: payload.god === true && payload.write !== true,
     canManageAgencies: isPrincipal || (!isSecondaryAdmin && (await prisma.user.count({ where: { companyId, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0),
     mustSetupTwoFactor: payload.god !== true && !dbUser.totpEnabled && dbUser.role.requiresTwoFactor,
     agency,

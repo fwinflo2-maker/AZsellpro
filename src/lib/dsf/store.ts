@@ -1,5 +1,6 @@
 // ─── DSF — couche base : chargement, calcul orchestré, arrêtés ──────────────
 
+import { isGodReadOnly } from "@/lib/god-readonly";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
@@ -43,6 +44,7 @@ const SHEET_KEYS: DsfSheetKey[] = ["BILAN_ACTIF", "BILAN_PASSIF", "COMPTE_RESULT
  * catalogue de notes. Idempotent — n'écrase jamais les données existantes.
  */
 export async function ensureDsfSetup(companyId: string): Promise<void> {
+  if (await isGodReadOnly()) return;
   // Gabarits versionnés.
   for (const sheet of DSF_SHEETS) {
     const exists = await prisma.dsfTemplate.findFirst({

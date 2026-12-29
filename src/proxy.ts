@@ -9,8 +9,8 @@ const PUBLIC_PATHS = ["/connexion", "/api/auth", "/api/onboarding", "/portail", 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (pathname === "/dev/splash") return NextResponse.next();
-  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return NextResponse.next();
   if (pathname.startsWith("/_next") || pathname.includes(".")) return NextResponse.next();
+  if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) return withPathname(request);
 
   const session = request.cookies.get(SESSION_COOKIE)?.value;
   const superadmin = pathname.startsWith("/superadmin")
@@ -22,9 +22,13 @@ export function proxy(request: NextRequest) {
     url.searchParams.set("next", pathname);
     return NextResponse.redirect(url);
   }
-  // Chemin transmis au layout (contrôle d'accès du profil caissière).
+  return withPathname(request);
+}
+
+/** Chemin transmis au serveur (profil caissière, mode diagnostic du superadministrateur). */
+function withPathname(request: NextRequest) {
   const headers = new Headers(request.headers);
-  headers.set("x-pathname", pathname);
+  headers.set("x-pathname", request.nextUrl.pathname);
   return NextResponse.next({ request: { headers } });
 }
 

@@ -1,3 +1,4 @@
+import { isGodReadOnly } from "@/lib/god-readonly";
 import { Prisma, SessionStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { lockRow } from "@/lib/row-lock";
@@ -418,7 +419,7 @@ export async function listRegisters(companyId: string, agencyIds: string[]) {
     where: { id: { in: agencyIds }, companyId, isActive: true, type: { not: "DEPOT" }, cashRegisters: { none: notCoffre } },
     select: { id: true, code: true },
   });
-  for (const a of bare) {
+  for (const a of (await isGodReadOnly()) ? [] : bare) {
     await prisma.cashRegister.create({ data: { agencyId: a.id, code: "CA-01", name: `Caisse ${a.code}` } });
   }
   return prisma.cashRegister.findMany({

@@ -5,6 +5,7 @@
 // Le demandeur ne peut jamais approuver sa propre demande ; un refus exige
 // un commentaire. Escalade automatique après `escalationHours` sans réponse.
 
+import { isGodReadOnly } from "@/lib/god-readonly";
 import type { ApprovalDocType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { notify } from "@/lib/notifications";
@@ -525,6 +526,7 @@ export async function allRequests(ctx: Pick<SessionContext, "companyId">, take =
 
 /** Escalade : notifie à nouveau les valideurs si le délai est dépassé. */
 async function escalateOverdue(companyId: string) {
+  if (await isGodReadOnly()) return;
   const now = new Date();
   const pending = await prisma.approvalRequest.findMany({
     where: { companyId, status: "EN_ATTENTE" },

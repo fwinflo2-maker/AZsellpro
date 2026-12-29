@@ -103,6 +103,7 @@ export async function getApiContext(req: Request): Promise<ApiAuthResult> {
         sessionId: null,
         isPrincipal: dbUser.role.name === PRINCIPAL_ROLE_NAME,
         godMode: false,
+        readOnly: false,
         canManageAgencies: dbUser.role.name === PRINCIPAL_ROLE_NAME || (
           dbUser.role.name !== SECONDARY_ADMIN_ROLE_NAME &&
           (await prisma.user.count({ where: { companyId: company.id, isActive: true, role: { name: PRINCIPAL_ROLE_NAME } } })) === 0

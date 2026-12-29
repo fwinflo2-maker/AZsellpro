@@ -3,6 +3,7 @@
 // agence et par jour. On ne modifie jamais une écriture : seul l'écart entre la
 // valeur des mouvements et ce qui est déjà passé est ajouté.
 
+import { isGodReadOnly } from "@/lib/god-readonly";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { postJournalEntry } from "@/lib/accounting";
@@ -129,6 +130,7 @@ async function post(companyId: string): Promise<number> {
  * d'écritures passées.
  */
 export async function syncStockVariation(companyId: string): Promise<number> {
+  if (await isGodReadOnly()) return 0;
   const current = running.get(companyId);
   if (current) return current;
   const job = (async () => {

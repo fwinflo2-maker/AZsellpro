@@ -8,6 +8,19 @@ import { AlertTriangle, Home, RotateCcw } from "lucide-react";
 export default function AppError({ error, retry }: { error: unknown; retry: () => void }) {
   useEffect(() => { console.error(error); }, [error]);
   const digest = (error as { digest?: string } | null)?.digest;
+  if (digest === "AZP_LECTURE_SEULE") {
+    return (
+      <div className="app-error card">
+        <span className="app-error-icon"><AlertTriangle size={26} /></span>
+        <h2>Mode diagnostic : lecture seule</h2>
+        <p>Aucune donnée n&apos;a été modifiée. Pour modifier, quittez le mode God puis rouvrez-le en activant la modification.</p>
+        <div className="app-error-actions">
+          <button className="btn btn-primary" onClick={() => retry()}><RotateCcw size={14} /> Revenir à la fenêtre</button>
+          <Link className="btn btn-secondary" href="/espace"><Home size={14} /> Retour à l&apos;accueil</Link>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="app-error card">
       <span className="app-error-icon"><AlertTriangle size={26} /></span>

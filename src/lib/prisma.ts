@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { isBlockedWrite, isGodReadOnly, readOnlyError } from "@/lib/god-readonly";
 
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 
@@ -24,6 +25,17 @@ function datasourceUrl(): string | undefined {
   }
 }
 
-export const prisma = globalForPrisma.prisma ?? new PrismaClient({ datasourceUrl: datasourceUrl() });
+function createClient(): PrismaClient {
+  return new PrismaClient({ datasourceUrl: datasourceUrl() }).$extends({
+    query: {
+      async $allOperations({ model, operation, args, query }) {
+        if (isBlockedWrite(model, operation, args) && (await isGodReadOnly())) throw readOnlyError();
+        return query(args);
+      },
+    },
+  }) as unknown as PrismaClient;
+}
+
+export const prisma = globalForPrisma.prisma ?? createClient();
 
 if (process.env.NODE_ENV !== "production") globalForPrisma.prisma = prisma;

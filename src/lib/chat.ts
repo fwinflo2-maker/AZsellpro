@@ -1,6 +1,7 @@
 // Messagerie interne : conversations directes et groupes entre membres d'une
 // même entreprise. Un groupe se rejoint sur invitation (accepter / refuser).
 
+import { isGodReadOnly } from "@/lib/god-readonly";
 import { prisma } from "@/lib/prisma";
 import { getAvatars } from "@/lib/user-avatar";
 import { hiddenUser } from "@/lib/principal-admin";
@@ -102,7 +103,7 @@ export async function getRoom(companyId: string, userId: string, roomId: string)
   });
   const byId = new Map(people.map((p) => [p.id, p]));
   const avatars = await getAvatars(companyId, people.map((p) => p.id));
-  await prisma.chatMember.update({ where: { id: me.id }, data: { lastReadAt: new Date() } });
+  if (!(await isGodReadOnly())) await prisma.chatMember.update({ where: { id: me.id }, data: { lastReadAt: new Date() } });
   const other = members.find((m) => m.userId !== userId);
   return {
     id: roomId,

@@ -55,12 +55,14 @@ export interface SessionPayload {
   sid?: string | null;
   /** Session « mode God » ouverte par un superadministrateur. */
   god?: boolean;
+  /** Mode God avec modification activée ; sinon diagnostic en lecture seule. */
+  write?: boolean;
   exp: number;
 }
 
-export function signSession(userId: string, sessionId?: string | null, god = false): string {
+export function signSession(userId: string, sessionId?: string | null, god = false, write = false): string {
   const payload = b64url(
-    JSON.stringify({ pid: userId, sid: sessionId ?? null, exp: Date.now() + MAX_AGE * 1000, ...(god ? { god: true } : {}) }),
+    JSON.stringify({ pid: userId, sid: sessionId ?? null, exp: Date.now() + MAX_AGE * 1000, ...(god ? { god: true, ...(write ? { write: true } : {}) } : {}) }),
   );
   return `${payload}.${hmac(payload)}`;
 }
