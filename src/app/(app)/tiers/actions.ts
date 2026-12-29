@@ -70,7 +70,8 @@ export async function grantPortalAccessAction(customerId: string, email: string)
       detail: `Accès espace client créé / réinitialisé (${res.email})`,
     });
     revalidatePath("/clients");
-    return { ok: true, ...res };
+    // Depuis la fiche, un mot de passe est toujours généré.
+    return { ok: true, email: res.email, password: res.password ?? undefined };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "Erreur." };
   }
