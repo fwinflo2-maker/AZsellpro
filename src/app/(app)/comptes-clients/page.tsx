@@ -5,7 +5,7 @@ import { ArrowLeft, Pencil, UsersRound } from "lucide-react";
 import { getSessionContext } from "@/lib/session";
 import { canManageClientAccounts } from "@/lib/classic-home";
 import { listClientAccounts } from "@/lib/client-accounts";
-import { accountScope } from "@/lib/customer-portal";
+import { accountScope, suggestLogin } from "@/lib/customer-portal";
 import { prisma } from "@/lib/prisma";
 import { Window, Stat } from "@/components/window";
 import { PdfPreviewButton } from "@/components/pdf-preview-button";
@@ -39,6 +39,7 @@ export default async function ClientAccountsPage({ searchParams }: { searchParam
   const client = rows.find((r) => r.id === id);
   if (!client) notFound();
   const scope = await accountScope(companyId, client.id);
+  const suggestedLogin = client.access?.login ?? await suggestLogin(companyId, client.id, client.name);
   const [documents, payments] = await Promise.all([
     prisma.salesDocument.findMany({
       where: scope.documents,
@@ -70,7 +71,7 @@ export default async function ClientAccountsPage({ searchParams }: { searchParam
 
       <div className="win-split">
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <AccessForm key={client.id} accountId={client.id} access={client.access} suggestedLogin={client.email ?? client.phone ?? ""} />
+          <AccessForm key={client.id} accountId={client.id} access={client.access} suggestedLogin={suggestedLogin} />
           {client.kind === "counter" && <BuyerForm key={`b-${client.id}`} accountId={client.id} name={client.name} phone={client.phone ?? ""} />}
         </div>
 

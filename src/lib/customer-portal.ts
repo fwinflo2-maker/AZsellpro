@@ -138,6 +138,38 @@ function temporaryPassword(): string {
 }
 
 /**
+ * Raison pour laquelle un identifiant ne peut pas être donné à ce compte, ou
+ * null s'il est libre. L'unicité vaut pour toute la plateforme : la connexion
+ * est commune à toutes les entreprises et au personnel.
+ */
+export async function loginProblem(companyId: string, accountId: string, rawLogin: string): Promise<string | null> {
+  const login = normalizeLogin(rawLogin);
+  const invalid = loginError(login);
+  if (invalid) return invalid;
+  // Un identifiant déjà attribué à ce compte reste le sien.
+  if ((await getPortalAccess(companyId, accountId))?.email === login) return null;
+  const [rows, staff, superAdmin] = await Promise.all([
+    prisma.companySetting.findMany({ where: { key: LOGIN_KEY(login) }, select: { companyId: true, value: true } }),
+    prisma.user.findUnique({ where: { email: login }, select: { id: true } }),
+    prisma.superAdmin.findUnique({ where: { email: login }, select: { id: true } }),
+  ]);
+  const taken = staff || superAdmin || rows.some((r) => r.companyId !== companyId || r.value !== accountId);
+  return taken ? "Cet identifiant est déjà utilisé. Choisissez-en un autre." : null;
+}
+
+/** Identifiant libre tiré du nom du client : « marie.kanga », puis « marie.kanga2 »… */
+export async function suggestLogin(companyId: string, accountId: string, name: string): Promise<string> {
+  const words = name.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  let base = words.slice(0, 2).join(".").slice(0, 40).replace(/\.$/, "");
+  if (base.length < 3) base = base ? `client.${base}` : "client";
+  for (let i = 1; i <= 30; i++) {
+    const candidate = i === 1 ? base : `${base}${i}`;
+    if (!(await loginProblem(companyId, accountId, candidate))) return candidate;
+  }
+  return `${base}${crypto.randomInt(1000, 1_000_000)}`;
+}
+
+/**
  * Crée ou met à jour l'accès d'un compte. `password` : mot de passe choisi par
  * l'administrateur ; `keepPassword` : seul l'identifiant change ; sinon un mot
  * de passe provisoire est généré. Retourne le mot de passe à transmettre
@@ -151,18 +183,9 @@ export async function grantPortalAccess(
   options: { password?: string; keepPassword?: boolean; mustChange?: boolean } = {},
 ) {
   const email = normalizeLogin(rawLogin);
-  const invalid = loginError(email);
-  if (invalid) throw new Error(invalid);
   if (!(await findAccountHolder(companyId, accountId))) throw new Error("Client introuvable.");
-
-  // Un identifiant = un seul compte, distinct des identifiants du personnel.
-  const index = await prisma.companySetting.findUnique({ where: { companyId_key: { companyId, key: LOGIN_KEY(email) } }, select: { value: true } });
-  if (index && index.value !== accountId) throw new Error("Cet identifiant est déjà utilisé par un autre client.");
-  const [staff, superAdmin] = await Promise.all([
-    prisma.user.findUnique({ where: { email }, select: { id: true } }),
-    prisma.superAdmin.findUnique({ where: { email }, select: { id: true } }),
-  ]);
-  if (staff || superAdmin) throw new Error("Cet identifiant est déjà pris. Choisissez-en un autre.");
+  const problem = await loginProblem(companyId, accountId, email);
+  if (problem) throw new Error(problem);
 
   const previous = await getPortalAccess(companyId, accountId);
   const chosen = options.password?.trim() ?? "";

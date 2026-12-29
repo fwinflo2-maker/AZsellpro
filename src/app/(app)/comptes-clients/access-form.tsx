@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useTransition, type FormEvent } from "react";
+import { useEffect, useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Copy, KeyRound, Power, Save } from "lucide-react";
+import { Copy, KeyRound, Power, Save, Wand2 } from "lucide-react";
 import { Flash, fieldInput } from "@/components/window";
 import { PasswordInput } from "@/components/password-input";
-import { saveClientAccessAction, saveCounterBuyerAction, setClientAccessEnabledAction, type AccountResult } from "./actions";
+import { checkClientLoginAction, saveClientAccessAction, saveCounterBuyerAction, setClientAccessEnabledAction, suggestClientLoginAction, type AccountResult } from "./actions";
 
 export function AccessForm({ accountId, access, suggestedLogin }: {
   accountId: string;
@@ -21,6 +21,30 @@ export function AccessForm({ accountId, access, suggestedLogin }: {
   const [credentials, setCredentials] = useState<{ login: string; password: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
+  // Disponibilité de l'identifiant saisi, vérifiée après une courte pause.
+  const [check, setCheck] = useState<{ login: string; problem: string | null } | null>(null);
+  const typed = login.trim();
+  const checked = check?.login === typed ? check : null;
+
+  useEffect(() => {
+    if (!typed) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      checkClientLoginAction(accountId, typed)
+        .then((res) => { if (current) setCheck({ login: typed, problem: res.problem }); })
+        .catch(() => {});
+    }, 400);
+    return () => { current = false; clearTimeout(timer); };
+  }, [accountId, typed]);
+
+  function suggest() {
+    setError(null);
+    startTransition(async () => {
+      const res = await suggestClientLoginAction(accountId);
+      if (!res.ok || !res.login) return setError(res.error ?? "Erreur.");
+      setLogin(res.login);
+    });
+  }
 
   function run(action: () => Promise<AccountResult>, message: string) {
     setError(null);
@@ -55,6 +79,12 @@ export function AccessForm({ accountId, access, suggestedLogin }: {
         <label className="field"><span>Identifiant (pseudo ou e-mail) *</span>
           <input style={fieldInput} value={login} onChange={(e) => setLogin(e.target.value)} required autoComplete="off" />
         </label>
+        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+          <span role="status" style={{ fontSize: 12, color: checked ? (checked.problem ? "var(--red)" : "var(--green)") : "var(--muted)" }}>
+            {!typed ? "" : !checked ? "Vérification…" : checked.problem ?? "Identifiant disponible"}
+          </span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={pending} onClick={suggest}><Wand2 size={14} /> Proposer un identifiant</button>
+        </div>
         <label className="field"><span>{access ? "Nouveau mot de passe" : "Mot de passe"}</span>
           <PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} minLength={8} autoComplete="new-password"
             placeholder={access ? "Laisser vide pour le conserver" : "Laisser vide pour en générer un"} />
@@ -91,7 +121,7 @@ export function AccessForm({ accountId, access, suggestedLogin }: {
             </button>
           </>
         )}
-        <button type="submit" className="btn btn-primary" disabled={pending}><Save size={14} /> {access ? "Enregistrer" : "Créer l'accès"}</button>
+        <button type="submit" className="btn btn-primary" disabled={pending || !!checked?.problem}><Save size={14} /> {access ? "Enregistrer" : "Créer l'accès"}</button>
       </footer>
     </form>
   );

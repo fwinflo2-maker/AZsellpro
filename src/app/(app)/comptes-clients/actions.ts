@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getSessionContext } from "@/lib/session";
 import { canManageClientAccounts } from "@/lib/classic-home";
-import { findAccountHolder, grantPortalAccess, setPortalEnabled } from "@/lib/customer-portal";
+import { findAccountHolder, grantPortalAccess, loginProblem, setPortalEnabled, suggestLogin } from "@/lib/customer-portal";
 import { logAudit } from "@/lib/audit";
 import { prisma } from "@/lib/prisma";
 import { cleanBuyerName } from "@/lib/counter-buyers";
@@ -23,6 +23,21 @@ async function admin() {
 
 const fail = (e: unknown): AccountResult => ({ ok: false, error: e instanceof Error ? e.message : "Erreur." });
 const REFUSED: AccountResult = { ok: false, error: "Réservé à l'administrateur." };
+
+/** Vérification pendant la saisie : null = identifiant disponible. */
+export async function checkClientLoginAction(accountId: string, login: string): Promise<{ problem: string | null }> {
+  const ctx = await admin();
+  if (!ctx) return { problem: REFUSED.error! };
+  return { problem: await loginProblem(ctx.companyId!, accountId, login) };
+}
+
+export async function suggestClientLoginAction(accountId: string): Promise<AccountResult> {
+  const ctx = await admin();
+  if (!ctx) return REFUSED;
+  const holder = await findAccountHolder(ctx.companyId!, accountId);
+  if (!holder) return { ok: false, error: "Client introuvable." };
+  return { ok: true, login: await suggestLogin(ctx.companyId!, accountId, holder.name) };
+}
 
 export async function saveClientAccessAction(
   accountId: string,
