@@ -59,6 +59,7 @@ export default async function ClientAccountsPage({ searchParams }: { searchParam
     <Window domain="ventes" eyebrow={client.kind === "counter" ? "Client comptoir" : `Client ${client.code}`} title={client.name}
       subtitle={[client.phone, client.address, client.email, client.agency].filter(Boolean).join(" · ") || "Aucune coordonnée enregistrée."} icon={UsersRound}
       actions={<>
+        <PdfPreviewButton url={`/api/comptes-clients/releve/pdf?id=${encodeURIComponent(client.id)}`} title={`Relevé — ${client.name}`} label="Imprimer le relevé" className="btn btn-primary btn-sm" />
         {client.kind === "customer" && <Link href={`/clients?id=${client.id}`} className="btn btn-secondary btn-sm"><Pencil size={14} /> Modifier la fiche</Link>}
         <Link href="/comptes-clients" className="btn btn-secondary btn-sm"><ArrowLeft size={14} /> Tous les clients</Link>
       </>}>
@@ -101,7 +102,7 @@ export default async function ClientAccountsPage({ searchParams }: { searchParam
             <header className="card-head"><div><h2>Achats et documents</h2><p>{documents.length} pièce(s)</p></div></header>
             <div className="table-wrap">
               <table className="tbl tbl-compact">
-                <thead><tr><th>Document</th><th>Date</th><th className="num">Montant</th><th className="num">Réglé</th><th>Statut</th></tr></thead>
+                <thead><tr><th>Document</th><th>Date</th><th className="num">Montant</th><th className="num">Réglé</th><th>Statut</th><th /></tr></thead>
                 <tbody>
                   {documents.map((d) => (
                     <tr key={d.id}>
@@ -110,9 +111,10 @@ export default async function ClientAccountsPage({ searchParams }: { searchParam
                       <td className="num">{fcfa(Number(d.total))}</td>
                       <td className="num cell-muted">{fcfa(Number(d.paidAmount))}</td>
                       <td className="cell-muted">{STATUS_LABELS[d.status] ?? d.status}</td>
+                      <td><PdfPreviewButton url={`/api/documents/${d.id}/pdf`} title={`${DOC_LABEL[d.type]} ${d.reference}`} label="Aperçu" className="btn btn-secondary btn-sm" /></td>
                     </tr>
                   ))}
-                  {documents.length === 0 && <tr><td colSpan={5} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucun document.</td></tr>}
+                  {documents.length === 0 && <tr><td colSpan={6} style={{ textAlign: "center", padding: 20, color: "var(--muted)" }}>Aucun document.</td></tr>}
                 </tbody>
               </table>
             </div>

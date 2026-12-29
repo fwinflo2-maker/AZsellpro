@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { fieldInput } from "@/components/window";
+import { PdfPreviewButton } from "@/components/pdf-preview-button";
 import { amount, dateFr } from "@/lib/format";
 import type { ClientAccountRow } from "@/lib/client-accounts";
 
@@ -17,6 +18,8 @@ export function AccountList({ rows, initialKind }: { rows: ClientAccountRow[]; i
     && (!needle || [r.name, r.code, r.phone, r.email, r.access?.login].some((v) => v?.toLowerCase().includes(needle))));
   const count = (k: Kind) => rows.filter((r) => k === "all" || r.kind === k).length;
 
+  const listUrl = `/api/comptes-clients/pdf${kind === "all" ? "" : `?type=${kind === "counter" ? "comptoir" : "compte"}`}`;
+
   return (
     <section className="card">
       <header className="card-head" style={{ flexWrap: "wrap", gap: 8 }}>
@@ -28,11 +31,12 @@ export function AccountList({ rows, initialKind }: { rows: ClientAccountRow[]; i
             </button>
           ))}
           <input aria-label="Rechercher un client" type="search" placeholder="Nom, téléphone, identifiant…" style={{ ...fieldInput, width: 230 }} value={q} onChange={(e) => setQ(e.target.value)} />
+          <PdfPreviewButton key={listUrl} url={listUrl} title="Liste des clients" label="Imprimer la liste" className="btn btn-primary btn-sm" />
         </div>
       </header>
       <div className="table-wrap">
         <table className="tbl">
-          <thead><tr><th>Client</th><th>Coordonnées</th><th className="num">Factures</th><th className="num">Achats</th><th className="num">Réglé</th><th className="num">Avances</th><th className="num">Solde</th><th>Dernière activité</th><th>Accès en ligne</th></tr></thead>
+          <thead><tr><th>Client</th><th>Coordonnées</th><th className="num">Factures</th><th className="num">Achats</th><th className="num">Réglé</th><th className="num">Avances</th><th className="num">Solde</th><th>Dernière activité</th><th>Accès en ligne</th><th>État</th></tr></thead>
           <tbody>
             {shown.map((r) => (
               <tr key={r.id}>
@@ -50,9 +54,10 @@ export function AccountList({ rows, initialKind }: { rows: ClientAccountRow[]; i
                 </td>
                 <td>{r.lastActivity ? dateFr(r.lastActivity) : "—"}</td>
                 <td>{r.access ? <span className={`pill ${r.access.enabled ? "green" : "red"}`}><i />{r.access.login}</span> : <span className="cell-muted">Aucun</span>}</td>
+                <td><PdfPreviewButton url={`/api/comptes-clients/releve/pdf?id=${encodeURIComponent(r.id)}`} title={`Relevé — ${r.name}`} label="Relevé" className="btn btn-secondary btn-sm" /></td>
               </tr>
             ))}
-            {shown.length === 0 && <tr><td colSpan={9} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun client.</td></tr>}
+            {shown.length === 0 && <tr><td colSpan={10} style={{ textAlign: "center", padding: 24, color: "var(--muted)" }}>Aucun client.</td></tr>}
           </tbody>
         </table>
       </div>

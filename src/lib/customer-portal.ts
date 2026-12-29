@@ -89,6 +89,16 @@ export async function accountScope(companyId: string, accountId: string): Promis
   };
 }
 
+/** Le document fait-il partie des pièces émises visibles par ce compte ? */
+export async function portalOwnsDocument(companyId: string, accountId: string, documentId: string): Promise<boolean> {
+  const scope = await accountScope(companyId, accountId);
+  const owned = await prisma.salesDocument.findFirst({
+    where: { AND: [scope.documents, { id: documentId }], status: { in: ["VALIDATED", "PARTIALLY_PAID", "PAID"] } },
+    select: { id: true },
+  });
+  return !!owned;
+}
+
 export function passwordError(value: string): string | null {
   return value.length < 8 || !/[A-Za-z]/.test(value) || !/\d/.test(value)
     ? "Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre."

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { DocStatus, DocType } from "@prisma/client";
-import { AlertTriangle, CheckCircle2, CreditCard, Download, FileText, Inbox, KeyRound, Receipt, Truck, Undo2, Wallet } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CreditCard, Download, Eye, FileText, Inbox, KeyRound, Receipt, Truck, Undo2, Wallet } from "lucide-react";
 import { accountScope, getPortalContext } from "@/lib/customer-portal";
 import { prisma } from "@/lib/prisma";
 import { fcfa, dateFr } from "@/lib/format";
@@ -103,7 +103,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
         </section>
 
         <section className="pt-card">
-          <header className="pt-card-head"><div><h2>Mes factures</h2><p>Téléchargez chaque facture au format PDF.</p></div><span className="pt-count">{invoices.length}</span></header>
+          <header className="pt-card-head"><div><h2>Mes factures</h2><p>Consultez chaque facture, imprimez-la ou téléchargez-la en PDF.</p></div><span className="pt-count">{invoices.length}</span></header>
           <div className="table-wrap">
             <table className="tbl">
               <thead><tr><th>N°</th><th>Date</th><th>Échéance</th><th className="num">Montant TTC</th><th>Règlement</th><th className="num">Reste</th><th>Statut</th><th /></tr></thead>
@@ -121,7 +121,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
                       <td style={{ minWidth: 120 }}><span className="cell-muted" style={{ fontSize: 11.5 }}>{fcfa(n(d.paidAmount))} · {pct}%</span><div className="pt-progress"><i style={{ width: `${pct}%` }} /></div></td>
                       <td className="num cell-strong">{fcfa(rest)}</td>
                       <td><span className={`pill ${d.status === DocStatus.PAID ? "green" : late ? "red" : "amber"}`}><i />{late ? "En retard" : STATUS_LABELS[d.status] ?? d.status}</span></td>
-                      <td style={{ textAlign: "right" }}><a className="pt-dl" href={pdf(d.id)} aria-label="Télécharger le PDF"><Download size={13} /> PDF</a></td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><Link className="pt-dl" href={`/portail/documents/${d.id}`}><Eye size={13} /> Aperçu</Link> <a className="pt-dl" href={pdf(d.id)} aria-label="Télécharger le PDF"><Download size={13} /> PDF</a></td>
                     </tr>
                   );
                 })}
@@ -143,7 +143,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
                       <td><span className={`pt-doc-ico ${docTone(d.type)}`}>{docIcon(d.type)}</span><span style={{ display: "inline-block", verticalAlign: "middle" }}><div className="cell-strong mono">{d.reference}</div><div className="cell-muted" style={{ fontSize: 11 }}>{DOC_LABEL[d.type]}</div></span></td>
                       <td>{dateFr(d.issueDate)}</td>
                       <td className="num">{fcfa(n(d.total))}</td>
-                      <td style={{ textAlign: "right" }}><a className="pt-dl" href={pdf(d.id)} aria-label="Télécharger le PDF"><Download size={13} /> PDF</a></td>
+                      <td style={{ textAlign: "right", whiteSpace: "nowrap" }}><Link className="pt-dl" href={`/portail/documents/${d.id}`}><Eye size={13} /> Aperçu</Link> <a className="pt-dl" href={pdf(d.id)} aria-label="Télécharger le PDF"><Download size={13} /> PDF</a></td>
                     </tr>
                   ))}
                   {others.length === 0 && <tr><td colSpan={4}><div className="pt-empty"><Inbox size={28} />Aucun document.</div></td></tr>}
