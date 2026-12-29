@@ -4,7 +4,7 @@ import { connection } from "next/server";
 import { redirect } from "next/navigation";
 import { DocStatus, DocType } from "@prisma/client";
 import { AlertTriangle, CheckCircle2, CreditCard, Download, FileText, Inbox, KeyRound, Receipt, Truck, Undo2, Wallet } from "lucide-react";
-import { getPortalContext } from "@/lib/customer-portal";
+import { accountScope, getPortalContext } from "@/lib/customer-portal";
 import { prisma } from "@/lib/prisma";
 import { fcfa, dateFr } from "@/lib/format";
 import { DOC_LABEL, PAYMENT_LABELS, STATUS_LABELS } from "@/lib/document-helpers";
@@ -25,15 +25,16 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
   const sp = await searchParams;
   const { company, customer } = ctx;
 
+  const scope = await accountScope(company.id, customer.id);
   const [docs, payments] = await Promise.all([
     prisma.salesDocument.findMany({
-      where: { companyId: company.id, customerId: customer.id, status: { in: SHOWN }, type: { in: [DocType.INVOICE, DocType.QUOTE, DocType.CREDIT_NOTE, DocType.DELIVERY] } },
+      where: { AND: [scope.documents, { status: { in: SHOWN }, type: { in: [DocType.INVOICE, DocType.QUOTE, DocType.ORDER, DocType.CREDIT_NOTE, DocType.DELIVERY] } }] },
       orderBy: { issueDate: "desc" },
       take: 300,
       select: { id: true, type: true, reference: true, issueDate: true, dueDate: true, total: true, paidAmount: true, status: true },
     }),
     prisma.customerPayment.findMany({
-      where: { companyId: company.id, customerId: customer.id },
+      where: scope.payments,
       orderBy: { paidAt: "desc" },
       take: 100,
       select: { id: true, paidAt: true, method: true, amount: true, reference: true, document: { select: { reference: true } } },
@@ -51,6 +52,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
   const others = docs.filter((d) => d.type !== DocType.INVOICE);
 
   const totalPaid = payments.reduce((s, p) => s + n(p.amount), 0);
+  const advances = payments.filter((p) => !p.document).reduce((s, p) => s + n(p.amount), 0);
   const firstName = customer.name.split(/\s+/)[0];
   const docIcon = (t: DocType) => (t === DocType.QUOTE ? <FileText size={15} /> : t === DocType.DELIVERY ? <Truck size={15} /> : <Undo2 size={15} />);
   const docTone = (t: DocType) => (t === DocType.DELIVERY ? "green" : t === DocType.CREDIT_NOTE ? "amber" : "");
@@ -77,7 +79,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
 
           <div className="portal-welcome">
             <div>
-              <small>Compte client {customer.code}</small>
+              <small>{customer.kind === "counter" ? "Client comptoir" : `Compte client ${customer.code}`}</small>
               <h1>Bonjour, {firstName}</h1>
               <p>Retrouvez vos factures, devis, avoirs et règlements en un seul endroit.</p>
             </div>
@@ -96,7 +98,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
         <section className="portal-kpis">
           <article className="pt-kpi"><div className="pt-ico"><Wallet size={21} /></div><div><small>Factures ouvertes</small><b>{open.length}</b><em>sur {invoices.length} facture(s)</em></div></article>
           <article className="pt-kpi"><div className={`pt-ico ${overdueAmount > 0 ? "red" : "green"}`}>{overdueAmount > 0 ? <AlertTriangle size={21} /> : <CheckCircle2 size={21} />}</div><div><small>Échu</small><b style={{ color: overdueAmount > 0 ? "var(--red)" : undefined }}>{fcfa(overdueAmount)}</b><em>{overdue.length} facture(s) en retard</em></div></article>
-          <article className="pt-kpi"><div className="pt-ico amber"><Receipt size={21} /></div><div><small>Conditions</small><b>{customer.paymentTermsDays} jours</b><em>délai de règlement</em></div></article>
+          <article className="pt-kpi"><div className="pt-ico amber"><Receipt size={21} /></div><div><small>Avances versées</small><b>{fcfa(advances)}</b><em>{customer.kind === "counter" ? "non rattachées à une facture" : `délai de règlement : ${customer.paymentTermsDays} jours`}</em></div></article>
           <article className="pt-kpi"><div className="pt-ico green"><CreditCard size={21} /></div><div><small>Total réglé</small><b>{fcfa(totalPaid)}</b><em>{payments.length} paiement(s)</em></div></article>
         </section>
 
@@ -131,7 +133,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
 
         <div className="portal-grid">
           <section className="pt-card">
-            <header className="pt-card-head"><div><h2>Devis, livraisons &amp; avoirs</h2></div><span className="pt-count">{others.length}</span></header>
+            <header className="pt-card-head"><div><h2>Devis, commandes, livraisons &amp; avoirs</h2></div><span className="pt-count">{others.length}</span></header>
             <div className="table-wrap">
               <table className="tbl">
                 <thead><tr><th>Document</th><th>Date</th><th className="num">Montant</th><th /></tr></thead>
@@ -160,7 +162,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams: P
                     <tr key={p.id}>
                       <td>{dateFr(p.paidAt)}</td>
                       <td>{PAYMENT_LABELS[p.method] ?? p.method}{p.reference && <div className="cell-muted" style={{ fontSize: 11 }}>{p.reference}</div>}</td>
-                      <td className="mono">{p.document?.reference ?? "Acompte"}</td>
+                      <td className="mono">{p.document?.reference ?? "Avance"}</td>
                       <td className="num cell-strong" style={{ color: "var(--green)" }}>{fcfa(n(p.amount))}</td>
                     </tr>
                   ))}

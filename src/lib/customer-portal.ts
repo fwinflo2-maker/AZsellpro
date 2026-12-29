@@ -8,7 +8,11 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { loginError, normalizeLogin } from "@/lib/login-id";
+import { ensureSalesRepTables } from "@/lib/sales-reps";
+import { COUNTER_CUSTOMER_CODE } from "@/lib/sales";
 import { COOKIE_PORTAL, verifyPortalSession } from "@/lib/auth";
 
 export interface PortalAccess {
@@ -21,7 +25,75 @@ export interface PortalAccess {
 }
 
 const ACCESS_KEY = (customerId: string) => `portal.customer.${customerId}`;
-const LOGIN_KEY = (email: string) => `portal.login.${email.trim().toLowerCase()}`;
+const LOGIN_KEY = (login: string) => `portal.login.${normalizeLogin(login)}`;
+
+// Un « compte » du portail est un client enregistré (son id) ou un acheteur au
+// comptoir (`buyer-<id>`), dont les pièces restent sur le client COMPT-OIR.
+const BUYER_PREFIX = "buyer-";
+export const buyerAccountId = (buyerId: string) => `${BUYER_PREFIX}${buyerId}`;
+
+export interface AccountHolder {
+  id: string;
+  kind: "customer" | "counter";
+  code: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  creditLimit: number;
+  paymentTermsDays: number;
+  isActive: boolean;
+}
+
+/** Titulaire d'un compte, limité à l'entreprise. Le client « comptoir » global n'en a jamais. */
+export async function findAccountHolder(companyId: string, accountId: string): Promise<AccountHolder | null> {
+  if (accountId.startsWith(BUYER_PREFIX)) {
+    await ensureSalesRepTables();
+    const [b] = await prisma.$queryRaw<{ id: string; name: string; phone: string | null }[]>`
+      SELECT id, name, phone FROM counter_buyers WHERE id = ${accountId.slice(BUYER_PREFIX.length)} AND company_id = ${companyId}`;
+    return b
+      ? { id: accountId, kind: "counter", code: "Comptoir", name: b.name, email: null, phone: b.phone, address: null, creditLimit: 0, paymentTermsDays: 0, isActive: true }
+      : null;
+  }
+  const c = await prisma.customer.findFirst({ where: { id: accountId, companyId } });
+  if (!c || c.code === COUNTER_CUSTOMER_CODE) return null;
+  return {
+    id: c.id, kind: "customer", code: c.code, name: c.name, email: c.email, phone: c.phone, address: c.address,
+    creditLimit: Number(c.creditLimit), paymentTermsDays: c.paymentTermsDays, isActive: c.isActive,
+  };
+}
+
+/** Filtres des pièces et règlements d'un compte : un client ne voit jamais que les siens. */
+export async function accountScope(companyId: string, accountId: string): Promise<{
+  documents: Prisma.SalesDocumentWhereInput;
+  payments: Prisma.CustomerPaymentWhereInput;
+}> {
+  if (!accountId.startsWith(BUYER_PREFIX)) {
+    return { documents: { companyId, customerId: accountId }, payments: { companyId, customerId: accountId } };
+  }
+  await ensureSalesRepTables();
+  const rows = await prisma.$queryRaw<{ document_id: string }[]>`
+    SELECT document_id FROM counter_buyer_documents WHERE buyer_id = ${accountId.slice(BUYER_PREFIX.length)} AND company_id = ${companyId}`;
+  const ids = rows.map((r) => r.document_id);
+  // Les avoirs et pièces issues de ces documents suivent le même acheteur.
+  if (ids.length) {
+    const children = await prisma.salesDocument.findMany({ where: { companyId, parentId: { in: ids } }, select: { id: true } });
+    ids.push(...children.map((c) => c.id));
+  }
+  // Les avances n'ont pas de facture : elles sont liées à l'acheteur.
+  const advances = await prisma.$queryRaw<{ payment_id: string }[]>`
+    SELECT payment_id FROM advance_buyers WHERE buyer_id = ${accountId.slice(BUYER_PREFIX.length)} AND company_id = ${companyId}`;
+  return {
+    documents: { companyId, id: { in: ids } },
+    payments: { companyId, OR: [{ documentId: { in: ids } }, { id: { in: advances.map((a) => a.payment_id) } }] },
+  };
+}
+
+export function passwordError(value: string): string | null {
+  return value.length < 8 || !/[A-Za-z]/.test(value) || !/\d/.test(value)
+    ? "Le mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre."
+    : null;
+}
 
 export async function getPortalAccess(companyId: string, customerId: string): Promise<PortalAccess | null> {
   const row = await prisma.companySetting.findUnique({
@@ -66,37 +138,56 @@ function temporaryPassword(): string {
 }
 
 /**
- * Crée ou réinitialise l'accès d'un client. Retourne le mot de passe
- * provisoire (affiché une seule fois à l'utilisateur interne).
+ * Crée ou met à jour l'accès d'un compte. `password` : mot de passe choisi par
+ * l'administrateur ; `keepPassword` : seul l'identifiant change ; sinon un mot
+ * de passe provisoire est généré. Retourne le mot de passe à transmettre
+ * (null s'il est conservé).
  */
-export async function grantPortalAccess(companyId: string, customerId: string, rawEmail: string, userId?: string | null) {
-  const email = rawEmail.trim().toLowerCase();
-  if (!/^\S+@\S+\.\S+$/.test(email)) throw new Error("Adresse email du client invalide.");
-  const customer = await prisma.customer.findFirst({ where: { id: customerId, companyId }, select: { id: true } });
-  if (!customer) throw new Error("Client introuvable.");
+export async function grantPortalAccess(
+  companyId: string,
+  accountId: string,
+  rawLogin: string,
+  userId?: string | null,
+  options: { password?: string; keepPassword?: boolean; mustChange?: boolean } = {},
+) {
+  const email = normalizeLogin(rawLogin);
+  const invalid = loginError(email);
+  if (invalid) throw new Error(invalid);
+  if (!(await findAccountHolder(companyId, accountId))) throw new Error("Client introuvable.");
 
-  // Un email = un seul client dans l'entreprise.
+  // Un identifiant = un seul compte, distinct des identifiants du personnel.
   const index = await prisma.companySetting.findUnique({ where: { companyId_key: { companyId, key: LOGIN_KEY(email) } }, select: { value: true } });
-  if (index && index.value !== customerId) throw new Error("Cet email est déjà utilisé pour l'accès d'un autre client.");
+  if (index && index.value !== accountId) throw new Error("Cet identifiant est déjà utilisé par un autre client.");
+  const [staff, superAdmin] = await Promise.all([
+    prisma.user.findUnique({ where: { email }, select: { id: true } }),
+    prisma.superAdmin.findUnique({ where: { email }, select: { id: true } }),
+  ]);
+  if (staff || superAdmin) throw new Error("Cet identifiant est déjà pris. Choisissez-en un autre.");
 
-  const previous = await getPortalAccess(companyId, customerId);
+  const previous = await getPortalAccess(companyId, accountId);
+  const chosen = options.password?.trim() ?? "";
+  if (chosen) {
+    const weak = passwordError(chosen);
+    if (weak) throw new Error(weak);
+  }
+  const kept = !chosen && options.keepPassword === true ? previous : null;
+  const password = kept ? null : chosen || temporaryPassword();
   if (previous && previous.email !== email) {
     await prisma.companySetting.deleteMany({ where: { companyId, key: LOGIN_KEY(previous.email) } });
   }
-  const password = temporaryPassword();
   const access: PortalAccess = {
     email,
-    hash: await bcrypt.hash(password, 10),
-    enabled: true,
+    hash: kept ? kept.hash : await bcrypt.hash(password!, 10),
+    enabled: kept ? kept.enabled : true,
     version: (previous?.version ?? 0) + 1,
     lastLoginAt: previous?.lastLoginAt ?? null,
-    mustChange: true,
+    mustChange: kept ? kept.mustChange === true : chosen ? options.mustChange === true : true,
   };
-  await writeAccess(companyId, customerId, access, userId);
+  await writeAccess(companyId, accountId, access, userId);
   await prisma.companySetting.upsert({
     where: { companyId_key: { companyId, key: LOGIN_KEY(email) } },
-    create: { companyId, key: LOGIN_KEY(email), value: customerId },
-    update: { value: customerId },
+    create: { companyId, key: LOGIN_KEY(email), value: accountId },
+    update: { value: accountId },
   });
   return { email, password };
 }
@@ -109,18 +200,18 @@ export async function setPortalEnabled(companyId: string, customerId: string, en
 
 /** Connexion : email + mot de passe → entreprise et client (null si refus). */
 export async function authenticatePortal(rawEmail: string, password: string) {
-  const email = rawEmail.trim().toLowerCase();
+  const email = normalizeLogin(rawEmail);
   const candidates = await prisma.companySetting.findMany({ where: { key: LOGIN_KEY(email) }, select: { companyId: true, value: true } });
   for (const c of candidates) {
     if (typeof c.value !== "string") continue;
     const access = await getPortalAccess(c.companyId, c.value);
     if (!access?.enabled || access.email !== email) continue;
     if (!(await bcrypt.compare(password, access.hash))) continue;
-    const [company, customer] = await Promise.all([
+    const [company, holder] = await Promise.all([
       prisma.company.findFirst({ where: { id: c.companyId, isActive: true }, select: { id: true } }),
-      prisma.customer.findFirst({ where: { id: c.value, companyId: c.companyId, isActive: true }, select: { id: true } }),
+      findAccountHolder(c.companyId, c.value),
     ]);
-    if (!company || !customer) continue;
+    if (!company || !holder?.isActive) continue;
     await writeAccess(c.companyId, c.value, { ...access, lastLoginAt: new Date().toISOString() });
     return { companyId: c.companyId, customerId: c.value, version: access.version, mustChange: access.mustChange === true };
   }
@@ -132,9 +223,8 @@ export async function changePortalPassword(companyId: string, customerId: string
   const access = await getPortalAccess(companyId, customerId);
   if (!access?.enabled) throw new Error("Accès désactivé.");
   if (!(await bcrypt.compare(current, access.hash))) throw new Error("Mot de passe actuel incorrect.");
-  if (next.length < 8 || !/[A-Za-z]/.test(next) || !/\d/.test(next)) {
-    throw new Error("Le nouveau mot de passe doit contenir au moins 8 caractères, dont une lettre et un chiffre.");
-  }
+  const weak = passwordError(next);
+  if (weak) throw new Error(weak);
   const version = access.version + 1;
   await writeAccess(companyId, customerId, { ...access, hash: await bcrypt.hash(next, 10), version, mustChange: false });
   return version;
@@ -152,11 +242,8 @@ export async function getPortalContext() {
       where: { id: payload.co, isActive: true },
       select: { id: true, name: true, logoUrl: true, phone: true, email: true, address: true, currency: true },
     }),
-    prisma.customer.findFirst({
-      where: { id: payload.cu, companyId: payload.co, isActive: true },
-      select: { id: true, code: true, name: true, email: true, phone: true, address: true, creditLimit: true, paymentTermsDays: true },
-    }),
+    findAccountHolder(payload.co, payload.cu),
   ]);
-  if (!company || !customer) return null;
+  if (!company || !customer?.isActive) return null;
   return { company, customer, access };
 }

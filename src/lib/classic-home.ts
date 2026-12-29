@@ -21,6 +21,7 @@ import { canResetData } from "@/lib/data-reset";
 import { canUseCoffre } from "@/lib/coffre";
 import { canSeePieces } from "@/lib/accounting-piece";
 import { SECONDARY_ADMIN_ROLE_NAME } from "@/lib/principal-admin";
+import { DIRECTOR_ROLE_NAMES } from "@/lib/job-profiles";
 
 /** Clés d'icônes — résolues côté client par `components/classic/icons.tsx`. */
 export type ClassicIcon =
@@ -93,6 +94,10 @@ export function isCashier(ctx: SessionContext): boolean {
 const isSecondaryAdmin = (ctx: SessionContext): boolean =>
   !ctx.godMode && ctx.dbUser?.role.name === SECONDARY_ADMIN_ROLE_NAME;
 
+/** Comptes du portail client : administrateurs (principal, secondaire) et direction. */
+export const canManageClientAccounts = (ctx: SessionContext): boolean =>
+  !!ctx.companyId && (ctx.isPrincipal || ctx.godMode || DIRECTOR_ROLE_NAMES.includes(ctx.dbUser?.role.name ?? "") || isSecondaryAdmin(ctx));
+
 /** Tuiles retirées du profil caissière. */
 const CASHIER_HIDDEN_TILES = new Set([
   "sale-orders", "net-sales", "supplier", "item", "categories", "price-list", "stock", "rec-pay", "aging",
@@ -129,6 +134,7 @@ const OPS_TILES: TileDef[] = [
   { id: "transfer", label: "Transferts", icon: "transfer", rule: need("stock", "/transferts") },
   { id: "supplier", label: "Fournisseurs", icon: "supplier", rule: first(need("tiers", "/fournisseurs"), need("purchases", "/fournisseurs")) },
   { id: "customer", label: "Clients", icon: "customer", rule: first(need("tiers", "/clients"), need("sales", "/clients")) },
+  { id: "client-accounts", label: "Comptes clients", icon: "users", rule: (ctx) => (canManageClientAccounts(ctx) ? "/comptes-clients" : null) },
   { id: "item", label: "Articles", icon: "item", rule: need("stock", "/articles") },
   { id: "categories", label: "Catégories d'articles", icon: "categories", rule: need("stock", "/categories") },
   { id: "update-prices", label: "Mise à jour des prix", icon: "price", rule: need("stock", "/prix", "edit") },
@@ -219,7 +225,7 @@ const MENU_DEFS: { label: string; secondaryAdminHidden?: boolean; items: (TileDe
       L("sale-delivery", "Nouveau bon de livraison", "delivery", need("sales", "/ventes/livraisons/nouvelle", "create")),
     ],
   },
-  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("sales-duplicates", "Factures en double", "salesDocs", (ctx) => (["admin", "dg"].includes(getWorkspaceHome(ctx).role) ? "/ventes/doublons" : null)), L("cash-query", "Journal de ventes", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation?vue=ventes" : null)), "sep", T("customer"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
+  { label: "Ventes", items: [T("sale-invoice"), L("sales-all", "Documents de vente", "salesDocs", need("sales", "/ventes")), L("pos", "Point de vente", "pos", need("pos", "/pos")), L("sales-duplicates", "Factures en double", "salesDocs", (ctx) => (["admin", "dg"].includes(getWorkspaceHome(ctx).role) ? "/ventes/doublons" : null)), L("cash-query", "Journal de ventes", "cashQuery", (ctx) => (canInterrogateCash(ctx) ? "/caisses/interrogation?vue=ventes" : null)), "sep", T("customer"), T("client-accounts"), T("party-received"), L("rec-clients", "Balance clients (débit / crédit)", "recPay", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/creances-dettes?type=clients" : null)), L("st-client", "Relevé de compte client", "ledger", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/releves?type=client" : null)), L("relances", "Relances clients", "aging", (ctx) => (canSeeTiersBalance(ctx, "customer") ? "/relances" : null)), L("sfec", "Facturation certifiée (SFEC)", "invoice", need("sales", "/facturation-certifiee"))] },
   { label: "Retours ventes", items: [T("sale-return")] },
   {
     label: "Trésorerie",
@@ -390,6 +396,7 @@ const SIDE_DEFS: TileDef[] = [
   // Administrateur secondaire : accès direct aux menus Rapports, Pilotage et Aide.
   L("side-reports", "Rapports", "reports", (ctx) => (isSecondaryAdmin(ctx) && ctx.can("reports", "view") ? "/rapports/etats" : null)),
   L("side-direction", "Pilotage", "direction", (ctx) => (isSecondaryAdmin(ctx) && canAccessDirection(ctx) ? "/direction/synthese" : null)),
+  T("client-accounts"),
   L("chat", "Messagerie", "chat", () => "/messagerie"),
   L("side-help", "Aide", "docs", (ctx) => (isSecondaryAdmin(ctx) ? "/documentation" : null)),
   L("purge", "Suppression", "danger", (ctx) => (ctx.isPrincipal || ctx.godMode ? "/suppression" : null)),

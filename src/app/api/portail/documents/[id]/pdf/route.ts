@@ -1,7 +1,7 @@
 import { pdfResponse } from "@/lib/pdf/pdf-response";
 import { NextResponse } from "next/server";
 import { DocStatus } from "@prisma/client";
-import { getPortalContext } from "@/lib/customer-portal";
+import { accountScope, getPortalContext } from "@/lib/customer-portal";
 import { getPrintDocument } from "@/lib/documents";
 import { generateDocumentPdfBuffer } from "@/lib/pdf/document-pdf";
 import { prisma } from "@/lib/prisma";
@@ -12,9 +12,10 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
   if (!ctx) return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
   const { id } = await context.params;
 
+  const scope = await accountScope(ctx.company.id, ctx.customer.id);
   const owned = await prisma.salesDocument.findFirst({
     where: {
-      id, companyId: ctx.company.id, customerId: ctx.customer.id,
+      AND: [scope.documents, { id }],
       status: { in: [DocStatus.VALIDATED, DocStatus.PARTIALLY_PAID, DocStatus.PAID] },
     },
     select: { id: true },
