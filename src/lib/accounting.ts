@@ -26,6 +26,33 @@ export interface PostEntryInput {
   lines: EntryLineInput[];
 }
 
+/** Jour calendaire (minuit UTC), comme les colonnes DATE de la base. */
+export function dayOf(date: Date): Date {
+  return new Date(`${date.toISOString().slice(0, 10)}T00:00:00.000Z`);
+}
+
+/**
+ * Passage d'année : ouvre l'exercice civil qui suit le dernier exercice, à la
+ * première écriture datée de cette année-là. Jamais en avance sur le calendrier,
+ * et jamais à la place d'un exercice existant (clôturé ou non).
+ */
+async function openNextFiscalYear(tx: Tx, companyId: string, day: Date) {
+  const year = day.getUTCFullYear();
+  if (day.getTime() > Date.now() + 86_400_000) return null;
+  // Verrou : deux saisies simultanées ne créent pas deux exercices.
+  await tx.$queryRaw`SELECT id FROM companies WHERE id = ${companyId} FOR UPDATE`;
+  const latest = await tx.fiscalYear.findFirst({ where: { companyId }, orderBy: { endDate: "desc" } });
+  if (!latest || latest.endDate.toISOString().slice(0, 10) !== `${year - 1}-12-31`) return null;
+  return tx.fiscalYear.create({
+    data: {
+      companyId,
+      label: `${year}`,
+      startDate: new Date(`${year}-01-01T00:00:00.000Z`),
+      endDate: new Date(`${year}-12-31T00:00:00.000Z`),
+    },
+  });
+}
+
 /**
  * Comptabilise une écriture équilibrée (débit = crédit).
  * Les écritures automatiques issues d'opérations validées sont postées
@@ -63,14 +90,18 @@ export async function postJournalEntry(tx: Tx, input: PostEntryInput) {
   }
 
   const entryDate = input.entryDate ?? new Date();
-  const fiscalYear = await tx.fiscalYear.findFirst({
+  // Les bornes d'exercice sont des jours (sans heure) : on compare jour à jour,
+  // sinon tout ce qui est daté du 31/12 après 00 h tombe hors exercice.
+  const day = dayOf(entryDate);
+  const openYear = () => tx.fiscalYear.findFirst({
     where: {
       companyId: input.companyId,
       status: "OPEN",
-      startDate: { lte: entryDate },
-      endDate: { gte: entryDate },
+      startDate: { lte: day },
+      endDate: { gte: day },
     },
   });
+  const fiscalYear = (await openYear()) ?? (await openNextFiscalYear(tx, input.companyId, day));
 
   // Exercice clôturé : si l'entreprise a des exercices définis et qu'aucun
   // exercice OUVERT ne couvre la date, l'écriture est refusée (PROMPT E §3).
@@ -79,8 +110,8 @@ export async function postJournalEntry(tx: Tx, input: PostEntryInput) {
     const covering = await tx.fiscalYear.findFirst({
       where: {
         companyId: input.companyId,
-        startDate: { lte: entryDate },
-        endDate: { gte: entryDate },
+        startDate: { lte: day },
+        endDate: { gte: day },
       },
       select: { label: true, status: true },
     });

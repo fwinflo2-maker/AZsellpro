@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { nextReference } from "@/lib/refs";
 import { logAudit } from "@/lib/audit";
-import { postJournalEntry } from "@/lib/accounting";
+import { dayOf, postJournalEntry } from "@/lib/accounting";
 import { auxAccountCode } from "@/lib/tiers-accounts";
 
 export interface TiersContext {
@@ -39,7 +39,7 @@ async function postOpeningBalance(ctx: TiersContext, kind: "customer" | "supplie
     const collective = (typeof setting?.value === "string" && setting.value.trim()) || (kind === "customer" ? "411" : "401");
     const accountCode = await auxAccountCode(tx, ctx.companyId, kind, row.id, collective);
     // À-nouveau : daté du 1er jour de l'exercice ouvert (SYSCOHADA).
-    const now = new Date();
+    const now = dayOf(new Date());
     const year = await tx.fiscalYear.findFirst({
       where: { companyId: ctx.companyId, status: "OPEN", startDate: { lte: now }, endDate: { gte: now } },
       orderBy: { startDate: "desc" }, select: { startDate: true },
